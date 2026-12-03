@@ -1,23 +1,25 @@
 class_name VehicleController
 extends VehicleBody3D
-## 車両物理制御（v0.0.3: Godot 標準 VehicleBody3D ベース）
-## 車両諸元(VehicleSpecs)・入力処理(VehicleInputHandler)・表示処理(VehicleVisuals)と分離し、
-## 物理速度と HUD 表示補正、および物理制動力と灯火類制御を独立して管理する。
+## 車両物理制御（v0.0.4: パワートレイン・ガソリンエンジン・4速AT・サウンド統合）
+## 車両諸元(VehicleSpecs)・パワートレイン(PowertrainBase)・変速機(TransmissionBase)・
+## 入力処理(VehicleInputHandler)・表示処理(VehicleVisuals)・音声(VehicleAudioController)を分離する。
 
 signal vehicle_reset_completed
+signal shift_feedback_changed(message: String)
 
 ## 停車判定用ヒステリシスしきい値（水平速度 m/s）
-## サスペンションの微小振動による 0<->1 km/h のちらつきを抑えつつ、実際の低速移動は正確に反映する
-const STATIONARY_ENTER_SPEED_MPS: float = 0.18 # 約 0.65 km/h 以下で停止状態へ
-const STATIONARY_EXIT_SPEED_MPS: float = 0.32  # 約 1.15 km/h 以上で走行状態へ復帰
+const STATIONARY_ENTER_SPEED_MPS: float = 0.18
+const STATIONARY_EXIT_SPEED_MPS: float = 0.32
 const TRIP_MIN_HORIZONTAL_STEP_M: float = 0.004
 
 @export var specs: VehicleSpecs
 @export var input_handler_path: NodePath = NodePath("InputHandler")
 @export var visuals_path: NodePath = NodePath("Visuals")
+@export var audio_controller_path: NodePath = NodePath("AudioController")
 
 @onready var _input_handler: VehicleInputHandler = get_node_or_null(input_handler_path) as VehicleInputHandler
 @onready var _visuals: VehicleVisuals = get_node_or_null(visuals_path) as VehicleVisuals
+@onready var _audio_controller: VehicleAudioController = get_node_or_null(audio_controller_path) as VehicleAudioController
 
 @onready var _wheel_fl: VehicleWheel3D = get_node_or_null("WheelFL") as VehicleWheel3D
 @onready var _wheel_fr: VehicleWheel3D = get_node_or_null("WheelFR") as VehicleWheel3D
@@ -28,22 +30,26 @@ const TRIP_MIN_HORIZONTAL_STEP_M: float = 0.004
 @onready var _driver_camera: Camera3D = get_node_or_null("DriverSeatMarker/DriverCameraRig/DriverCamera") as Camera3D
 @onready var _follow_anchor_marker: Marker3D = get_node_or_null("FollowAnchorMarker") as Marker3D
 
+var powertrain: PowertrainBase
+var transmission: TransmissionBase
+
 var _spawn_transform: Transform3D
 var _current_steer_rad: float = 0.0
-var _shift_state: String = "N"
 
 # 制動・灯火類の状態（入力 / 物理制動力 / 灯火制御を分離）
 var _is_foot_braking: bool = false
-var _is_assist_brake_light_requested: bool = false # 将来の EV 回生ブレーキ / ACC 減速時の点灯要求用
+var _is_assist_brake_light_requested: bool = false
 var _is_reversing: bool = false
 var _is_handbrake_active: bool = false
 var _brake_light_on: bool = false
 var _reverse_light_on: bool = false
 
-# 停車判定（ヒステリシス付き）とトリップメーター
+# 停車判定・トリップ・シフト通知
 var _is_stationary: bool = true
 var _trip_distance_m: float = 0.0
 var _last_position: Vector3 = Vector3.ZERO
+var _shift_feedback_message: String = ""
+var _shift_feedback_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -52,6 +58,7 @@ func _ready() -> void:
 
 	_spawn_transform = global_transform
 	_last_position = global_position
+	_init_powertrain_and_transmission()
 	_apply_specs_to_body()
 
 	if _visuals != null:
@@ -60,6 +67,18 @@ func _ready() -> void:
 			[_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr],
 			specs.wheel_radius_m
 		)
+	if _audio_controller != null:
+		_audio_controller.setup_audio(specs)
+
+
+func _init_powertrain_and_transmission() -> void:
+	# 将来的に specs.powertrain_type / specs.transmission_type に応じて具体クラスを差し替え可能
+	powertrain = GasolineEngine.new()
+	powertrain.configure(specs)
+
+	transmission = AutomaticTransmission.new()
+	transmission.configure(specs)
+	# 初期状態: P レンジ、エンジン停止（OFF）
 
 
 func _apply_specs_to_body() -> void:
@@ -92,17 +111,43 @@ func _apply_specs_to_body() -> void:
 		_wheel_rr.use_as_traction = rear_traction
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if get_tree().paused:
+		return
+	if event.is_action_pressed("engine_toggle"):
+		toggle_engine()
+	elif event.is_action_pressed("shift_towards_p"):
+		request_shift_towards_p()
+	elif event.is_action_pressed("shift_towards_d"):
+		request_shift_towards_d()
+
+
 func _physics_process(delta: float) -> void:
 	var input_state: VehicleInputState = _sample_input()
 	_update_steering(input_state.steer, delta)
-	_update_drivetrain_and_brakes(input_state)
+	_update_powertrain_and_drivetrain(input_state, delta)
 	_apply_anti_roll_stabilizer()
 	_update_stationary_state(input_state)
 	_update_trip_meter()
 	_update_lights()
 
+	if _shift_feedback_timer > 0.0:
+		_shift_feedback_timer = maxf(_shift_feedback_timer - delta, 0.0)
+		if _shift_feedback_timer <= 0.0:
+			_shift_feedback_message = ""
+
 	if _visuals != null:
 		_visuals.update_visuals(_brake_light_on, _reverse_light_on, _current_steer_rad)
+
+	if _audio_controller != null and powertrain != null:
+		_audio_controller.update_audio(
+			delta,
+			powertrain.ignition_state,
+			powertrain.get_rpm(),
+			powertrain.get_load(),
+			get_speed_kmh(),
+			get_grounded_wheel_count()
+		)
 
 
 func _sample_input() -> VehicleInputState:
@@ -144,68 +189,82 @@ func _apply_anti_roll_stabilizer() -> void:
 	apply_torque(forward_vec * restoring_torque)
 
 
-func _update_drivetrain_and_brakes(input_state: VehicleInputState) -> void:
+func _update_powertrain_and_drivetrain(input_state: VehicleInputState, delta: float) -> void:
 	var forward_speed_mps: float = get_forward_speed_mps()
 	var abs_speed_mps: float = absf(forward_speed_mps)
+	var wheel_circumference: float = maxf(TAU * specs.wheel_radius_m, 0.1)
+	var wheel_rpm: float = (abs_speed_mps / wheel_circumference) * 60.0
 
 	_is_handbrake_active = input_state.handbrake
-	_is_foot_braking = false
-	_is_reversing = false
+	_is_foot_braking = input_state.foot_brake > 0.01
+	_is_reversing = transmission.is_reverse()
 
-	var throttle: float = input_state.throttle
-	var brake_rev: float = input_state.brake_reverse
+	var drive_engaged: bool = transmission.is_drive_engaged() and powertrain.is_running()
+	var gear_ratio: float = transmission.get_active_gear_ratio()
 
-	if input_state.handbrake:
-		engine_force = 0.0
-		brake = specs.handbrake_force
-		# パーキングブレーキ単独時はフットブレーキ OFF（ブレーキランプ消灯）、
-		# フットブレーキ（S）も同時入力されている場合はブレーキランプ点灯対象とする
-		if brake_rev > 0.01:
-			_is_foot_braking = true
-			brake = maxf(specs.handbrake_force, specs.max_brake_force * brake_rev)
-		_shift_state = "P" if abs_speed_mps < 0.3 else "D (HB)"
-		return
+	# 1. パワートレイン更新（始動・停止・アイドル・空ぶかし・トルク曲線・レブリミット・エンブレ）
+	powertrain.step(delta, input_state.throttle, wheel_rpm, drive_engaged, gear_ratio, specs.final_drive_ratio)
 
-	if throttle > 0.01:
-		if forward_speed_mps < -0.5:
-			# 後退中にアクセルを押した場合はまずブレーキで減速
-			engine_force = 0.0
-			brake = specs.max_brake_force * throttle
-			_is_foot_braking = true
-			_shift_state = "R"
+	# 2. 自動変速更新（D レンジ時）
+	if powertrain.is_running():
+		transmission.update_gear(delta, forward_speed_mps, input_state.throttle, powertrain.get_rpm())
+		gear_ratio = transmission.get_active_gear_ratio()
+
+	# 3. 制動力の合算（フットブレーキ / パーキングブレーキ / パーキングロックはすべて独立系統）
+	var applied_brake: float = 0.0
+	if _is_foot_braking:
+		applied_brake = maxf(applied_brake, specs.max_brake_force * input_state.foot_brake)
+	if _is_handbrake_active:
+		applied_brake = maxf(applied_brake, specs.handbrake_force)
+	if transmission.is_parking_locked():
+		applied_brake = maxf(applied_brake, specs.parking_lock_force)
+
+	# 4. 駆動力とエンジンブレーキの適用
+	var applied_engine_force: float = 0.0
+
+	if not powertrain.is_running() or not transmission.is_drive_engaged():
+		# エンジン停止中、または P / N レンジでは駆動力を完全に遮断
+		applied_engine_force = 0.0
+	elif not _is_foot_braking and not _is_handbrake_active:
+		var is_rev: bool = transmission.is_reverse()
+		var speed_limit_mps: float = (specs.max_reverse_speed_kmh if is_rev else specs.max_speed_kmh) / 3.6
+		var directional_speed_mps: float = -forward_speed_mps if is_rev else forward_speed_mps
+
+		if input_state.throttle > 0.01:
+			if directional_speed_mps < speed_limit_mps:
+				var wheel_torque_nm: float = powertrain.get_output_torque_nm() * gear_ratio * specs.final_drive_ratio
+				var raw_force: float = (wheel_torque_nm / maxf(specs.wheel_radius_m, 0.1)) * specs.drivetrain_force_scale
+				# 最高速付近で滑らかに減衰
+				var speed_fade: float = clampf(1.0 - maxf(directional_speed_mps, 0.0) / maxf(speed_limit_mps, 1.0) * 0.45, 0.25, 1.0)
+				applied_engine_force = raw_force * speed_fade * (-1.0 if is_rev else 1.0)
 		else:
-			brake = 0.0
-			engine_force = specs.compute_drive_force(throttle, forward_speed_mps, false)
-			_shift_state = "D"
-	elif brake_rev > 0.01:
-		if forward_speed_mps > 0.5:
-			# 前進中はフットブレーキとして動作
-			engine_force = 0.0
-			brake = specs.max_brake_force * brake_rev
-			_is_foot_braking = true
-			_shift_state = "D"
-		else:
-			# 停止時または後退中はバック（後退）として動作
-			brake = 0.0
-			engine_force = -specs.compute_drive_force(brake_rev, forward_speed_mps, true)
-			_is_reversing = true
-			_shift_state = "R"
-	else:
-		# アクセル・ブレーキともに無入力時は穏やかなエンジンブレーキ
-		engine_force = 0.0
-		brake = 1.2 if abs_speed_mps > 0.2 else 2.5
-		if abs_speed_mps < 0.2:
-			_shift_state = "N"
-		elif forward_speed_mps >= 0.0:
-			_shift_state = "D"
-		else:
-			_shift_state = "R"
+			# アクセルオフ時: 低速域ではクリープ現象、中高速域ではエンジンブレーキ
+			var creep_target_mps: float = specs.creep_target_speed_kmh / 3.6
+			if directional_speed_mps < creep_target_mps:
+				var creep_ratio: float = clampf(1.0 - maxf(directional_speed_mps, 0.0) / maxf(creep_target_mps, 0.1), 0.15, 1.0)
+				applied_engine_force = specs.creep_force * creep_ratio * (-1.0 if is_rev else 1.0)
+			else:
+				var eb_torque_nm: float = powertrain.get_engine_brake_torque_nm() * gear_ratio * specs.final_drive_ratio
+				var eb_brake_force: float = (eb_torque_nm / maxf(specs.wheel_radius_m, 0.1)) * specs.engine_brake_force_scale * 0.015
+				applied_brake = maxf(applied_brake, clampf(eb_brake_force, 0.8, 12.0))
+
+	# N レンジ無入力・微速時の自然停止抵抗のみ極小で付与
+	if transmission.get_shift_position() == TransmissionBase.ShiftPosition.N and applied_brake == 0.0 and abs_speed_mps < 0.15:
+		applied_brake = 0.5
+
+	engine_force = applied_engine_force
+	brake = applied_brake
 
 
 func _update_stationary_state(input_state: VehicleInputState) -> void:
-	# 水平移動速度のみで判定し、サスペンションの上下微小振動を停車判定から除外する
 	var horiz_speed_mps: float = get_horizontal_speed_mps()
-	var is_actively_driving: bool = (not input_state.handbrake) and (input_state.throttle > 0.01 or _is_reversing)
+	var is_actively_driving: bool = (
+		powertrain.is_running()
+		and transmission.is_drive_engaged()
+		and not _is_handbrake_active
+		and not _is_foot_braking
+		and (input_state.throttle > 0.01 or horiz_speed_mps >= STATIONARY_ENTER_SPEED_MPS)
+	)
 
 	if _is_stationary:
 		if horiz_speed_mps >= STATIONARY_EXIT_SPEED_MPS or (is_actively_driving and horiz_speed_mps >= STATIONARY_ENTER_SPEED_MPS):
@@ -216,7 +275,7 @@ func _update_stationary_state(input_state: VehicleInputState) -> void:
 
 
 func _update_lights() -> void:
-	# 灯火制御を物理制動力から分離（将来的に EV 回生ブレーキ / ACC 減速要求もここで統合可能）
+	# 物理制動力と灯火制御を分離（パーキングブレーキ単独・Pレンジロックでは点灯しない）
 	_brake_light_on = _is_foot_braking or _is_assist_brake_light_requested
 	_reverse_light_on = _is_reversing
 
@@ -227,10 +286,72 @@ func _update_trip_meter() -> void:
 	var horiz_dist: float = Vector2(delta_vec.x, delta_vec.z).length()
 	var total_dist: float = delta_vec.length()
 
-	# 停車中の微小振動やリセットによるワープはトリップへ加算しない
 	if not _is_stationary and horiz_dist >= TRIP_MIN_HORIZONTAL_STEP_M and total_dist < 5.0:
 		_trip_distance_m += total_dist
 	_last_position = current_pos
+
+
+## -----------------------------------------------------------------------------
+## エンジン・シフト操作インターフェース
+## -----------------------------------------------------------------------------
+
+func toggle_engine() -> void:
+	if powertrain != null:
+		powertrain.request_ignition_toggle()
+
+
+func start_engine() -> void:
+	if powertrain != null:
+		powertrain.start_engine()
+
+
+func stop_engine() -> void:
+	if powertrain != null:
+		powertrain.stop_engine()
+
+
+func request_shift_towards_p() -> bool:
+	return _perform_shift_step(-1)
+
+
+func request_shift_towards_d() -> bool:
+	return _perform_shift_step(1)
+
+
+func request_shift_position(target_pos: TransmissionBase.ShiftPosition) -> bool:
+	if transmission == null:
+		return false
+	var input_state: VehicleInputState = _sample_input()
+	var ok: bool = (transmission as AutomaticTransmission).request_shift_position(
+		target_pos,
+		get_forward_speed_mps(),
+		input_state.foot_brake > 0.05
+	)
+	_handle_shift_result(ok)
+	return ok
+
+
+func _perform_shift_step(direction: int) -> bool:
+	if transmission == null:
+		return false
+	var input_state: VehicleInputState = _sample_input()
+	var ok: bool = transmission.request_shift_step(
+		direction,
+		get_forward_speed_mps(),
+		input_state.foot_brake > 0.05
+	)
+	_handle_shift_result(ok)
+	return ok
+
+
+func _handle_shift_result(ok: bool) -> void:
+	if not ok and transmission.last_shift_feedback != "":
+		_shift_feedback_message = transmission.last_shift_feedback
+		_shift_feedback_timer = 2.2
+		shift_feedback_changed.emit(_shift_feedback_message)
+	elif ok:
+		_shift_feedback_message = ""
+		_shift_feedback_timer = 0.0
 
 
 ## -----------------------------------------------------------------------------
@@ -248,19 +369,16 @@ func reset_vehicle() -> void:
 	brake = 0.0
 	steering = 0.0
 	_current_steer_rad = 0.0
-	_shift_state = "N"
 	_is_foot_braking = false
 	_is_assist_brake_light_requested = false
-	_is_reversing = false
 	_is_handbrake_active = false
-	_brake_light_on = false
-	_reverse_light_on = false
 	_is_stationary = true
 	global_transform = _spawn_transform
 	_last_position = global_position
 	sleeping = false
+	_update_lights()
 	if _visuals != null:
-		_visuals.update_visuals(false, false, 0.0)
+		_visuals.update_visuals(_brake_light_on, _reverse_light_on, 0.0)
 	vehicle_reset_completed.emit()
 
 
@@ -276,17 +394,14 @@ func get_horizontal_speed_mps() -> float:
 	return Vector2(linear_velocity.x, linear_velocity.z).length()
 
 
-## 物理演算上の実測速度 (m/s)
 func get_speed_mps() -> float:
 	return linear_velocity.length()
 
 
-## 物理演算上の実測速度 (km/h)
 func get_speed_kmh() -> float:
 	return get_speed_mps() * 3.6
 
 
-## HUD 表示用の補正済み速度 (km/h) — 物理速度と分離し停車時の微小振動ちらつきを防止
 func get_display_speed_kmh() -> float:
 	if _is_stationary:
 		return 0.0
@@ -297,8 +412,44 @@ func is_stationary() -> bool:
 	return _is_stationary
 
 
+func get_engine_rpm() -> float:
+	return powertrain.get_rpm() if powertrain != null else 0.0
+
+
+func get_engine_load() -> float:
+	return powertrain.get_load() if powertrain != null else 0.0
+
+
+func is_engine_running() -> bool:
+	return powertrain != null and powertrain.is_running()
+
+
+func get_engine_state_name() -> String:
+	return powertrain.get_ignition_state_name() if powertrain != null else "OFF"
+
+
+func get_shift_position_name() -> String:
+	return transmission.get_shift_position_name() if transmission != null else "P"
+
+
+func get_current_gear() -> int:
+	return transmission.get_current_gear() if transmission != null else 0
+
+
+func get_gear_display() -> String:
+	return transmission.get_gear_display() if transmission != null else "P"
+
+
 func get_shift_state() -> String:
-	return _shift_state
+	return get_gear_display()
+
+
+func get_shift_feedback() -> String:
+	return _shift_feedback_message
+
+
+func is_parking_locked() -> bool:
+	return transmission != null and transmission.is_parking_locked()
 
 
 func get_trip_km() -> float:
@@ -325,7 +476,6 @@ func is_parking_brake_indicator_on() -> bool:
 	return _is_handbrake_active
 
 
-## 将来の EV 回生ブレーキ / ACC 減速からのブレーキランプ点灯要求用フック（v0.0.3 では未使用）
 func set_assist_brake_light_request(active: bool) -> void:
 	_is_assist_brake_light_requested = active
 
@@ -390,9 +540,13 @@ func get_visuals() -> VehicleVisuals:
 	return _visuals
 
 
-func set_external_input(throttle: float, brake_reverse: float, steer: float, handbrake: bool = false) -> void:
+func get_audio_controller() -> VehicleAudioController:
+	return _audio_controller
+
+
+func set_external_input(throttle: float, foot_brake: float, steer: float, handbrake: bool = false) -> void:
 	if _input_handler != null:
-		_input_handler.set_external_input(throttle, brake_reverse, steer, handbrake)
+		_input_handler.set_external_input(throttle, foot_brake, steer, handbrake)
 
 
 func clear_external_input() -> void:
