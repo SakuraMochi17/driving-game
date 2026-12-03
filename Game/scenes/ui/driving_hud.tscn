@@ -23,7 +23,7 @@ offset_bottom = 78.0
 
 [node name="StatusLabel" type="Label" parent="RootControl/TopLeftPanel"]
 layout_mode = 2
-text = "v0.0.1 (Godot Prototype)
+text = "v0.0.2 (Godot 4.7.2)
 FPS: 0 | Cam: Chase"
 
 [node name="HelpPanel" type="PanelContainer" parent="RootControl"]

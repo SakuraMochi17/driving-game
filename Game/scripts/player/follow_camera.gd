@@ -2,6 +2,7 @@ class_name FollowCamera
 extends Camera3D
 ## 車両と独立して配置するカメラコントローラ
 ## 後方追従視点（CHASE）と簡易運転席視点（DRIVER）を C キーで切り替え、滑らかに追従する。
+## 運転席視点では Layer 2（外観専用ガラス等）を非表示にし、クリッピング近面も調整して前方視界を確保する。
 
 enum CameraMode {
 	CHASE,
@@ -16,6 +17,10 @@ signal camera_mode_changed(mode_name: String)
 @export var look_ahead_distance: float = 3.5
 @export var position_lerp_speed: float = 7.5
 @export var rotation_lerp_speed: float = 8.5
+@export var chase_fov: float = 70.0
+@export var driver_fov: float = 74.0
+@export var chase_near: float = 0.15
+@export var driver_near: float = 0.06
 
 var _target_vehicle: VehicleController
 var _mode: CameraMode = CameraMode.CHASE
@@ -26,6 +31,7 @@ func _ready() -> void:
 	if not target_vehicle_path.is_empty():
 		_target_vehicle = get_node_or_null(target_vehicle_path) as VehicleController
 	current = true
+	_apply_mode_camera_settings()
 	snap_to_target()
 
 
@@ -44,12 +50,35 @@ func toggle_mode() -> void:
 		_mode = CameraMode.DRIVER
 	else:
 		_mode = CameraMode.CHASE
+	_apply_mode_camera_settings()
+	snap_to_target()
+	camera_mode_changed.emit(get_mode_name())
+
+
+func set_mode(new_mode: CameraMode) -> void:
+	_mode = new_mode
+	_apply_mode_camera_settings()
 	snap_to_target()
 	camera_mode_changed.emit(get_mode_name())
 
 
 func get_mode_name() -> String:
 	return "Chase" if _mode == CameraMode.CHASE else "Driver"
+
+
+func _apply_mode_camera_settings() -> void:
+	if _mode == CameraMode.CHASE:
+		# 後方追従視点では Layer 1 + Layer 2 を含め車体全体を描画
+		set_cull_mask_value(1, true)
+		set_cull_mask_value(2, true)
+		fov = chase_fov
+		near = chase_near
+	else:
+		# 運転席視点では Layer 2（外観専用ガラス等）を除外し、近接クリップ面を狭めて内装を見やすくする
+		set_cull_mask_value(1, true)
+		set_cull_mask_value(2, false)
+		fov = driver_fov
+		near = driver_near
 
 
 func snap_to_target() -> void:
@@ -74,11 +103,11 @@ func _physics_process(delta: float) -> void:
 
 	if _mode == CameraMode.DRIVER:
 		var driver_tf: Transform3D = _target_vehicle.get_driver_view_transform()
-		global_position = global_position.lerp(driver_tf.origin, clampf(delta * 24.0, 0.0, 1.0))
-		global_basis = global_basis.slerp(driver_tf.basis.orthonormalized(), clampf(delta * 20.0, 0.0, 1.0))
+		global_position = global_position.lerp(driver_tf.origin, clampf(delta * 28.0, 0.0, 1.0))
+		global_basis = global_basis.orthonormalized().slerp(driver_tf.basis.orthonormalized(), clampf(delta * 24.0, 0.0, 1.0))
 		return
 
-	# 後方追従視点
+	# 後方追従視点（v0.0.1 の良好な位置・追従感を維持）
 	var anchor: Transform3D = _target_vehicle.get_follow_anchor_transform()
 	var forward: Vector3 = _target_vehicle.get_forward_direction()
 	var horizontal_forward: Vector3 = Vector3(forward.x, 0.0, forward.z)

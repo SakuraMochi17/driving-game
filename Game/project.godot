@@ -10,8 +10,8 @@ config_version=5
 
 [application]
 
-config/name="driving-game (Prototype v0.0.1)"
-config/version="0.0.1"
+config/name="driving-game (v0.0.2)"
+config/version="0.0.2"
 run/main_scene="res://scenes/world/main_test_world.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 

@@ -31,7 +31,7 @@ func _process(_delta: float) -> void:
 	if _status_label != null:
 		var fps: int = Engine.get_frames_per_second()
 		var cam_mode: String = _camera.get_mode_name() if _camera != null else "N/A"
-		_status_label.text = "v0.0.1 (Godot Prototype)\nFPS: %d | Cam: %s" % [fps, cam_mode]
+		_status_label.text = "v0.0.2 (Godot 4.7.2)\nFPS: %d | Cam: %s" % [fps, cam_mode]
 
 	if _vehicle == null:
 		return

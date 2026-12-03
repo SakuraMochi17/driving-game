@@ -1,10 +1,18 @@
 class_name VehicleVisuals
 extends Node3D
-## 車両の表示処理（車体・車輪・ライト等のプリミティブ構築と状態反映）
+## 車両の表示処理（車体・車輪・ライト・簡易インテリアのプリミティブ構築と状態反映）
 ## 物理制御（VehicleController）から分離し、見た目の差し替えや外部モデル移行を容易にする。
+##
+## 表示レイヤー運用:
+##   Layer 1 (bit 1): 後方追従カメラ・運転席カメラ共通で描画（ボンネット、ピラー、屋根、簡易内装、車輪など）
+##   Layer 2 (bit 2): 後方追従カメラ専用（運転席カメラでは cull_mask で非表示にし前方視界を完全に確保）
+
+const LAYER_COMMON: int = 1
+const LAYER_EXTERIOR_ONLY: int = 2
 
 var _brake_light_mat: StandardMaterial3D
 var _reverse_light_mat: StandardMaterial3D
+var _steering_wheel_pivot: Node3D
 var _is_built: bool = false
 
 
@@ -13,16 +21,20 @@ func setup_visuals(_vehicle_root: Node3D, wheels: Array[VehicleWheel3D], wheel_r
 		return
 	_is_built = true
 	_build_body_meshes()
+	_build_simple_interior()
 	_build_wheel_meshes(wheels, wheel_radius)
 
 
-func update_visuals(brake_lit: bool, reverse_lit: bool) -> void:
+func update_visuals(brake_lit: bool, reverse_lit: bool, steer_rad: float = 0.0) -> void:
 	if _brake_light_mat != null:
 		_brake_light_mat.emission_enabled = brake_lit
 		_brake_light_mat.emission_energy_multiplier = 2.5 if brake_lit else 0.0
 	if _reverse_light_mat != null:
 		_reverse_light_mat.emission_enabled = reverse_lit
 		_reverse_light_mat.emission_energy_multiplier = 2.0 if reverse_lit else 0.0
+	if _steering_wheel_pivot != null:
+		# 前輪舵角に連動して簡易ステアリングホイールを回転させる
+		_steering_wheel_pivot.rotation.z = -steer_rad * 2.4
 
 
 func _build_body_meshes() -> void:
@@ -31,10 +43,12 @@ func _build_body_meshes() -> void:
 	body_paint.roughness = 0.35
 	body_paint.metallic = 0.25
 
+	# 半透明ガラスマテリアル（透過設定を有効化）
 	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.12, 0.18, 0.24, 0.85)
-	glass_mat.roughness = 0.12
-	glass_mat.metallic = 0.1
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_mat.albedo_color = Color(0.55, 0.75, 0.88, 0.32)
+	glass_mat.roughness = 0.10
+	glass_mat.metallic = 0.15
 
 	var trim_mat := StandardMaterial3D.new()
 	trim_mat.albedo_color = Color(0.12, 0.12, 0.14)
@@ -56,25 +70,93 @@ func _build_body_meshes() -> void:
 	_reverse_light_mat.emission = Color(1.0, 1.0, 0.95)
 	_reverse_light_mat.emission_enabled = false
 
-	# ロアボディ（全長 3.95m, 全幅 1.68m, 高さ 0.62m）
-	_add_box("LowerBody", Vector3(1.68, 0.62, 3.95), Vector3(0.0, 0.62, 0.0), body_paint)
-	# キャビン（ハッチバック上部）
-	_add_box("Cabin", Vector3(1.48, 0.56, 2.05), Vector3(0.0, 1.18, -0.22), body_paint)
-	# フロント・リア・サイドウィンドウ風ブロック
-	_add_box("WindshieldFront", Vector3(1.40, 0.44, 0.08), Vector3(0.0, 1.17, 0.81), glass_mat)
-	_add_box("WindshieldRear", Vector3(1.36, 0.40, 0.08), Vector3(0.0, 1.18, -1.25), glass_mat)
-	_add_box("SideWindows", Vector3(1.50, 0.38, 1.65), Vector3(0.0, 1.18, -0.22), glass_mat)
+	# ロアボディ（全長 3.95m, 全幅 1.68m, 上面 y = 0.90）
+	_add_box("LowerBody", Vector3(1.68, 0.56, 3.95), Vector3(0.0, 0.62, 0.0), body_paint, LAYER_COMMON)
+	# ボンネット上面（運転席から前方の距離感を確認できる）
+	_add_box("Hood", Vector3(1.48, 0.08, 1.12), Vector3(0.0, 0.93, 1.32), body_paint, LAYER_COMMON)
+
+	# キャビン構造（運転席カメラの前方視界を遮らないよう、屋根とピラーで構成）
+	_add_box("CabinRoof", Vector3(1.46, 0.08, 1.98), Vector3(0.0, 1.46, -0.22), body_paint, LAYER_COMMON)
+	# 左右 A ピラー（フロント左右の細い柱）
+	_add_box("APillarL", Vector3(0.07, 0.54, 0.08), Vector3(0.70, 1.18, 0.74), body_paint, LAYER_COMMON)
+	_add_box("APillarR", Vector3(0.07, 0.54, 0.08), Vector3(-0.70, 1.18, 0.74), body_paint, LAYER_COMMON)
+	# 左右 B ピラー・C ピラー・リアフレーム（運転席より後方）
+	_add_box("BPillarL", Vector3(0.07, 0.54, 0.10), Vector3(0.70, 1.18, -0.22), body_paint, LAYER_COMMON)
+	_add_box("BPillarR", Vector3(0.07, 0.54, 0.10), Vector3(-0.70, 1.18, -0.22), body_paint, LAYER_COMMON)
+	_add_box("CPillarL", Vector3(0.09, 0.54, 0.18), Vector3(0.69, 1.18, -1.12), body_paint, LAYER_COMMON)
+	_add_box("CPillarR", Vector3(0.09, 0.54, 0.18), Vector3(-0.69, 1.18, -1.12), body_paint, LAYER_COMMON)
+	_add_box("RearHeader", Vector3(1.42, 0.14, 0.12), Vector3(0.0, 0.97, -1.16), body_paint, LAYER_COMMON)
+
+	# 半透明ガラス（後方追従視点で外観のガラス表現を維持しつつ、運転席視点では Layer 2 除外で完全クリア視界を保証）
+	_add_box("WindshieldFront", Vector3(1.34, 0.48, 0.03), Vector3(0.0, 1.20, 0.74), glass_mat, LAYER_EXTERIOR_ONLY)
+	_add_box("WindshieldRear", Vector3(1.30, 0.42, 0.03), Vector3(0.0, 1.23, -1.18), glass_mat, LAYER_EXTERIOR_ONLY)
+	_add_box("SideWindowL", Vector3(0.03, 0.44, 1.76), Vector3(0.72, 1.20, -0.20), glass_mat, LAYER_EXTERIOR_ONLY)
+	_add_box("SideWindowR", Vector3(0.03, 0.44, 1.76), Vector3(-0.72, 1.20, -0.20), glass_mat, LAYER_EXTERIOR_ONLY)
+
 	# 前後バンパー
-	_add_box("FrontBumper", Vector3(1.70, 0.24, 0.18), Vector3(0.0, 0.38, 1.96), trim_mat)
-	_add_box("RearBumper", Vector3(1.70, 0.24, 0.18), Vector3(0.0, 0.38, -1.96), trim_mat)
+	_add_box("FrontBumper", Vector3(1.70, 0.24, 0.18), Vector3(0.0, 0.38, 1.96), trim_mat, LAYER_COMMON)
+	_add_box("RearBumper", Vector3(1.70, 0.24, 0.18), Vector3(0.0, 0.38, -1.96), trim_mat, LAYER_COMMON)
 	# ヘッドライト（+Z が前方）
-	_add_box("HeadlightL", Vector3(0.32, 0.14, 0.08), Vector3(0.56, 0.68, 1.98), headlight_mat)
-	_add_box("HeadlightR", Vector3(0.32, 0.14, 0.08), Vector3(-0.56, 0.68, 1.98), headlight_mat)
+	_add_box("HeadlightL", Vector3(0.32, 0.14, 0.08), Vector3(0.56, 0.68, 1.98), headlight_mat, LAYER_COMMON)
+	_add_box("HeadlightR", Vector3(0.32, 0.14, 0.08), Vector3(-0.56, 0.68, 1.98), headlight_mat, LAYER_COMMON)
 	# ブレーキランプ（-Z が後方）
-	_add_box("BrakeLightL", Vector3(0.30, 0.14, 0.08), Vector3(0.56, 0.72, -1.98), _brake_light_mat)
-	_add_box("BrakeLightR", Vector3(0.30, 0.14, 0.08), Vector3(-0.56, 0.72, -1.98), _brake_light_mat)
+	_add_box("BrakeLightL", Vector3(0.30, 0.14, 0.08), Vector3(0.56, 0.72, -1.98), _brake_light_mat, LAYER_COMMON)
+	_add_box("BrakeLightR", Vector3(0.30, 0.14, 0.08), Vector3(-0.56, 0.72, -1.98), _brake_light_mat, LAYER_COMMON)
 	# バックランプ
-	_add_box("ReverseLight", Vector3(0.24, 0.10, 0.08), Vector3(0.0, 0.56, -1.98), _reverse_light_mat)
+	_add_box("ReverseLight", Vector3(0.24, 0.10, 0.08), Vector3(0.0, 0.56, -1.98), _reverse_light_mat, LAYER_COMMON)
+
+
+func _build_simple_interior() -> void:
+	# 運転席視点（日本風・右ハンドル: x = -0.36）用の簡易ダッシュボード・メーターフード・ステアリング
+	var dash_mat := StandardMaterial3D.new()
+	dash_mat.albedo_color = Color(0.16, 0.17, 0.19)
+	dash_mat.roughness = 0.85
+
+	var wheel_mat := StandardMaterial3D.new()
+	wheel_mat.albedo_color = Color(0.10, 0.10, 0.12)
+	wheel_mat.roughness = 0.65
+
+	var gauge_mat := StandardMaterial3D.new()
+	gauge_mat.albedo_color = Color(0.10, 0.26, 0.34)
+	gauge_mat.emission_enabled = true
+	gauge_mat.emission = Color(0.18, 0.58, 0.72)
+	gauge_mat.emission_energy_multiplier = 0.6
+
+	# ダッシュボード本体（目線 y=1.24 より十分低い y=0.93 に配置）
+	_add_box("Dashboard", Vector3(1.36, 0.16, 0.42), Vector3(0.0, 0.93, 0.64), dash_mat, LAYER_COMMON)
+	# 右ハンドル側メーターフードと簡易メーターパネル
+	_add_box("MeterHood", Vector3(0.42, 0.08, 0.22), Vector3(-0.36, 1.04, 0.66), dash_mat, LAYER_COMMON)
+	_add_box("MeterFace", Vector3(0.34, 0.06, 0.02), Vector3(-0.36, 1.03, 0.55), gauge_mat, LAYER_COMMON)
+
+	# 簡易ステアリングホイール（右ハンドル位置 x = -0.36）
+	var steering_mount := Node3D.new()
+	steering_mount.name = "SteeringMount"
+	steering_mount.position = Vector3(-0.36, 1.00, 0.46)
+	steering_mount.rotation_degrees = Vector3(-22.0, 0.0, 0.0)
+	add_child(steering_mount)
+
+	_steering_wheel_pivot = Node3D.new()
+	_steering_wheel_pivot.name = "SteeringWheelPivot"
+	steering_mount.add_child(_steering_wheel_pivot)
+
+	# ステアリングリム（TorusMesh）
+	var rim := MeshInstance3D.new()
+	rim.name = "SteeringRim"
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.135
+	torus.outer_radius = 0.165
+	torus.rings = 16
+	torus.ring_segments = 10
+	rim.mesh = torus
+	rim.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	rim.material_override = wheel_mat
+	rim.layers = LAYER_COMMON
+	_steering_wheel_pivot.add_child(rim)
+
+	# ステアリング中央ハブとスポーク
+	_add_box_to(_steering_wheel_pivot, "SteeringHub", Vector3(0.09, 0.08, 0.04), Vector3.ZERO, wheel_mat, LAYER_COMMON)
+	_add_box_to(_steering_wheel_pivot, "SteeringSpokeH", Vector3(0.28, 0.028, 0.025), Vector3.ZERO, wheel_mat, LAYER_COMMON)
+	_add_box_to(_steering_wheel_pivot, "SteeringSpokeV", Vector3(0.03, 0.14, 0.025), Vector3(0.0, -0.07, 0.0), wheel_mat, LAYER_COMMON)
 
 
 func _build_wheel_meshes(wheels: Array[VehicleWheel3D], wheel_radius: float) -> void:
@@ -98,7 +180,6 @@ func _build_wheel_meshes(wheels: Array[VehicleWheel3D], wheel_radius: float) -> 
 		wheel_visual.name = "WheelMeshRoot"
 		wheel.add_child(wheel_visual)
 
-		# タイヤ本体（CylinderMesh の軸は Y なので Z 軸周りに 90 度回転して X 軸回転に合わせる）
 		var tire := MeshInstance3D.new()
 		var tire_mesh := CylinderMesh.new()
 		tire_mesh.top_radius = wheel_radius
@@ -108,9 +189,9 @@ func _build_wheel_meshes(wheels: Array[VehicleWheel3D], wheel_radius: float) -> 
 		tire.mesh = tire_mesh
 		tire.material_override = tire_mat
 		tire.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		tire.layers = LAYER_COMMON
 		wheel_visual.add_child(tire)
 
-		# ホイールリム
 		var rim := MeshInstance3D.new()
 		var rim_mesh := CylinderMesh.new()
 		rim_mesh.top_radius = wheel_radius * 0.62
@@ -120,18 +201,23 @@ func _build_wheel_meshes(wheels: Array[VehicleWheel3D], wheel_radius: float) -> 
 		rim.mesh = rim_mesh
 		rim.material_override = rim_mat
 		rim.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		rim.layers = LAYER_COMMON
 		wheel_visual.add_child(rim)
 
-		# 回転視認用スポークバー（回転していることが視覚的に分かるマーカー）
 		var spoke := MeshInstance3D.new()
 		var spoke_mesh := BoxMesh.new()
 		spoke_mesh.size = Vector3(0.24, wheel_radius * 1.1, 0.05)
 		spoke.mesh = spoke_mesh
 		spoke.material_override = spoke_mat
+		spoke.layers = LAYER_COMMON
 		wheel_visual.add_child(spoke)
 
 
-func _add_box(node_name: String, box_size: Vector3, pos: Vector3, mat: Material) -> void:
+func _add_box(node_name: String, box_size: Vector3, pos: Vector3, mat: Material, layer_mask: int = LAYER_COMMON) -> void:
+	_add_box_to(self, node_name, box_size, pos, mat, layer_mask)
+
+
+func _add_box_to(parent_node: Node3D, node_name: String, box_size: Vector3, pos: Vector3, mat: Material, layer_mask: int = LAYER_COMMON) -> void:
 	var mesh_inst := MeshInstance3D.new()
 	mesh_inst.name = node_name
 	var box := BoxMesh.new()
@@ -139,4 +225,5 @@ func _add_box(node_name: String, box_size: Vector3, pos: Vector3, mat: Material)
 	mesh_inst.mesh = box
 	mesh_inst.position = pos
 	mesh_inst.material_override = mat
-	add_child(mesh_inst)
+	mesh_inst.layers = layer_mask
+	parent_node.add_child(mesh_inst)
