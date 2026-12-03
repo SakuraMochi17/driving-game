@@ -54,7 +54,10 @@
 - **カメラ（`Game/scripts/player/follow_camera.gd`, `compact_car.tscn` 内 `DriverSeatMarker/DriverCameraRig/DriverCamera`）**:
   - 後方追従カメラ（`Chase`）は車両と独立配置して滑らかに追従する。
   - 運転席カメラ（`Driver`）は車両ローカルの専用アンカー（`DriverSeatMarker/DriverCameraRig/DriverCamera`）に固定配置し、視点切替時にアクティブカメラを切り替えることで遅延追従・物理/描画フレーム差による振動を排除。将来の首振り・ミラー確認・頭部揺れは `DriverCameraRig` のローカルオフセットで拡張可能。
-- **速度表示・灯火類の分離（v0.0.3）**:
+- **パワートレイン・変速機・サウンドのモジュール分離（v0.0.4）**:
+  - `Game/scripts/vehicle/powertrain/`: `PowertrainBase` / `GasolineEngine`、`TransmissionBase` / `AutomaticTransmission` により、将来のディーゼル / HEV / シリーズ式ハイブリッド / PHEV / BEV および CVT / MT / 電動車減速機構へ差し替え可能な構造を採用。
+  - `Game/scripts/vehicle/audio/vehicle_audio_controller.gd`: `AudioStreamGenerator` による完全プロシージャル合成（外部音源不要・ライセンス問題なし）。`VehicleSpecs.sound_profile_id` により車種・動力源ごとのサウンド差し替えに対応可能。
+- **速度表示・灯火類の分離（v0.0.3〜v0.0.4）**:
   - 物理速度（`get_speed_kmh()`）と HUD 表示補正速度（`get_display_speed_kmh()`：水平速度ベースのヒステリシス停止判定）を分離し、停車時のサスペンション微振動による `0↔1 km/h` ちらつきとトリップ誤加算を防止。
   - 物理制動力と灯火類制御を分離し、フットブレーキ・パーキングブレーキ単独・併用・後退を区別するとともに、将来の EV 回生ブレーキ / ACC 減速からの点灯要求フック（`set_assist_brake_light_request()`）を用意している。
 - **ワールド構造（`Game/scripts/world/test_world_builder.gd`, `world_manager.gd`）**:
