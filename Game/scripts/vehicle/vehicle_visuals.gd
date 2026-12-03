@@ -10,6 +10,13 @@ extends Node3D
 const LAYER_COMMON: int = 1
 const LAYER_EXTERIOR_ONLY: int = 2
 
+# ダッシュボード・ステアリング配置定数（非貫通の幾何検証にも利用）
+const DASHBOARD_POS := Vector3(0.0, 0.90, 0.72)
+const DASHBOARD_SIZE := Vector3(1.36, 0.14, 0.34)
+const STEERING_MOUNT_POS := Vector3(-0.36, 1.04, 0.42)
+const STEERING_TILT_X_DEG: float = -18.0
+const STEERING_OUTER_RADIUS: float = 0.145
+
 var _brake_light_mat: StandardMaterial3D
 var _reverse_light_mat: StandardMaterial3D
 var _steering_wheel_pivot: Node3D
@@ -37,13 +44,34 @@ func update_visuals(brake_lit: bool, reverse_lit: bool, steer_rad: float = 0.0) 
 		_steering_wheel_pivot.rotation.z = -steer_rad * 2.4
 
 
+func is_brake_light_lit() -> bool:
+	return _brake_light_mat != null and _brake_light_mat.emission_enabled
+
+
+func is_reverse_light_lit() -> bool:
+	return _reverse_light_mat != null and _reverse_light_mat.emission_enabled
+
+
+func get_interior_clearance_info() -> Dictionary:
+	var dash_rear_z: float = DASHBOARD_POS.z - DASHBOARD_SIZE.z * 0.5
+	var wheel_front_z: float = STEERING_MOUNT_POS.z + STEERING_OUTER_RADIUS * sin(deg_to_rad(absf(STEERING_TILT_X_DEG)))
+	var wheel_bottom_y: float = STEERING_MOUNT_POS.y - STEERING_OUTER_RADIUS * cos(deg_to_rad(absf(STEERING_TILT_X_DEG)))
+	var wheel_top_y: float = STEERING_MOUNT_POS.y + STEERING_OUTER_RADIUS * cos(deg_to_rad(absf(STEERING_TILT_X_DEG)))
+	return {
+		"dash_rear_z": dash_rear_z,
+		"wheel_front_z": wheel_front_z,
+		"z_clearance_m": dash_rear_z - wheel_front_z,
+		"wheel_bottom_y": wheel_bottom_y,
+		"wheel_top_y": wheel_top_y,
+	}
+
+
 func _build_body_meshes() -> void:
 	var body_paint := StandardMaterial3D.new()
 	body_paint.albedo_color = Color(0.16, 0.44, 0.72)
 	body_paint.roughness = 0.35
 	body_paint.metallic = 0.25
 
-	# 半透明ガラスマテリアル（透過設定を有効化）
 	var glass_mat := StandardMaterial3D.new()
 	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	glass_mat.albedo_color = Color(0.55, 0.75, 0.88, 0.32)
@@ -75,23 +103,23 @@ func _build_body_meshes() -> void:
 	# ボンネット上面（運転席から前方の距離感を確認できる）
 	_add_box("Hood", Vector3(1.48, 0.08, 1.12), Vector3(0.0, 0.93, 1.32), body_paint, LAYER_COMMON)
 
-	# キャビン構造（運転席カメラの前方視界を遮らないよう、屋根とピラーで構成）
-	_add_box("CabinRoof", Vector3(1.46, 0.08, 1.98), Vector3(0.0, 1.46, -0.22), body_paint, LAYER_COMMON)
+	# キャビン構造（屋根を y=1.48 にして運転席目線 y=1.25 からの上方・前方視界を確保）
+	_add_box("CabinRoof", Vector3(1.46, 0.08, 1.98), Vector3(0.0, 1.48, -0.22), body_paint, LAYER_COMMON)
 	# 左右 A ピラー（フロント左右の細い柱）
-	_add_box("APillarL", Vector3(0.07, 0.54, 0.08), Vector3(0.70, 1.18, 0.74), body_paint, LAYER_COMMON)
-	_add_box("APillarR", Vector3(0.07, 0.54, 0.08), Vector3(-0.70, 1.18, 0.74), body_paint, LAYER_COMMON)
+	_add_box("APillarL", Vector3(0.065, 0.56, 0.075), Vector3(0.70, 1.19, 0.74), body_paint, LAYER_COMMON)
+	_add_box("APillarR", Vector3(0.065, 0.56, 0.075), Vector3(-0.70, 1.19, 0.74), body_paint, LAYER_COMMON)
 	# 左右 B ピラー・C ピラー・リアフレーム（運転席より後方）
-	_add_box("BPillarL", Vector3(0.07, 0.54, 0.10), Vector3(0.70, 1.18, -0.22), body_paint, LAYER_COMMON)
-	_add_box("BPillarR", Vector3(0.07, 0.54, 0.10), Vector3(-0.70, 1.18, -0.22), body_paint, LAYER_COMMON)
-	_add_box("CPillarL", Vector3(0.09, 0.54, 0.18), Vector3(0.69, 1.18, -1.12), body_paint, LAYER_COMMON)
-	_add_box("CPillarR", Vector3(0.09, 0.54, 0.18), Vector3(-0.69, 1.18, -1.12), body_paint, LAYER_COMMON)
+	_add_box("BPillarL", Vector3(0.07, 0.56, 0.10), Vector3(0.70, 1.19, -0.22), body_paint, LAYER_COMMON)
+	_add_box("BPillarR", Vector3(0.07, 0.56, 0.10), Vector3(-0.70, 1.19, -0.22), body_paint, LAYER_COMMON)
+	_add_box("CPillarL", Vector3(0.09, 0.56, 0.18), Vector3(0.69, 1.19, -1.12), body_paint, LAYER_COMMON)
+	_add_box("CPillarR", Vector3(0.09, 0.56, 0.18), Vector3(-0.69, 1.19, -1.12), body_paint, LAYER_COMMON)
 	_add_box("RearHeader", Vector3(1.42, 0.14, 0.12), Vector3(0.0, 0.97, -1.16), body_paint, LAYER_COMMON)
 
 	# 半透明ガラス（後方追従視点で外観のガラス表現を維持しつつ、運転席視点では Layer 2 除外で完全クリア視界を保証）
-	_add_box("WindshieldFront", Vector3(1.34, 0.48, 0.03), Vector3(0.0, 1.20, 0.74), glass_mat, LAYER_EXTERIOR_ONLY)
-	_add_box("WindshieldRear", Vector3(1.30, 0.42, 0.03), Vector3(0.0, 1.23, -1.18), glass_mat, LAYER_EXTERIOR_ONLY)
-	_add_box("SideWindowL", Vector3(0.03, 0.44, 1.76), Vector3(0.72, 1.20, -0.20), glass_mat, LAYER_EXTERIOR_ONLY)
-	_add_box("SideWindowR", Vector3(0.03, 0.44, 1.76), Vector3(-0.72, 1.20, -0.20), glass_mat, LAYER_EXTERIOR_ONLY)
+	_add_box("WindshieldFront", Vector3(1.34, 0.50, 0.03), Vector3(0.0, 1.21, 0.74), glass_mat, LAYER_EXTERIOR_ONLY)
+	_add_box("WindshieldRear", Vector3(1.30, 0.44, 0.03), Vector3(0.0, 1.24, -1.18), glass_mat, LAYER_EXTERIOR_ONLY)
+	_add_box("SideWindowL", Vector3(0.03, 0.46, 1.76), Vector3(0.72, 1.21, -0.20), glass_mat, LAYER_EXTERIOR_ONLY)
+	_add_box("SideWindowR", Vector3(0.03, 0.46, 1.76), Vector3(-0.72, 1.21, -0.20), glass_mat, LAYER_EXTERIOR_ONLY)
 
 	# 前後バンパー
 	_add_box("FrontBumper", Vector3(1.70, 0.24, 0.18), Vector3(0.0, 0.38, 1.96), trim_mat, LAYER_COMMON)
@@ -108,6 +136,7 @@ func _build_body_meshes() -> void:
 
 func _build_simple_interior() -> void:
 	# 運転席視点（日本風・右ハンドル: x = -0.36）用の簡易ダッシュボード・メーターフード・ステアリング
+	# ダッシュボード後端 (z = 0.55) に対してステアリング前端 (z ≈ 0.465) を手前に配置し、貫通を完全に防ぐ
 	var dash_mat := StandardMaterial3D.new()
 	dash_mat.albedo_color = Color(0.16, 0.17, 0.19)
 	dash_mat.roughness = 0.85
@@ -122,29 +151,37 @@ func _build_simple_interior() -> void:
 	gauge_mat.emission = Color(0.18, 0.58, 0.72)
 	gauge_mat.emission_energy_multiplier = 0.6
 
-	# ダッシュボード本体（目線 y=1.24 より十分低い y=0.93 に配置）
-	_add_box("Dashboard", Vector3(1.36, 0.16, 0.42), Vector3(0.0, 0.93, 0.64), dash_mat, LAYER_COMMON)
-	# 右ハンドル側メーターフードと簡易メーターパネル
-	_add_box("MeterHood", Vector3(0.42, 0.08, 0.22), Vector3(-0.36, 1.04, 0.66), dash_mat, LAYER_COMMON)
-	_add_box("MeterFace", Vector3(0.34, 0.06, 0.02), Vector3(-0.36, 1.03, 0.55), gauge_mat, LAYER_COMMON)
+	# ダッシュボード本体（後端 z = 0.55, 上面 y = 0.97）
+	_add_box("Dashboard", DASHBOARD_SIZE, DASHBOARD_POS, dash_mat, LAYER_COMMON)
+	# 右ハンドル側メーターフードと簡易メーターパネル（ダッシュボード奥側に配置）
+	_add_box("MeterHood", Vector3(0.40, 0.08, 0.22), Vector3(-0.36, 1.01, 0.74), dash_mat, LAYER_COMMON)
+	_add_box("MeterFace", Vector3(0.32, 0.06, 0.02), Vector3(-0.36, 1.00, 0.625), gauge_mat, LAYER_COMMON)
 
-	# 簡易ステアリングホイール（右ハンドル位置 x = -0.36）
+	# ステアリングコラム（ダッシュボードからステアリングハブへ伸びる軸）
+	var col_pivot := Node3D.new()
+	col_pivot.name = "SteeringColumnMount"
+	col_pivot.position = Vector3(-0.36, 1.01, 0.51)
+	col_pivot.rotation_degrees = Vector3(STEERING_TILT_X_DEG, 0.0, 0.0)
+	add_child(col_pivot)
+	_add_box_to(col_pivot, "SteeringColumn", Vector3(0.075, 0.075, 0.18), Vector3.ZERO, dash_mat, LAYER_COMMON)
+
+	# 簡易ステアリングホイール（右ハンドル位置 x = -0.36、全体がダッシュボード手前に収まる）
 	var steering_mount := Node3D.new()
 	steering_mount.name = "SteeringMount"
-	steering_mount.position = Vector3(-0.36, 1.00, 0.46)
-	steering_mount.rotation_degrees = Vector3(-22.0, 0.0, 0.0)
+	steering_mount.position = STEERING_MOUNT_POS
+	steering_mount.rotation_degrees = Vector3(STEERING_TILT_X_DEG, 0.0, 0.0)
 	add_child(steering_mount)
 
 	_steering_wheel_pivot = Node3D.new()
 	_steering_wheel_pivot.name = "SteeringWheelPivot"
 	steering_mount.add_child(_steering_wheel_pivot)
 
-	# ステアリングリム（TorusMesh）
+	# ステアリングリム（TorusMesh: 外径 0.145m）
 	var rim := MeshInstance3D.new()
 	rim.name = "SteeringRim"
 	var torus := TorusMesh.new()
-	torus.inner_radius = 0.135
-	torus.outer_radius = 0.165
+	torus.inner_radius = STEERING_OUTER_RADIUS - 0.025
+	torus.outer_radius = STEERING_OUTER_RADIUS
 	torus.rings = 16
 	torus.ring_segments = 10
 	rim.mesh = torus
@@ -154,9 +191,9 @@ func _build_simple_interior() -> void:
 	_steering_wheel_pivot.add_child(rim)
 
 	# ステアリング中央ハブとスポーク
-	_add_box_to(_steering_wheel_pivot, "SteeringHub", Vector3(0.09, 0.08, 0.04), Vector3.ZERO, wheel_mat, LAYER_COMMON)
-	_add_box_to(_steering_wheel_pivot, "SteeringSpokeH", Vector3(0.28, 0.028, 0.025), Vector3.ZERO, wheel_mat, LAYER_COMMON)
-	_add_box_to(_steering_wheel_pivot, "SteeringSpokeV", Vector3(0.03, 0.14, 0.025), Vector3(0.0, -0.07, 0.0), wheel_mat, LAYER_COMMON)
+	_add_box_to(_steering_wheel_pivot, "SteeringHub", Vector3(0.08, 0.07, 0.035), Vector3.ZERO, wheel_mat, LAYER_COMMON)
+	_add_box_to(_steering_wheel_pivot, "SteeringSpokeH", Vector3(0.24, 0.024, 0.022), Vector3.ZERO, wheel_mat, LAYER_COMMON)
+	_add_box_to(_steering_wheel_pivot, "SteeringSpokeV", Vector3(0.026, 0.12, 0.022), Vector3(0.0, -0.06, 0.0), wheel_mat, LAYER_COMMON)
 
 
 func _build_wheel_meshes(wheels: Array[VehicleWheel3D], wheel_radius: float) -> void:

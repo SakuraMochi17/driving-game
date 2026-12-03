@@ -26,7 +26,15 @@ script = ExtResource("3_input")
 script = ExtResource("4_visuals")
 
 [node name="DriverSeatMarker" type="Marker3D" parent="."]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -0.36, 1.24, 0.12)
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -0.36, 1.25, 0.08)
+
+[node name="DriverCameraRig" type="Node3D" parent="DriverSeatMarker"]
+
+[node name="DriverCamera" type="Camera3D" parent="DriverSeatMarker/DriverCameraRig"]
+cull_mask = 1048573
+fov = 74.0
+near = 0.05
+far = 1000.0
 
 [node name="FollowAnchorMarker" type="Marker3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.35, 0)

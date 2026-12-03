@@ -1,8 +1,11 @@
 class_name FollowCamera
 extends Camera3D
-## 車両と独立して配置するカメラコントローラ
-## 後方追従視点（CHASE）と簡易運転席視点（DRIVER）を C キーで切り替え、滑らかに追従する。
-## 運転席視点では Layer 2（外観専用ガラス等）を非表示にし、クリッピング近面も調整して前方視界を確保する。
+## 後方追従カメラ（CHASE）と運転席カメラ（DRIVER）の切り替えを管理するコントローラ
+##
+## - CHASE 視点: 本カメラがワールド空間上で滑らかに後方追従する（v0.0.1〜v0.0.2 の良好な追従感を維持）。
+## - DRIVER 視点: 車両ローカルの専用アンカー（DriverSeatMarker/DriverCameraRig/DriverCamera）へ
+##   アクティブカメラを切り替えることで、遅延追従や物理/描画フレーム差による振動を構造上ゼロにする。
+##   将来の首振り・ミラー確認・頭部揺れは DriverCameraRig のローカル変換で拡張可能。
 
 enum CameraMode {
 	CHASE,
@@ -20,9 +23,10 @@ signal camera_mode_changed(mode_name: String)
 @export var chase_fov: float = 70.0
 @export var driver_fov: float = 74.0
 @export var chase_near: float = 0.15
-@export var driver_near: float = 0.06
+@export var driver_near: float = 0.05
 
 var _target_vehicle: VehicleController
+var _driver_camera: Camera3D
 var _mode: CameraMode = CameraMode.CHASE
 var _initialized: bool = false
 
@@ -30,14 +34,25 @@ var _initialized: bool = false
 func _ready() -> void:
 	if not target_vehicle_path.is_empty():
 		_target_vehicle = get_node_or_null(target_vehicle_path) as VehicleController
-	current = true
+	_bind_driver_camera()
 	_apply_mode_camera_settings()
 	snap_to_target()
 
 
 func set_target_vehicle(vehicle: VehicleController) -> void:
 	_target_vehicle = vehicle
+	_bind_driver_camera()
+	_apply_mode_camera_settings()
 	snap_to_target()
+
+
+func _bind_driver_camera() -> void:
+	_driver_camera = _target_vehicle.get_driver_camera() if _target_vehicle != null else null
+	if _driver_camera != null:
+		_driver_camera.set_cull_mask_value(1, true)
+		_driver_camera.set_cull_mask_value(2, false)
+		_driver_camera.fov = driver_fov
+		_driver_camera.near = driver_near
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -47,18 +62,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func toggle_mode() -> void:
 	if _mode == CameraMode.CHASE:
-		_mode = CameraMode.DRIVER
+		set_mode(CameraMode.DRIVER)
 	else:
-		_mode = CameraMode.CHASE
-	_apply_mode_camera_settings()
-	snap_to_target()
-	camera_mode_changed.emit(get_mode_name())
+		set_mode(CameraMode.CHASE)
 
 
 func set_mode(new_mode: CameraMode) -> void:
 	_mode = new_mode
 	_apply_mode_camera_settings()
-	snap_to_target()
+	if _mode == CameraMode.CHASE:
+		snap_to_target()
 	camera_mode_changed.emit(get_mode_name())
 
 
@@ -66,31 +79,39 @@ func get_mode_name() -> String:
 	return "Chase" if _mode == CameraMode.CHASE else "Driver"
 
 
+func get_active_camera() -> Camera3D:
+	if _mode == CameraMode.DRIVER and _driver_camera != null:
+		return _driver_camera
+	return self
+
+
 func _apply_mode_camera_settings() -> void:
-	if _mode == CameraMode.CHASE:
-		# 後方追従視点では Layer 1 + Layer 2 を含め車体全体を描画
-		set_cull_mask_value(1, true)
-		set_cull_mask_value(2, true)
-		fov = chase_fov
-		near = chase_near
+	# 後方追従カメラ（self）は常に Layer 1 + Layer 2 を描画
+	set_cull_mask_value(1, true)
+	set_cull_mask_value(2, true)
+	fov = chase_fov
+	near = chase_near
+
+	if _mode == CameraMode.DRIVER and _driver_camera != null:
+		_driver_camera.set_cull_mask_value(1, true)
+		_driver_camera.set_cull_mask_value(2, false)
+		_driver_camera.fov = driver_fov
+		_driver_camera.near = driver_near
+		current = false
+		_driver_camera.current = true
 	else:
-		# 運転席視点では Layer 2（外観専用ガラス等）を除外し、近接クリップ面を狭めて内装を見やすくする
-		set_cull_mask_value(1, true)
-		set_cull_mask_value(2, false)
-		fov = driver_fov
-		near = driver_near
+		if _driver_camera != null:
+			_driver_camera.current = false
+		current = true
 
 
 func snap_to_target() -> void:
 	if _target_vehicle == null:
 		return
-	if _mode == CameraMode.CHASE:
-		var anchor: Transform3D = _target_vehicle.get_follow_anchor_transform()
-		var forward: Vector3 = _target_vehicle.get_forward_direction()
-		global_position = anchor.origin - forward * chase_distance + Vector3.UP * chase_height
-		look_at(anchor.origin + forward * look_ahead_distance, Vector3.UP)
-	else:
-		global_transform = _target_vehicle.get_driver_view_transform()
+	var anchor: Transform3D = _target_vehicle.get_follow_anchor_transform()
+	var forward: Vector3 = _target_vehicle.get_forward_direction()
+	global_position = anchor.origin - forward * chase_distance + Vector3.UP * chase_height
+	look_at(anchor.origin + forward * look_ahead_distance, Vector3.UP)
 	_initialized = true
 
 
@@ -101,13 +122,8 @@ func _physics_process(delta: float) -> void:
 		snap_to_target()
 		return
 
-	if _mode == CameraMode.DRIVER:
-		var driver_tf: Transform3D = _target_vehicle.get_driver_view_transform()
-		global_position = global_position.lerp(driver_tf.origin, clampf(delta * 28.0, 0.0, 1.0))
-		global_basis = global_basis.orthonormalized().slerp(driver_tf.basis.orthonormalized(), clampf(delta * 24.0, 0.0, 1.0))
-		return
-
-	# 後方追従視点（v0.0.1 の良好な位置・追従感を維持）
+	# 運転席モードでは車両ローカルの DriverCamera がアクティブなため、
+	# ワールド座標上での遅延追従は一切行わない（Chase 復帰時用に後方位置のみ静かに更新）
 	var anchor: Transform3D = _target_vehicle.get_follow_anchor_transform()
 	var forward: Vector3 = _target_vehicle.get_forward_direction()
 	var horizontal_forward: Vector3 = Vector3(forward.x, 0.0, forward.z)
@@ -119,6 +135,12 @@ func _physics_process(delta: float) -> void:
 	var desired_pos: Vector3 = anchor.origin - horizontal_forward * chase_distance + Vector3.UP * chase_height
 	var desired_target: Vector3 = anchor.origin + horizontal_forward * look_ahead_distance
 
+	if _mode == CameraMode.DRIVER:
+		global_position = desired_pos
+		look_at(desired_target, Vector3.UP)
+		return
+
+	# 後方追従視点（v0.0.1〜v0.0.2 の良好な位置・追従感を維持）
 	var pos_weight: float = 1.0 - exp(-position_lerp_speed * delta)
 	global_position = global_position.lerp(desired_pos, pos_weight)
 
