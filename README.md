@@ -2,11 +2,11 @@
 
 日本に似た架空世界（福島県をモデルにした架空県）を舞台とした、3Dオープンワールド型のドライブ・ロードトリップゲームの開発リポジトリです。
 
-> **ステータス**: 構想・開発基盤構築フェーズ（正式タイトル・使用ゲームエンジンは未定）
+> **ステータス**: Phase 3 技術検証中 — Godot Engine `4.7.2-stable`（Standard / GDScript / Compatibility Renderer）を試験採用し、最小 3D ドライブプロトタイプ `v0.0.1` を構築・Linux ヘッドレステスト通過済み（Windows 実機プレイテスト後に正式採用を判断）
 
 ## プロジェクト方針
 
-- **開発拠点**: Linux 開発サーバーをプロジェクトの本体・仕様管理・AI コード生成の拠点とする
+- **開発拠点**: Linux 開発サーバーをプロジェクトの本体・仕様管理・AI コード生成・ヘッドレス自動テストの拠点とする
 - **実行・プレイテスト**: Windows PC 上のゲームエンジンで実行・確認する（サーバー上でのリアルタイム 3D 描画は想定しない）
 - **開発スタイル**: AI 支援（バイブコーディング）を中心に、仕様書をベースにモジュール単位で段階的に実装する
 
@@ -14,20 +14,34 @@
 
 ```text
 driving-game/
+├── Game/                       # Godot 4 プロジェクト（プロトタイプ v0.0.1）
+│   ├── project.godot           # Godot プロジェクト設定・InputMap
+│   ├── scenes/                 # ワールド・車両・UI シーン
+│   ├── scripts/                # 車両・ワールド・カメラ・UI スクリプト
+│   ├── resources/              # 車両諸元データ（.tres）
+│   ├── assets/                 # 将来のアセット格納先
+│   └── tests/                  # ヘッドレス自動テストスクリプト
 ├── Docs/
 │   ├── GAME_DESIGN.md          # ゲーム全体の構想・コア体験
 │   ├── WORLD_DESIGN.md         # 舞台・地域構成・時間/天候/暦の構想
 │   ├── VEHICLE_SYSTEM.md       # 車両・駆動方式・燃料/充電・物理/交通の構想
-│   ├── TECHNICAL_DESIGN.md     # 技術選定・アーキテクチャ方針（未決定事項含む）
+│   ├── TECHNICAL_DESIGN.md     # 技術選定・アーキテクチャ方針（試験採用情報・課題含む）
 │   ├── DEVELOPMENT_ROADMAP.md  # 開発フェーズ案
 │   ├── ENVIRONMENT.md          # サーバー環境・ツール・同期方針の記録
-│   └── WINDOWS_SETUP.md        # Windows PC 側の環境構築・連携手順
-├── Tools/                      # 補助スクリプト・データ変換ツール等（将来追加）
-├── Tests/                      # 検証スクリプト・自動テスト等（将来追加）
+│   ├── WINDOWS_SETUP.md        # Windows PC 側の環境構築・プレイテスト手順
+│   └── PROTOTYPE_TEST.md       # プロトタイプ v0.0.1 検証結果・チェックリスト
+├── Tools/                      # 環境チェック・ヘッドレステスト実行スクリプト
+├── Tests/                      # リポジトリ全体の検証用ディレクトリ
 ├── AGENTS.md                   # AI エージェント向け開発ルール
 ├── README.md                   # 本ファイル
-├── .gitignore                  # Unity / Godot / 秘密情報等を考慮した除外設定
-└── .gitattributes              # 改行コード統一および将来の Git LFS 管理対象
+├── .gitignore                  # Godot / Unity キャッシュ・秘密情報・*.local.md 除外設定
+└── .gitattributes              # 改行コード統一および Git LFS 管理対象
+```
+
+## ヘッドレス自動テストの実行（Linux サーバー）
+
+```bash
+./Tools/run-headless-tests.sh
 ```
 
 ## ドキュメントの読み方

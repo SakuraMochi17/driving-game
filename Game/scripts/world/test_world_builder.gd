@@ -1,0 +1,346 @@
+class_name TestWorldBuilder
+extends Node3D
+## 500m四方の技術検証用テストマップをプロシージャルに構築する。
+## 1 Godot Unit = 1m。将来のマップ分割読み込み（チャンク構造）を意識し、
+## 再利用可能なパーツ生成ヘルパーで WorldChunk_0_0 配下に配置する。
+
+const WORLD_SIZE_M: float = 500.0
+const HALF_WORLD_M: float = WORLD_SIZE_M * 0.5
+
+var _mat_grass: StandardMaterial3D
+var _mat_asphalt: StandardMaterial3D
+var _mat_line_white: StandardMaterial3D
+var _mat_line_yellow: StandardMaterial3D
+var _mat_concrete: StandardMaterial3D
+var _mat_building_a: StandardMaterial3D
+var _mat_building_b: StandardMaterial3D
+var _mat_building_roof: StandardMaterial3D
+var _mat_cone_orange: StandardMaterial3D
+var _mat_metal: StandardMaterial3D
+var _mat_guardrail: StandardMaterial3D
+var _is_built: bool = false
+
+
+func _ready() -> void:
+	build_world()
+
+
+func build_world() -> void:
+	if _is_built:
+		return
+	_is_built = true
+	_init_materials()
+
+	# 将来のストリーミング読み込み単位を想定したルートノード
+	var chunk_root := Node3D.new()
+	chunk_root.name = "WorldChunk_0_0"
+	add_child(chunk_root)
+
+	_build_ground_and_perimeter(chunk_root)
+	_build_road_network(chunk_root)
+	_build_parking_lot(chunk_root)
+	_build_gentle_slope_course(chunk_root)
+	_build_obstacles_and_markers(chunk_root)
+	_build_simple_buildings(chunk_root)
+
+
+func _init_materials() -> void:
+	_mat_grass = _make_mat(Color(0.28, 0.44, 0.24), 0.95)
+	_mat_asphalt = _make_mat(Color(0.20, 0.21, 0.23), 0.90)
+	_mat_line_white = _make_mat(Color(0.92, 0.92, 0.90), 0.70)
+	_mat_line_yellow = _make_mat(Color(0.92, 0.74, 0.16), 0.70)
+	_mat_concrete = _make_mat(Color(0.62, 0.63, 0.61), 0.85)
+	_mat_building_a = _make_mat(Color(0.80, 0.78, 0.72), 0.80)
+	_mat_building_b = _make_mat(Color(0.68, 0.74, 0.78), 0.78)
+	_mat_building_roof = _make_mat(Color(0.32, 0.35, 0.40), 0.75)
+	_mat_cone_orange = _make_mat(Color(0.95, 0.36, 0.08), 0.55)
+	_mat_metal = _make_mat(Color(0.42, 0.45, 0.48), 0.45, 0.5)
+	_mat_guardrail = _make_mat(Color(0.76, 0.78, 0.80), 0.40, 0.4)
+
+
+func _make_mat(color: Color, roughness: float = 0.8, metallic: float = 0.0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = roughness
+	mat.metallic = metallic
+	return mat
+
+
+func _build_ground_and_perimeter(parent: Node3D) -> void:
+	# 500m x 500m の平坦な地面（上面 y = 0.0）
+	_add_static_box(
+		parent,
+		"Ground",
+		Vector3(WORLD_SIZE_M, 2.0, WORLD_SIZE_M),
+		Vector3(0.0, -1.0, 0.0),
+		_mat_grass
+	)
+
+	# 外周フェンス（コースアウト防止の衝突壁）
+	var wall_h: float = 1.4
+	var wall_t: float = 1.0
+	_add_static_box(parent, "PerimeterNorth", Vector3(WORLD_SIZE_M, wall_h, wall_t), Vector3(0.0, wall_h * 0.5, HALF_WORLD_M), _mat_concrete)
+	_add_static_box(parent, "PerimeterSouth", Vector3(WORLD_SIZE_M, wall_h, wall_t), Vector3(0.0, wall_h * 0.5, -HALF_WORLD_M), _mat_concrete)
+	_add_static_box(parent, "PerimeterEast", Vector3(wall_t, wall_h, WORLD_SIZE_M), Vector3(HALF_WORLD_M, wall_h * 0.5, 0.0), _mat_concrete)
+	_add_static_box(parent, "PerimeterWest", Vector3(wall_t, wall_h, WORLD_SIZE_M), Vector3(-HALF_WORLD_M, wall_h * 0.5, 0.0), _mat_concrete)
+
+
+func _build_road_network(parent: Node3D) -> void:
+	var roads := Node3D.new()
+	roads.name = "Roads"
+	parent.add_child(roads)
+
+	# 1. メイン南北直線道路（全長 400m, 幅 10m）
+	_add_road_strip(roads, "MainNorthSouth", Vector3(0.0, 0.0, 0.0), 10.0, 400.0, 0.0, true)
+
+	# 2. 東西幹線道路（z = 80m, 全長 360m, 幅 10m）→ (0, 0, 80) がメイン交差点
+	_add_road_strip(roads, "MainEastWest", Vector3(0.0, 0.0, 80.0), 10.0, 360.0, 90.0, true)
+
+	# 交差点の停止線・横断歩道風ライン
+	_build_intersection_markings(roads, Vector3(0.0, 0.0, 80.0))
+
+	# 3. 東側ループ道路（カーブ検証用）
+	# 東側の南北ストレート (x = 100, z = -40..50)
+	_add_road_strip(roads, "EastStraight", Vector3(100.0, 0.0, 5.0), 9.0, 90.0, 0.0, true)
+	# 南側の東西ストレート (z = -70, x = 30..70)
+	_add_road_strip(roads, "SouthConnector", Vector3(50.0, 0.0, -70.0), 9.0, 40.0, 90.0, true)
+
+	# 滑らかな 90 度カーブ 3 箇所（セグメント分割で再利用可能なカーブ生成）
+	# 北東カーブ: 中心 (70, 0, 50), 半径 30m, 0° -> 90°
+	_add_curved_road(roads, "CurveNorthEast", Vector3(70.0, 0.0, 50.0), 30.0, 9.0, 0.0, 90.0, 10)
+	# 南東カーブ: 中心 (70, 0, -40), 半径 30m, -90° -> 0°
+	_add_curved_road(roads, "CurveSouthEast", Vector3(70.0, 0.0, -40.0), 30.0, 9.0, -90.0, 0.0, 10)
+	# 南西カーブ: 中心 (30, 0, -40), 半径 30m, -180° -> -90°
+	_add_curved_road(roads, "CurveSouthWest", Vector3(30.0, 0.0, -40.0), 30.0, 9.0, -180.0, -90.0, 10)
+
+
+func _build_intersection_markings(parent: Node3D, center: Vector3) -> void:
+	# 交差点中央パッチ（路面重なり防止のためわずかに高く）
+	_add_visual_box(parent, "IntersectionPatch", Vector3(10.6, 0.025, 10.6), center + Vector3(0.0, 0.015, 0.0), _mat_asphalt)
+
+	# 停止線 4 方向
+	_add_visual_box(parent, "StopLineS", Vector3(4.5, 0.01, 0.45), center + Vector3(-2.4, 0.032, -7.0), _mat_line_white)
+	_add_visual_box(parent, "StopLineN", Vector3(4.5, 0.01, 0.45), center + Vector3(2.4, 0.032, 7.0), _mat_line_white)
+	_add_visual_box(parent, "StopLineW", Vector3(0.45, 0.01, 4.5), center + Vector3(-7.0, 0.032, 2.4), _mat_line_white)
+	_add_visual_box(parent, "StopLineE", Vector3(0.45, 0.01, 4.5), center + Vector3(7.0, 0.032, -2.4), _mat_line_white)
+
+	# 横断歩道ストライプ（南側・北側）
+	for i in range(-4, 5):
+		var offset_x: float = float(i) * 1.0
+		_add_visual_box(parent, "CrosswalkS_%d" % i, Vector3(0.45, 0.01, 2.4), center + Vector3(offset_x, 0.032, -5.6), _mat_line_white)
+		_add_visual_box(parent, "CrosswalkN_%d" % i, Vector3(0.45, 0.01, 2.4), center + Vector3(offset_x, 0.032, 5.6), _mat_line_white)
+
+
+func _build_parking_lot(parent: Node3D) -> void:
+	var parking := Node3D.new()
+	parking.name = "ParkingLot"
+	parent.add_child(parking)
+
+	var lot_center := Vector3(-24.0, 0.0, 6.0)
+	# 駐車場舗装 (28m x 36m) + 道路接続エプロン
+	_add_visual_box(parking, "ParkingSurface", Vector3(28.0, 0.02, 36.0), lot_center + Vector3(0.0, 0.01, 0.0), _mat_asphalt)
+	_add_visual_box(parking, "ParkingEntrance", Vector3(10.0, 0.02, 12.0), Vector3(-9.0, 0.01, 6.0), _mat_asphalt)
+
+	# 駐車枠白線（6台分）と車止め（衝突あり）
+	for i in range(6):
+		var z_pos: float = lot_center.z - 12.0 + float(i) * 4.5
+		_add_visual_box(parking, "ParkLine_%d" % i, Vector3(5.5, 0.01, 0.15), Vector3(lot_center.x - 8.0, 0.026, z_pos), _mat_line_white)
+		if i < 5:
+			_add_static_box(parking, "WheelStop_%d" % i, Vector3(0.25, 0.16, 2.0), Vector3(lot_center.x - 10.2, 0.08, z_pos + 2.25), _mat_concrete)
+
+
+func _build_gentle_slope_course(parent: Node3D) -> void:
+	# 緩やかな坂道テストコース（x = -68m ライン、勾配約 5.7°）
+	var slope_root := Node3D.new()
+	slope_root.name = "GentleSlopeCourse"
+	parent.add_child(slope_root)
+
+	var road_w: float = 12.0
+	var ramp_len: float = 45.0
+	var peak_h: float = 4.5
+	var slope_angle_rad: float = atan2(peak_h, ramp_len)
+	var hyp_len: float = sqrt(ramp_len * ramp_len + peak_h * peak_h)
+	var base_x: float = -68.0
+
+	# 東西幹線(z=80)から坂道へ繋ぐ接続路
+	_add_road_strip(slope_root, "SlopeAccessNorth", Vector3(base_x, 0.0, 72.5), 10.0, 18.0, 0.0, false)
+
+	# 上りスロープ (z = -35 -> +10)
+	var up_ramp := _add_static_box(
+		slope_root,
+		"RampUp",
+		Vector3(road_w, 0.5, hyp_len),
+		Vector3(base_x, peak_h * 0.5 - 0.25, -12.5),
+		_mat_asphalt
+	)
+	up_ramp.rotation.x = -slope_angle_rad
+
+	# 高台フラット部 (z = +10 -> +36, y = 4.5m)
+	_add_static_box(
+		slope_root,
+		"SlopePlateau",
+		Vector3(road_w, 0.5, 26.0),
+		Vector3(base_x, peak_h - 0.25, 23.0),
+		_mat_asphalt
+	)
+
+	# 下りスロープ (z = +36 -> +81) — 少し手前までにして z=80 道路に自然接続
+	var down_ramp := _add_static_box(
+		slope_root,
+		"RampDown",
+		Vector3(road_w, 0.5, hyp_len),
+		Vector3(base_x, peak_h * 0.5 - 0.25, 58.5),
+		_mat_asphalt
+	)
+	down_ramp.rotation.x = slope_angle_rad
+
+	# 高台の両脇ガードレール（転落防止・衝突判定あり）
+	_add_static_box(slope_root, "PlateauGuardL", Vector3(0.3, 0.9, 26.0), Vector3(base_x - road_w * 0.5, peak_h + 0.45, 23.0), _mat_guardrail)
+	_add_static_box(slope_root, "PlateauGuardR", Vector3(0.3, 0.9, 26.0), Vector3(base_x + road_w * 0.5, peak_h + 0.45, 23.0), _mat_guardrail)
+
+
+func _build_obstacles_and_markers(parent: Node3D) -> void:
+	var props := Node3D.new()
+	props.name = "ObstaclesAndMarkers"
+	parent.add_child(props)
+
+	# 距離感確認用の 50m 間隔マイルストーン柱（南北道路沿い）
+	for z_val in range(-150, 200, 50):
+		_add_lamp_post(props, "LampEast_%d" % z_val, Vector3(6.8, 0.0, float(z_val)))
+		_add_lamp_post(props, "LampWest_%d" % z_val, Vector3(-6.8, 0.0, float(z_val)))
+
+	# 衝突判定のあるテスト障害物（コンクリートブロック・カラーコーン・ガードレール）
+	_add_static_box(props, "TestBarrierBlock1", Vector3(2.4, 0.9, 0.8), Vector3(12.0, 0.45, 32.0), _mat_concrete)
+	_add_static_box(props, "TestBarrierBlock2", Vector3(2.4, 0.9, 0.8), Vector3(15.0, 0.45, 38.0), _mat_concrete)
+
+	# 交差点付近のガードレール
+	_add_static_box(props, "IntersectionGuardNE", Vector3(14.0, 0.8, 0.3), Vector3(18.0, 0.4, 86.2), _mat_guardrail)
+	_add_static_box(props, "IntersectionGuardNW", Vector3(14.0, 0.8, 0.3), Vector3(-18.0, 0.4, 86.2), _mat_guardrail)
+
+	# 道路脇のカラーコーン列（衝突判定あり）
+	for i in range(5):
+		_add_cone(props, "Cone_%d" % i, Vector3(6.2, 0.0, 18.0 + float(i) * 4.5))
+
+
+func _build_simple_buildings(parent: Node3D) -> void:
+	var buildings := Node3D.new()
+	buildings.name = "SimpleBuildings"
+	parent.add_child(buildings)
+
+	# 距離感・スケール感を確認するための簡易建物群（すべて衝突判定あり）
+	# 1. 駐車場奥のコンビニ風建物
+	_add_building(buildings, "ConvenienceStore", Vector3(-42.0, 0.0, 6.0), Vector3(10.0, 4.2, 18.0), _mat_building_a)
+	# 2. 東側の倉庫風建物
+	_add_building(buildings, "WarehouseEast", Vector3(34.0, 0.0, 28.0), Vector3(18.0, 7.5, 26.0), _mat_building_b)
+	# 3. 交差点北東の商業ビル風建物
+	_add_building(buildings, "CornerBuildingNE", Vector3(26.0, 0.0, 108.0), Vector3(16.0, 12.0, 16.0), _mat_building_a)
+	# 4. 交差点北西の簡易建物
+	_add_building(buildings, "CornerBuildingNW", Vector3(-28.0, 0.0, 112.0), Vector3(14.0, 8.0, 20.0), _mat_building_b)
+	# 5. 南側の住宅風ブロック
+	_add_building(buildings, "HouseSouth1", Vector3(-24.0, 0.0, -56.0), Vector3(10.0, 5.5, 9.0), _mat_building_a)
+	_add_building(buildings, "HouseSouth2", Vector3(-24.0, 0.0, -72.0), Vector3(10.0, 5.5, 9.0), _mat_building_b)
+
+
+## -----------------------------------------------------------------------------
+## 再利用可能なプリミティブ生成ヘルパー
+## -----------------------------------------------------------------------------
+
+func _add_road_strip(parent: Node3D, node_name: String, center: Vector3, width: float, length: float, yaw_deg: float, with_center_dashes: bool) -> Node3D:
+	var road := Node3D.new()
+	road.name = node_name
+	road.position = center
+	road.rotation_degrees.y = yaw_deg
+	parent.add_child(road)
+
+	# 路面（視覚レイヤー：地面との Z-fighting を避けるため y = 0.01）
+	_add_visual_box(road, "Surface", Vector3(width, 0.02, length), Vector3(0.0, 0.01, 0.0), _mat_asphalt)
+
+	# 外側白線
+	var edge_x: float = width * 0.5 - 0.35
+	_add_visual_box(road, "EdgeL", Vector3(0.18, 0.01, length), Vector3(edge_x, 0.022, 0.0), _mat_line_white)
+	_add_visual_box(road, "EdgeR", Vector3(0.18, 0.01, length), Vector3(-edge_x, 0.022, 0.0), _mat_line_white)
+
+	# 中央破線
+	if with_center_dashes:
+		var dash_len: float = 4.0
+		var gap_len: float = 5.0
+		var step: float = dash_len + gap_len
+		var z_cursor: float = -length * 0.5 + step * 0.5
+		var idx: int = 0
+		while z_cursor < length * 0.5 - dash_len * 0.5:
+			_add_visual_box(road, "Dash_%d" % idx, Vector3(0.18, 0.01, dash_len), Vector3(0.0, 0.023, z_cursor), _mat_line_yellow)
+			z_cursor += step
+			idx += 1
+
+	return road
+
+
+func _add_curved_road(parent: Node3D, node_name: String, pivot: Vector3, radius: float, width: float, start_deg: float, end_deg: float, segments: int) -> void:
+	var curve_root := Node3D.new()
+	curve_root.name = node_name
+	parent.add_child(curve_root)
+
+	var total_rad: float = deg_to_rad(end_deg - start_deg)
+	var step_rad: float = total_rad / float(segments)
+	var seg_len: float = absf(radius * step_rad) * 1.12
+
+	for i in range(segments):
+		var a0: float = deg_to_rad(start_deg) + step_rad * float(i)
+		var a_mid: float = a0 + step_rad * 0.5
+		var seg_pos := Vector3(
+			pivot.x + cos(a_mid) * radius,
+			0.0,
+			pivot.z + sin(a_mid) * radius
+		)
+		# 接線方向に向ける
+		var tangent := Vector3(-sin(a_mid), 0.0, cos(a_mid))
+		var yaw_deg: float = rad_to_deg(atan2(tangent.x, tangent.z))
+		_add_road_strip(curve_root, "Seg_%d" % i, seg_pos, width, seg_len, yaw_deg, false)
+
+
+func _add_lamp_post(parent: Node3D, node_name: String, pos: Vector3) -> void:
+	var pole := _add_static_box(parent, node_name, Vector3(0.24, 5.5, 0.24), pos + Vector3(0.0, 2.75, 0.0), _mat_metal)
+	_add_visual_box(pole, "MarkerBand", Vector3(0.30, 0.4, 0.30), Vector3(0.0, -1.5, 0.0), _mat_cone_orange)
+
+
+func _add_cone(parent: Node3D, node_name: String, pos: Vector3) -> void:
+	_add_static_box(parent, node_name, Vector3(0.45, 0.72, 0.45), pos + Vector3(0.0, 0.36, 0.0), _mat_cone_orange)
+
+
+func _add_building(parent: Node3D, node_name: String, base_pos: Vector3, size: Vector3, wall_mat: Material) -> void:
+	var body := _add_static_box(parent, node_name, size, base_pos + Vector3(0.0, size.y * 0.5, 0.0), wall_mat)
+	_add_visual_box(body, "Roof", Vector3(size.x + 0.4, 0.35, size.z + 0.4), Vector3(0.0, size.y * 0.5 + 0.175, 0.0), _mat_building_roof)
+
+
+func _add_static_box(parent: Node3D, node_name: String, box_size: Vector3, pos: Vector3, mat: Material) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = pos
+
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = box_size
+	col.shape = shape
+	body.add_child(col)
+
+	var mesh_inst := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = box_size
+	mesh_inst.mesh = box
+	mesh_inst.material_override = mat
+	body.add_child(mesh_inst)
+
+	parent.add_child(body)
+	return body
+
+
+func _add_visual_box(parent: Node3D, node_name: String, box_size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mesh_inst := MeshInstance3D.new()
+	mesh_inst.name = node_name
+	var box := BoxMesh.new()
+	box.size = box_size
+	mesh_inst.mesh = box
+	mesh_inst.position = pos
+	mesh_inst.material_override = mat
+	parent.add_child(mesh_inst)
+	return mesh_inst

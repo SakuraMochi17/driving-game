@@ -1,12 +1,11 @@
-# WINDOWS_SETUP.md — Windows PC 側セットアップ・連携手順
+# WINDOWS_SETUP.md — Windows PC 側セットアップ・プレイテスト手順
 
-本ドキュメントは、Windows PC から本プロジェクト（`driving-game`）を clone し、Linux 開発サーバーと GitHub（プライベートリポジトリ + Git LFS）経由で連携するための手順書です。
+本ドキュメントは、Windows PC に Linux 開発サーバーと完全に同じバージョンの Godot Engine を導入し、GitHub プライベートリポジトリから `driving-game` を取得してプレイテストするための手順書です。
 
 > **基本運用方針**:
-> - **実装・仕様管理・AI コード生成**: Linux 開発サーバーで行う
+> - **実装・仕様管理・AI コード生成・ヘッドレステスト**: Linux 開発サーバーで行う
 > - **ゲームの実行・3D 描画・プレイテスト**: Windows PC で行う
 > - **同期方式**: 現時点では **Git（GitHub プライベートリポジトリ + Git LFS）のみ** を使用する（Syncthing は未導入）
-> - **ゲームエンジン（Unity / Godot）・.NET SDK**: 次のフェーズで選定・導入予定のため、本手順書では対象外とする
 
 ---
 
@@ -16,188 +15,165 @@ Windows PC に以下を導入してください。
 
 | ソフトウェア | 用途 | 導入方法（例） |
 | :--- | :--- | :--- |
-| **Git for Windows** | リポジトリの clone / pull / push（Git Credential Manager および Git LFS 同梱） | `winget install --id Git.Git -e` または公式サイト |
-| **Git LFS** | 3D モデル・テクスチャ・音声等の大容量アセット管理（Git for Windows インストール時に同梱選択可） | `winget install --id GitHub.GitLFS -e` または公式サイト |
-| **GitHub CLI (`gh`)** | GitHub 認証・リポジトリ操作の簡略化（推奨） | `winget install --id GitHub.cli -e` または公式サイト |
-| **VS Code**（任意） | ドキュメント確認・軽微な設定確認・Remote-SSH によるサーバー接続 | `winget install --id Microsoft.VisualStudioCode -e` |
-
-インストール後、PowerShell またはコマンドプロンプトを再起動し、バージョンを確認します。
-
-```powershell
-git --version
-git lfs version
-gh --version
-```
+| **Git for Windows** | リポジトリの clone / pull / push | `winget install --id Git.Git -e` または公式サイト |
+| **Git LFS** | 大容量アセット管理（Git for Windows 同梱可） | `winget install --id GitHub.GitLFS -e` または公式サイト |
+| **GitHub CLI (`gh`)** | GitHub 認証・リポジトリ操作（推奨） | `winget install --id GitHub.cli -e` または公式サイト |
+| **Godot Engine `4.7.2-stable` (Standard 版)** | ゲームの実行・3D 描画・プレイテスト | 次節の公式リリースから手動取得（**Linux 側と完全一致のバージョンを使用**） |
 
 ---
 
-## 2. GitHub 認証手順
+## 2. Linux 側と完全に同じ Godot バージョンの入手方法
 
-本リポジトリは **Private リポジトリ** であるため、clone 前に GitHub 認証が必要です。
+Linux 開発サーバーには **Godot Engine `4.7.2-stable`（Standard 版・非 .NET 版）** を導入しています。シーンやプロジェクト設定の互換性を保つため、Windows 側も必ず同一バージョンを使用してください。
 
-### 方法 A: GitHub CLI（`gh`）を使う方法（推奨）
+1. 公式 GitHub リリースページを開く:
+   - `https://github.com/godotengine/godot/releases/tag/4.7.2-stable`
+2. 以下の **Standard 版（非 .NET 版）** をダウンロードする:
+   - ファイル名: `Godot_v4.7.2-stable_win64.exe.zip`
+   - ※ `mono` と付く .NET 版ではない方を選んでください。
+3. （推奨）PowerShell で SHA512 チェックサムを検証する:
+   ```powershell
+   Get-FileHash .\Godot_v4.7.2-stable_win64.exe.zip -Algorithm SHA512
+   ```
+   先頭・末尾が公式 `SHA512-SUMS.txt` の値と一致することを確認します:
+   `83decd58fdf67b9d657958a1ae6bf1929c20785315a81effe245874cdc57acb709bf868e00778a96984338c1b29dafdb453c6847747694621c6ecf5da2259993`
+4. ZIP を展開し、任意のツール用フォルダ（例: `C:\Tools\Godot\4.7.2-stable\`）に配置します。
+   - **重要**: 展開した実行ファイルを `driving-game` リポジトリ内には置かないでください。
+   - 同梱の `Godot_v4.7.2-stable_win64_console.exe` を使うと、エラーログをコンソールで確認しやすくなります。
+
+---
+
+## 3. GitHub 認証と Git LFS の設定
+
+### 3.1 GitHub 認証（初回のみ）
+
+本リポジトリは Private リポジトリのため認証が必要です。
 
 ```powershell
 gh auth login
 ```
 
-対話プロンプトでは以下を選択してください。
-
-1. Account: `GitHub.com`
-2. Preferred protocol for Git operations: `HTTPS`
-3. Authenticate Git with your GitHub credentials?: `Yes`
-4. How would you like to authenticate?: `Login with a web browser`
-
-認証後、以下でログイン状態を確認します（アカウント名が `SakuraMochi17` であること）。
+対話プロンプトでは `GitHub.com` → `HTTPS` → `Yes`（Authenticate Git）→ `Login with a web browser` を選択し、`SakuraMochi17` でログインします。
 
 ```powershell
 gh auth status
 ```
 
-### 方法 B: Git Credential Manager（GCM）を使う方法
-
-`gh` を使用しない場合でも、Git for Windows に同梱の Git Credential Manager が `git clone` 実行時にブラウザ認証画面を自動で開きます。`SakuraMochi17` アカウントでサインインしてください。
-
-> **注意**: パーソナルアクセストークン（PAT）や認証情報をプロジェクト内のファイルやドキュメントに保存しないでください。
-
----
-
-## 3. Git LFS の設定
-
-clone を実行する **前に**、Windows PC 側で Git LFS を有効化します（初回のみ）。
+### 3.2 Git LFS の有効化（clone 前に初回のみ）
 
 ```powershell
 git lfs install
-```
-
-`Git LFS initialized.` と表示されれば完了です。以下でフィルター設定が有効になっていることを確認できます。
-
-```powershell
-git lfs env
+git lfs version
 ```
 
 ---
 
-## 4. プロジェクトの clone 方法
+## 4. GitHub からの clone と Git LFS アセット取得
 
-日本語やスペースを含まない短いパス（例: `C:\dev\` や `D:\projects\`）への clone を推奨します（Windows の最大パス長制限やゲームエンジンのビルドトラブルを防ぐため）。
+日本語やスペースを含まない短いパス（例: `C:\dev\`）への clone を推奨します。
 
 ```powershell
 mkdir C:\dev
 cd C:\dev
 
-# GitHub CLI を使う場合
+# Private リポジトリを clone
 gh repo clone SakuraMochi17/driving-game
+# または: git clone https://github.com/SakuraMochi17/driving-game.git
 
-# または git コマンドを直接使う場合
-git clone https://github.com/SakuraMochi17/driving-game.git
-```
-
-clone 後、プロジェクトディレクトリへ移動し、リポジトリローカルの Git ユーザー設定と LFS 状態を確認します。
-
-```powershell
 cd C:\dev\driving-game
 
-# リポジトリローカルにコミット用ユーザー情報を設定（グローバル設定を変更しない場合）
+# リポジトリローカルの Git ユーザー設定（グローバル設定を変更しない場合）
 git config --local user.name "SakuraMochi17"
 git config --local user.email "127027577+SakuraMochi17@users.noreply.github.com"
 
-# Git LFS の追跡対象と状態を確認
+# 技術検証ブランチ（prototype/godot）へ切り替え
+git fetch origin
+git checkout -b prototype/godot origin/prototype/godot
+
+# Git LFS 管理対象アセットを取得・確認
+git lfs pull
 git lfs status
-git status
 ```
 
 ---
 
-## 5. Linux サーバーから push された変更を取得する方法
+## 5. `Game/project.godot` のインポートとエディタからの実行
 
-Linux 開発サーバー側で実装・push された変更を Windows PC に取り込み、プレイテストを行う基本手順です。
+1. `Godot_v4.7.2-stable_win64.exe`（またはログ確認用 `Godot_v4.7.2-stable_win64_console.exe`）を起動します。
+2. プロジェクトマネージャー画面で **「インポート (Import)」** をクリックします。
+3. `C:\dev\driving-game\Game\project.godot` を選択し、**「インポートして編集 (Import & Edit)」** をクリックします。
+4. 初回読み込み時に `Game/.godot/` キャッシュが自動生成されます（`.gitignore` により Git 追跡対象外です）。
+5. エディタが開いたら、右上の **再生ボタン（▶）** または **`F5` キー** を押してメインシーン（`res://scenes/world/main_test_world.tscn`）を実行します。
+
+---
+
+## 6. 操作方法（プロトタイプ v0.0.1）
+
+| キー | 動作 |
+| :--- | :--- |
+| `W`（または `↑`） | アクセル（前進） |
+| `S`（または `↓`） | 走行中はブレーキ ／ 停止状態からは後退（バック） |
+| `A` / `D`（または `←` / `→`） | ステアリング（左 / 右） |
+| `Space` | パーキングブレーキ |
+| `C` | カメラ視点切り替え（後方追従 `Chase` ↔ 運転席 `Driver`） |
+| `R` | 車両を初期位置へリセット |
+| `Esc` | ポーズ / 再開 |
+
+---
+
+## 7. プレイテスト項目
+
+Linux サーバーのヘッドレステストでは確認できない **描画品質・操作感・実機 FPS** を中心に確認してください（チェックリストの詳細は `Docs/PROTOTYPE_TEST.md` も参照）。
+
+1. **起動と描画**: 500m 四方のテストマップ（芝生・アスファルト・白線/黄線・簡易建物・空・太陽光）と青い小型車が正常に表示されるか。
+2. **基本走行**: `W` で加速し、車輪のスポークが回転して見えるか。`S` でブレーキランプが点灯して減速し、停止後さらに `S` でバックランプ点灯＋後退するか。
+3. **操舵・カーブ・交差点**: `A`/`D` でスムーズに曲がれるか。交差点（前方 80m）や東側の周回カーブを無理なく走行できるか。
+4. **駐車場・坂道**: スタート地点西側の駐車場の駐車枠・車止め、さらに西側の緩やかな坂道（勾配約 5.7°）を上り下りできるか。
+5. **衝突判定**: コンクリートブロック・ガードレール・カラーコーン・外周壁に衝突し、すり抜けや異常な吹っ飛びが起きないか。
+6. **パーキングブレーキ・リセット・ポーズ**: `Space` で停車保持、`R` で初期位置復帰、`Esc` でポーズ/再開ができるか。
+7. **カメラと HUD**: `C` で追従視点と運転席視点を切り替えられるか。速度計（km/h）・シフト状態・トリップメーター・FPS・操作説明が見やすく更新されるか。
+8. **総合評価**: 動作の軽さ（FPS）と操作感をもとに、Godot 正式採用の可否および調整希望点をメモする。
+
+---
+
+## 8. エラーログの取得方法
+
+問題やエラーが発生した場合は、以下のいずれかでログを取得して Linux 側での修正に共有してください。
+
+1. **Godot エディタ内のパネル**:
+   - エディタ下部の **「出力 (Output)」** タブおよび **「デバッガ (Debugger) → エラー (Errors)」** タブの内容をコピーする。
+2. **コンソール付き実行ファイルで起動**:
+   - `Godot_v4.7.2-stable_win64_console.exe` から起動すると、黒いコンソールウィンドウに標準出力・エラーがリアルタイム表示される。
+3. **ログファイルから直接取得**:
+   - Godot の既定ログ出力先:
+     `%APPDATA%\Godot\app_userdata\driving-game (Prototype v0.0.1)\logs\godot.log`
+
+---
+
+## 9. Linux 側からの変更を反映する方法
+
+Linux 開発サーバーで修正・push された変更を取り込む手順です。
 
 ```powershell
 cd C:\dev\driving-game
 
-# 1. Windows 側に未コミットの変更が残っていないか確認
+# 1. Godot エディタを閉じた状態で実行することを推奨
+# 2. Windows 側に不要な差分がないか確認
 git status
 
-# 2. 最新コミットを fast-forward で取得（意図しないマージコミットを防止）
-git pull --ff-only origin main
+# 3. 最新コミットを fast-forward で取得
+git pull --ff-only origin prototype/godot
 
-# 3. Git LFS 管理対象の大容量アセットを確実に取得
+# 4. Git LFS 管理対象アセットを更新
 git lfs pull
 ```
 
-> **重要**: 将来 Unity や Godot を導入した後は、**ゲームエンジンのエディタを閉じた状態で `git pull` を実行する** ことを推奨します。エディタを開いたままファイルが書き換わると、メタファイルやシーンの再生成で意図しない差分が発生することがあります。
+※ `main` ブランチへマージされた後は、`git checkout main` → `git pull --ff-only origin main` で取得します。
 
 ---
 
-## 6. Windows 側で変更した内容をサーバーへ反映する方法
+## 10. Windows 側での変更反映と競合防止ルール
 
-基本は Linux サーバー側で実装しますが、Windows 側のゲームエンジン上で行ったシーン調整・インスペクタ設定・アセット調整などを反映したい場合は、以下の手順で行います。
-
-### Windows 側の操作
-
-```powershell
-cd C:\dev\driving-game
-
-# 1. 最新の main を取得していることを確認
-git pull --ff-only origin main
-
-# 2. 変更内容と不要ファイル・機密情報が含まれていないかを確認
-git status
-git diff
-
-# 3. 大容量アセットを追加した場合は LFS 対象になっているか確認
-git lfs status
-
-# 4. 変更をステージングしてコミット
-git add <対象ファイル>
-git commit -m "feat: <変更内容の要約>"
-
-# 5. GitHub へ push
-git push origin main
-```
-
-※ 大きな変更や実験的な調整を行う場合は、機能ブランチ（例: `git checkout -b feat/windows-scene-tweak`）で作業して push し、確認後に `main` へ統合してください。
-
-### Linux 開発サーバー側の操作
-
-Windows 側から push した後、Linux サーバー側で以下を実行して同期します。
-
-```bash
-git pull --ff-only origin main
-git lfs pull
-```
-
----
-
-## 7. Git の競合を防ぐための運用ルール
-
-1. **片方向ワークフローを基本にする**
-   - 原則として **Linux サーバー（実装・AI 編集）→ GitHub → Windows PC（取得・実行・プレイテスト）** の流れで運用します。
-2. **同時編集をしない**
-   - Linux サーバー側で作業している間は、Windows 側で同じファイルを編集・保存しないでください。
-3. **作業開始前に必ず `git status` と `git pull --ff-only` を実行する**
-   - 常に最新の履歴から作業を開始し、手元に不要な差分が残っていないか確認します。
-4. **変更は機能単位で小さくコミットする**
-   - 一度に大量のファイルや複数機能を混ぜてコミットしないことで、万一の競合や切り戻しを容易にします。
-5. **エディタ起動中の同期を避ける**
-   - Unity / Godot 導入後は、大きな変更を取り込む前にエディタを終了してください。
-6. **OS 間の差異に注意する**
-   - 改行コードは `.gitattributes` で統一されています（テキストは `LF`、`.bat`/`.cmd`/`.ps1` のみ `CRLF`）。
-   - Linux はファイル名の大文字・小文字を区別し、Windows は区別しません。大文字小文字だけが異なる同名ファイルを作成しないでください。
-   - Windows で禁止されている文字（`< > : " / \ | ? *`）や予約名（`CON`, `PRN`, `AUX`, `NUL` 等）をファイル名に使用しないでください。
-
----
-
-## 8. Unity および Godot のキャッシュを Git 管理しない理由
-
-本リポジトリの `.gitignore` では、Unity の `Library/`・`Temp/`・`Obj/`・`Logs/`・`UserSettings/` や、Godot の `.godot/`・`.import/`・`.mono/` などのキャッシュディレクトリを明示的に除外しています。これらを Git 管理しない理由は以下のとおりです。
-
-1. **自動再生成される派生データであるため**
-   - プロジェクトを開いた際に、元のアセットや設定ファイルからエンジンが自動で再構築します。ソース（元データ）ではないためバージョン管理する意味がありません。
-2. **容量が非常に大きくリポジトリが肥大化するため**
-   - 特に Unity の `Library/` や Godot の `.godot/` には、インポート済みテクスチャ・シェーダーキャッシュ・コンパイル成果物が大量に生成され、数 GB 以上に達することがあります。
-3. **環境依存であり他環境での不具合原因になるため**
-   - OS（Linux / Windows）、GPU ドライバ、エンジン小バージョン、ローカルパスに依存したデータが含まれるため、別マシンに共有すると破損や再インポートエラーの原因になります。
-4. **編集のたびに大量のバイナリ差分が発生し競合するため**
-   - シーンを開いただけでもキャッシュファイルが更新されるため、毎回無意味な差分や解決不能なバイナリ競合が発生します。
+- **基本運用**: 原則として **Linux サーバー（実装）→ GitHub → Windows PC（pull・プレイテスト）** の片方向ワークフローとし、両環境での同時編集を行わない。
+- **Windows 側で修正した場合**: `git status` / `git diff` で機密情報や不要ファイルがないことを確認 → `git add` → `git commit` → `git push origin prototype/godot` 後、Linux 側で `git pull --ff-only` を実行する。
+- **Godot / Unity キャッシュを Git 管理しない理由**: `Game/.godot/`（Godot）や `Library/`・`Temp/`（Unity）は、元アセットから自動再生成される大容量かつ OS/GPU 環境依存の派生データであり、Git 管理するとリポジトリ肥大化・頻繁なバイナリ競合・他環境での破損原因になるため `.gitignore` で除外している。一方、リソース参照維持に必要な `*.gd.uid` 等は Git で管理する。
