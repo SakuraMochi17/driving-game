@@ -18,12 +18,12 @@ mouse_filter = 2
 layout_mode = 0
 offset_left = 16.0
 offset_top = 16.0
-offset_right = 270.0
+offset_right = 280.0
 offset_bottom = 78.0
 
 [node name="StatusLabel" type="Label" parent="RootControl/TopLeftPanel"]
 layout_mode = 2
-text = "v0.0.3 (Godot 4.7.2)
+text = "v0.0.4 (Godot 4.7.2)
 FPS: 0 | Cam: Chase"
 
 [node name="HelpPanel" type="PanelContainer" parent="RootControl"]
@@ -32,20 +32,21 @@ anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
-offset_top = -176.0
-offset_right = 316.0
+offset_top = -236.0
+offset_right = 368.0
 offset_bottom = -16.0
 grow_vertical = 0
 
 [node name="HelpLabel" type="Label" parent="RootControl/HelpPanel"]
 layout_mode = 2
 text = "Controls:
-  W : Accelerate
-  S : Brake / Reverse (when stopped)
-  A / D : Steer
+  I : Engine Start / Stop
+  Q / E : Shift (P <-> R <-> N <-> D)
+  W / Up : Accelerate
+  S / Down : Foot Brake (hold S + E to leave P)
+  A / D (Left / Right) : Steer
   Space : Parking Brake
-  C : Switch Camera (Chase / Driver)
-  R : Reset Vehicle    Esc : Pause"
+  C : Camera    R : Reset    Esc : Pause"
 
 [node name="SpeedPanel" type="PanelContainer" parent="RootControl"]
 layout_mode = 1
@@ -54,8 +55,8 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -268.0
-offset_top = -156.0
+offset_left = -308.0
+offset_top = -232.0
 offset_right = -16.0
 offset_bottom = -16.0
 grow_horizontal = 0
@@ -70,10 +71,28 @@ theme_override_font_sizes/font_size = 34
 text = "  0 km/h"
 horizontal_alignment = 2
 
+[node name="RpmLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "RPM:    0"
+horizontal_alignment = 2
+
+[node name="RpmBar" type="ProgressBar" parent="RootControl/SpeedPanel/VBox"]
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+max_value = 6800.0
+show_percentage = false
+
 [node name="ShiftLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
-text = "SHIFT: N"
+theme_override_font_sizes/font_size = 17
+text = "[P] R N D  |  GEAR: P"
+horizontal_alignment = 2
+
+[node name="EngineLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "ENGINE: OFF"
 horizontal_alignment = 2
 
 [node name="ParkingBrakeLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
@@ -82,6 +101,14 @@ layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.28, 0.24, 1)
 theme_override_font_sizes/font_size = 16
 text = "(!) PARKING BRAKE"
+horizontal_alignment = 2
+
+[node name="FeedbackLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.82, 0.28, 1)
+theme_override_font_sizes/font_size = 14
+text = ""
 horizontal_alignment = 2
 
 [node name="TripLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
