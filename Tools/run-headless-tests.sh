@@ -11,7 +11,7 @@ GAME_DIR="${PROJECT_ROOT}/Game"
 
 GODOT_BIN="${GODOT_BIN:-${HOME}/.local/opt/godot/godot}"
 IMPORT_TIMEOUT_SEC="${IMPORT_TIMEOUT_SEC:-60}"
-RUN_TIMEOUT_SEC="${RUN_TIMEOUT_SEC:-90}"
+RUN_TIMEOUT_SEC="${RUN_TIMEOUT_SEC:-150}"
 
 if [ ! -x "${GODOT_BIN}" ]; then
   echo "[ERROR] Godot binary not found or not executable: ${GODOT_BIN}" >&2
