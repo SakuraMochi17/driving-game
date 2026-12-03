@@ -80,10 +80,11 @@ func _physics_process(delta: float) -> void:
 	var input_state: VehicleInputState = _sample_input()
 	_update_steering(input_state.steer, delta)
 	_update_drivetrain_and_brakes(input_state)
+	_apply_anti_roll_stabilizer()
 	_update_trip_meter()
 
 	if _visuals != null:
-		_visuals.update_visuals(_is_braking or _is_handbrake_active, _is_reversing)
+		_visuals.update_visuals(_is_braking or _is_handbrake_active, _is_reversing, _current_steer_rad)
 
 
 func _sample_input() -> VehicleInputState:
@@ -94,11 +95,40 @@ func _sample_input() -> VehicleInputState:
 
 func _update_steering(steer_input: float, delta: float) -> void:
 	var speed_kmh: float = get_speed_kmh()
-	# 高速時は舵角を穏やかに抑えて直進安定性を確保する
-	var speed_factor: float = clampf(1.0 - (speed_kmh / 160.0) * 0.55, 0.35, 1.0)
+	var speed_factor: float = specs.get_speed_steer_factor(speed_kmh)
 	var target_steer: float = steer_input * specs.get_max_steer_rad() * speed_factor
 	_current_steer_rad = move_toward(_current_steer_rad, target_steer, specs.steer_speed_rad * delta)
 	steering = _current_steer_rad
+
+
+func _apply_anti_roll_stabilizer() -> void:
+	# 接地している車輪がある通常走行時のみ、スタビライザー相当のロール復元トルクを適用する。
+	# 回転軸の強制固定は行わないため、自然なロールや衝突・極端な挙動での横転は引き続き発生し得る。
+	var grounded_wheels: int = get_grounded_wheel_count()
+	if grounded_wheels == 0:
+		return
+
+	var up_vec: Vector3 = global_transform.basis.y.normalized()
+	var forward_vec: Vector3 = global_transform.basis.z.normalized()
+	var right_vec: Vector3 = global_transform.basis.x.normalized()
+
+	# すでに大きく傾いて横転域に入っている場合（約 55 度超）は復元トルクを弱め、物理的な転覆を妨げない
+	var tilt_cos: float = up_vec.dot(Vector3.UP)
+	if tilt_cos < 0.57:
+		return
+
+	# 車体ローカル Z 軸周りのロール角とロール角速度を算出
+	var roll_sin: float = clampf(right_vec.dot(Vector3.UP), -1.0, 1.0)
+	var roll_angle_rad: float = asin(roll_sin)
+	var roll_angular_vel: float = angular_velocity.dot(forward_vec)
+
+	# 接地輪の割合に応じてスタビライザー効力をスケーリング
+	var ground_ratio: float = float(grounded_wheels) / 4.0
+	var restoring_torque: float = (
+		-roll_angle_rad * specs.anti_roll_stiffness
+		- roll_angular_vel * specs.anti_roll_damping
+	) * ground_ratio
+	apply_torque(forward_vec * restoring_torque)
 
 
 func _update_drivetrain_and_brakes(input_state: VehicleInputState) -> void:
@@ -220,6 +250,41 @@ func get_trip_m() -> float:
 
 func is_handbrake_active() -> bool:
 	return _is_handbrake_active
+
+
+func get_roll_angle_deg() -> float:
+	var right_vec: Vector3 = global_transform.basis.x.normalized()
+	return rad_to_deg(asin(clampf(right_vec.dot(Vector3.UP), -1.0, 1.0)))
+
+
+func get_up_alignment() -> float:
+	return global_transform.basis.y.normalized().dot(Vector3.UP)
+
+
+func is_rolled_over() -> bool:
+	# 車体の上方向が鉛直から 60 度以上傾いた状態を横転と判定
+	return get_up_alignment() < 0.5
+
+
+func get_grounded_wheel_count() -> int:
+	var count: int = 0
+	for wheel in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
+		if wheel != null and wheel.is_in_contact():
+			count += 1
+	return count
+
+
+func get_drivetrain_summary() -> Dictionary:
+	return {
+		"fl_traction": _wheel_fl != null and _wheel_fl.use_as_traction,
+		"fr_traction": _wheel_fr != null and _wheel_fr.use_as_traction,
+		"rl_traction": _wheel_rl != null and _wheel_rl.use_as_traction,
+		"rr_traction": _wheel_rr != null and _wheel_rr.use_as_traction,
+		"fl_steering": _wheel_fl != null and _wheel_fl.use_as_steering,
+		"fr_steering": _wheel_fr != null and _wheel_fr.use_as_steering,
+		"rl_steering": _wheel_rl != null and _wheel_rl.use_as_steering,
+		"rr_steering": _wheel_rr != null and _wheel_rr.use_as_steering,
+	}
 
 
 func get_driver_view_transform() -> Transform3D:
