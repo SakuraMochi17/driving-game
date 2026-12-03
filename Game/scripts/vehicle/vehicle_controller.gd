@@ -1,10 +1,16 @@
 class_name VehicleController
 extends VehicleBody3D
-## 車両物理制御（v0.0.1: Godot 標準 VehicleBody3D ベース）
+## 車両物理制御（v0.0.3: Godot 標準 VehicleBody3D ベース）
 ## 車両諸元(VehicleSpecs)・入力処理(VehicleInputHandler)・表示処理(VehicleVisuals)と分離し、
-## 将来的に独自車両物理へ差し替える際も外部インターフェースを維持できる構造とする。
+## 物理速度と HUD 表示補正、および物理制動力と灯火類制御を独立して管理する。
 
 signal vehicle_reset_completed
+
+## 停車判定用ヒステリシスしきい値（水平速度 m/s）
+## サスペンションの微小振動による 0<->1 km/h のちらつきを抑えつつ、実際の低速移動は正確に反映する
+const STATIONARY_ENTER_SPEED_MPS: float = 0.18 # 約 0.65 km/h 以下で停止状態へ
+const STATIONARY_EXIT_SPEED_MPS: float = 0.32  # 約 1.15 km/h 以上で走行状態へ復帰
+const TRIP_MIN_HORIZONTAL_STEP_M: float = 0.004
 
 @export var specs: VehicleSpecs
 @export var input_handler_path: NodePath = NodePath("InputHandler")
@@ -18,14 +24,24 @@ signal vehicle_reset_completed
 @onready var _wheel_rl: VehicleWheel3D = get_node_or_null("WheelRL") as VehicleWheel3D
 @onready var _wheel_rr: VehicleWheel3D = get_node_or_null("WheelRR") as VehicleWheel3D
 @onready var _driver_seat_marker: Marker3D = get_node_or_null("DriverSeatMarker") as Marker3D
+@onready var _driver_camera_rig: Node3D = get_node_or_null("DriverSeatMarker/DriverCameraRig") as Node3D
+@onready var _driver_camera: Camera3D = get_node_or_null("DriverSeatMarker/DriverCameraRig/DriverCamera") as Camera3D
 @onready var _follow_anchor_marker: Marker3D = get_node_or_null("FollowAnchorMarker") as Marker3D
 
 var _spawn_transform: Transform3D
 var _current_steer_rad: float = 0.0
 var _shift_state: String = "N"
-var _is_braking: bool = false
+
+# 制動・灯火類の状態（入力 / 物理制動力 / 灯火制御を分離）
+var _is_foot_braking: bool = false
+var _is_assist_brake_light_requested: bool = false # 将来の EV 回生ブレーキ / ACC 減速時の点灯要求用
 var _is_reversing: bool = false
 var _is_handbrake_active: bool = false
+var _brake_light_on: bool = false
+var _reverse_light_on: bool = false
+
+# 停車判定（ヒステリシス付き）とトリップメーター
+var _is_stationary: bool = true
 var _trip_distance_m: float = 0.0
 var _last_position: Vector3 = Vector3.ZERO
 
@@ -81,10 +97,12 @@ func _physics_process(delta: float) -> void:
 	_update_steering(input_state.steer, delta)
 	_update_drivetrain_and_brakes(input_state)
 	_apply_anti_roll_stabilizer()
+	_update_stationary_state(input_state)
 	_update_trip_meter()
+	_update_lights()
 
 	if _visuals != null:
-		_visuals.update_visuals(_is_braking or _is_handbrake_active, _is_reversing, _current_steer_rad)
+		_visuals.update_visuals(_brake_light_on, _reverse_light_on, _current_steer_rad)
 
 
 func _sample_input() -> VehicleInputState:
@@ -102,8 +120,6 @@ func _update_steering(steer_input: float, delta: float) -> void:
 
 
 func _apply_anti_roll_stabilizer() -> void:
-	# 接地している車輪がある通常走行時のみ、スタビライザー相当のロール復元トルクを適用する。
-	# 回転軸の強制固定は行わないため、自然なロールや衝突・極端な挙動での横転は引き続き発生し得る。
 	var grounded_wheels: int = get_grounded_wheel_count()
 	if grounded_wheels == 0:
 		return
@@ -112,17 +128,14 @@ func _apply_anti_roll_stabilizer() -> void:
 	var forward_vec: Vector3 = global_transform.basis.z.normalized()
 	var right_vec: Vector3 = global_transform.basis.x.normalized()
 
-	# すでに大きく傾いて横転域に入っている場合（約 55 度超）は復元トルクを弱め、物理的な転覆を妨げない
 	var tilt_cos: float = up_vec.dot(Vector3.UP)
 	if tilt_cos < 0.57:
 		return
 
-	# 車体ローカル Z 軸周りのロール角とロール角速度を算出
 	var roll_sin: float = clampf(right_vec.dot(Vector3.UP), -1.0, 1.0)
 	var roll_angle_rad: float = asin(roll_sin)
 	var roll_angular_vel: float = angular_velocity.dot(forward_vec)
 
-	# 接地輪の割合に応じてスタビライザー効力をスケーリング
 	var ground_ratio: float = float(grounded_wheels) / 4.0
 	var restoring_torque: float = (
 		-roll_angle_rad * specs.anti_roll_stiffness
@@ -136,25 +149,29 @@ func _update_drivetrain_and_brakes(input_state: VehicleInputState) -> void:
 	var abs_speed_mps: float = absf(forward_speed_mps)
 
 	_is_handbrake_active = input_state.handbrake
-	_is_braking = false
+	_is_foot_braking = false
 	_is_reversing = false
+
+	var throttle: float = input_state.throttle
+	var brake_rev: float = input_state.brake_reverse
 
 	if input_state.handbrake:
 		engine_force = 0.0
 		brake = specs.handbrake_force
-		_is_braking = true
+		# パーキングブレーキ単独時はフットブレーキ OFF（ブレーキランプ消灯）、
+		# フットブレーキ（S）も同時入力されている場合はブレーキランプ点灯対象とする
+		if brake_rev > 0.01:
+			_is_foot_braking = true
+			brake = maxf(specs.handbrake_force, specs.max_brake_force * brake_rev)
 		_shift_state = "P" if abs_speed_mps < 0.3 else "D (HB)"
 		return
-
-	var throttle: float = input_state.throttle
-	var brake_rev: float = input_state.brake_reverse
 
 	if throttle > 0.01:
 		if forward_speed_mps < -0.5:
 			# 後退中にアクセルを押した場合はまずブレーキで減速
 			engine_force = 0.0
 			brake = specs.max_brake_force * throttle
-			_is_braking = true
+			_is_foot_braking = true
 			_shift_state = "R"
 		else:
 			brake = 0.0
@@ -162,10 +179,10 @@ func _update_drivetrain_and_brakes(input_state: VehicleInputState) -> void:
 			_shift_state = "D"
 	elif brake_rev > 0.01:
 		if forward_speed_mps > 0.5:
-			# 前進中はブレーキとして動作
+			# 前進中はフットブレーキとして動作
 			engine_force = 0.0
 			brake = specs.max_brake_force * brake_rev
-			_is_braking = true
+			_is_foot_braking = true
 			_shift_state = "D"
 		else:
 			# 停止時または後退中はバック（後退）として動作
@@ -185,12 +202,34 @@ func _update_drivetrain_and_brakes(input_state: VehicleInputState) -> void:
 			_shift_state = "R"
 
 
+func _update_stationary_state(input_state: VehicleInputState) -> void:
+	# 水平移動速度のみで判定し、サスペンションの上下微小振動を停車判定から除外する
+	var horiz_speed_mps: float = get_horizontal_speed_mps()
+	var is_actively_driving: bool = (not input_state.handbrake) and (input_state.throttle > 0.01 or _is_reversing)
+
+	if _is_stationary:
+		if horiz_speed_mps >= STATIONARY_EXIT_SPEED_MPS or (is_actively_driving and horiz_speed_mps >= STATIONARY_ENTER_SPEED_MPS):
+			_is_stationary = false
+	else:
+		if horiz_speed_mps <= STATIONARY_ENTER_SPEED_MPS and not is_actively_driving:
+			_is_stationary = true
+
+
+func _update_lights() -> void:
+	# 灯火制御を物理制動力から分離（将来的に EV 回生ブレーキ / ACC 減速要求もここで統合可能）
+	_brake_light_on = _is_foot_braking or _is_assist_brake_light_requested
+	_reverse_light_on = _is_reversing
+
+
 func _update_trip_meter() -> void:
 	var current_pos: Vector3 = global_position
-	var delta_dist: float = current_pos.distance_to(_last_position)
-	# リセット等による瞬間ワープを除外するため 1 ティックあたりの移動距離上限を設ける
-	if delta_dist < 5.0:
-		_trip_distance_m += delta_dist
+	var delta_vec: Vector3 = current_pos - _last_position
+	var horiz_dist: float = Vector2(delta_vec.x, delta_vec.z).length()
+	var total_dist: float = delta_vec.length()
+
+	# 停車中の微小振動やリセットによるワープはトリップへ加算しない
+	if not _is_stationary and horiz_dist >= TRIP_MIN_HORIZONTAL_STEP_M and total_dist < 5.0:
+		_trip_distance_m += total_dist
 	_last_position = current_pos
 
 
@@ -210,17 +249,22 @@ func reset_vehicle() -> void:
 	steering = 0.0
 	_current_steer_rad = 0.0
 	_shift_state = "N"
-	_is_braking = false
+	_is_foot_braking = false
+	_is_assist_brake_light_requested = false
 	_is_reversing = false
 	_is_handbrake_active = false
+	_brake_light_on = false
+	_reverse_light_on = false
+	_is_stationary = true
 	global_transform = _spawn_transform
 	_last_position = global_position
 	sleeping = false
+	if _visuals != null:
+		_visuals.update_visuals(false, false, 0.0)
 	vehicle_reset_completed.emit()
 
 
 func get_forward_direction() -> Vector3:
-	# VehicleBody3D はローカル +Z 方向を前進とする
 	return global_transform.basis.z.normalized()
 
 
@@ -228,12 +272,29 @@ func get_forward_speed_mps() -> float:
 	return linear_velocity.dot(get_forward_direction())
 
 
+func get_horizontal_speed_mps() -> float:
+	return Vector2(linear_velocity.x, linear_velocity.z).length()
+
+
+## 物理演算上の実測速度 (m/s)
 func get_speed_mps() -> float:
 	return linear_velocity.length()
 
 
+## 物理演算上の実測速度 (km/h)
 func get_speed_kmh() -> float:
 	return get_speed_mps() * 3.6
+
+
+## HUD 表示用の補正済み速度 (km/h) — 物理速度と分離し停車時の微小振動ちらつきを防止
+func get_display_speed_kmh() -> float:
+	if _is_stationary:
+		return 0.0
+	return get_horizontal_speed_mps() * 3.6
+
+
+func is_stationary() -> bool:
+	return _is_stationary
 
 
 func get_shift_state() -> String:
@@ -252,6 +313,23 @@ func is_handbrake_active() -> bool:
 	return _is_handbrake_active
 
 
+func is_brake_light_on() -> bool:
+	return _brake_light_on
+
+
+func is_reverse_light_on() -> bool:
+	return _reverse_light_on
+
+
+func is_parking_brake_indicator_on() -> bool:
+	return _is_handbrake_active
+
+
+## 将来の EV 回生ブレーキ / ACC 減速からのブレーキランプ点灯要求用フック（v0.0.3 では未使用）
+func set_assist_brake_light_request(active: bool) -> void:
+	_is_assist_brake_light_requested = active
+
+
 func get_roll_angle_deg() -> float:
 	var right_vec: Vector3 = global_transform.basis.x.normalized()
 	return rad_to_deg(asin(clampf(right_vec.dot(Vector3.UP), -1.0, 1.0)))
@@ -262,7 +340,6 @@ func get_up_alignment() -> float:
 
 
 func is_rolled_over() -> bool:
-	# 車体の上方向が鉛直から 60 度以上傾いた状態を横転と判定
 	return get_up_alignment() < 0.5
 
 
@@ -287,16 +364,30 @@ func get_drivetrain_summary() -> Dictionary:
 	}
 
 
+func get_driver_camera() -> Camera3D:
+	return _driver_camera
+
+
+func get_driver_camera_rig() -> Node3D:
+	return _driver_camera_rig
+
+
 func get_driver_view_transform() -> Transform3D:
+	if _driver_camera != null:
+		return _driver_camera.global_transform
 	if _driver_seat_marker != null:
 		return _driver_seat_marker.global_transform
-	return global_transform.translated_local(Vector3(-0.36, 1.12, 0.25))
+	return global_transform.translated_local(Vector3(-0.36, 1.25, 0.08))
 
 
 func get_follow_anchor_transform() -> Transform3D:
 	if _follow_anchor_marker != null:
 		return _follow_anchor_marker.global_transform
 	return global_transform.translated_local(Vector3(0.0, 1.35, 0.0))
+
+
+func get_visuals() -> VehicleVisuals:
+	return _visuals
 
 
 func set_external_input(throttle: float, brake_reverse: float, steer: float, handbrake: bool = false) -> void:
