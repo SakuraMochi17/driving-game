@@ -1,0 +1,106 @@
+# ==============================================================================
+# Secrets / Credentials / Local Environment (NEVER COMMIT)
+# ==============================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*credentials*.json
+*secret*.json
+secrets/
+private/
+*.local.md
+
+# ==============================================================================
+# Unity (auto-generated cache, build artifacts, user settings)
+# ==============================================================================
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+Assets/AssetStoreTools*
+Assets/AddressableAssetsData/*/*.bin*
+Assets/StreamingAssets/aa.meta
+Assets/StreamingAssets/aa/*
+*.csproj
+*.unityproj
+*.sln
+*.suo
+*.tmp
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.pidb.meta
+*.pdb.meta
+*.mdb.meta
+sysinfo.txt
+*.apk
+*.aab
+*.unitypackage
+*.app
+crashlytics-build.properties
+
+# ==============================================================================
+# Godot (auto-generated cache, import cache, Mono/C# artifacts)
+# ==============================================================================
+.godot/
+.import/
+export_presets.cfg
+.mono/
+data_*/
+mono_crash.*.json
+*.translation
+
+# ==============================================================================
+# Syncthing (future sync temporary / conflict files)
+# ==============================================================================
+.stfolder/
+.stignore
+*.sync-conflict-*
+.syncthing.*.tmp
+~syncthing~*.tmp
+
+# ==============================================================================
+# Python / Node.js / Tooling
+# ==============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# ==============================================================================
+# OS / Editors / IDEs
+# ==============================================================================
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+*.iml
