@@ -51,8 +51,12 @@
 - **表示処理（`Game/scripts/vehicle/vehicle_visuals.gd`）**:
   - 車体・車輪・ライト・簡易インテリア（ダッシュボード・メーターフード・操舵連動ステアリングホイール）の描画を物理制御から分離。
   - **表示レイヤー分離**: `Layer 1`（共通描画：ボディ、ボンネット、屋根、ピラー、簡易内装、車輪）と `Layer 2`（後方追従カメラ専用の半透明ガラス等）に分離し、運転席視点の視界遮蔽を防止している。
-- **カメラ（`Game/scripts/player/follow_camera.gd`）**:
-  - 車両の子ノードにせず独立配置し、視点切替（後方追従 `Chase` / 運転席 `Driver`）時に `cull_mask`・`near`・`fov` を切り替えて滑らかに追従する。
+- **カメラ（`Game/scripts/player/follow_camera.gd`, `compact_car.tscn` 内 `DriverSeatMarker/DriverCameraRig/DriverCamera`）**:
+  - 後方追従カメラ（`Chase`）は車両と独立配置して滑らかに追従する。
+  - 運転席カメラ（`Driver`）は車両ローカルの専用アンカー（`DriverSeatMarker/DriverCameraRig/DriverCamera`）に固定配置し、視点切替時にアクティブカメラを切り替えることで遅延追従・物理/描画フレーム差による振動を排除。将来の首振り・ミラー確認・頭部揺れは `DriverCameraRig` のローカルオフセットで拡張可能。
+- **速度表示・灯火類の分離（v0.0.3）**:
+  - 物理速度（`get_speed_kmh()`）と HUD 表示補正速度（`get_display_speed_kmh()`：水平速度ベースのヒステリシス停止判定）を分離し、停車時のサスペンション微振動による `0↔1 km/h` ちらつきとトリップ誤加算を防止。
+  - 物理制動力と灯火類制御を分離し、フットブレーキ・パーキングブレーキ単独・併用・後退を区別するとともに、将来の EV 回生ブレーキ / ACC 減速からの点灯要求フック（`set_assist_brake_light_request()`）を用意している。
 - **ワールド構造（`Game/scripts/world/test_world_builder.gd`, `world_manager.gd`）**:
   - 道路・坂道・建物・障害物を再利用可能な生成関数で構成し、将来のチャンク分割読み込みを意識した `WorldChunk_0_0` 配下に配置する。
 

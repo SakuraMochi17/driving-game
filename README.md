@@ -2,7 +2,7 @@
 
 日本に似た架空世界（福島県をモデルにした架空県）を舞台とした、3Dオープンワールド型のドライブ・ロードトリップゲームの開発リポジトリです。
 
-> **ステータス**: Phase 4（`v0.0.2`）— **Godot Engine `4.7.2-stable`（Standard / GDScript）を正式採用**（`v0.0.1` を `main` へマージ済み）。現在 `feature/driving-refinement` ブランチで車両の横転対策・運転席カメラ改善を実施・Linux ヘッドレステスト通過済み（Windows 実機プレイテスト後に `main` マージ予定）
+> **ステータス**: `v0.0.3` 不具合修正済み（`fix/driver-camera-and-parking`）— **Godot Engine `4.7.2-stable`（Standard / GDScript）正式採用**。停車速度ちらつき・ブレーキランプ制御・運転席カメラ固定・ステアリング貫通・`project.godot` 差分を修正し、Linux ヘッドレス自動テスト全 38 項目通過済み（承認後に `develop` 統合・push 予定）
 
 ## プロジェクト方針
 
