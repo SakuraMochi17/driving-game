@@ -1,0 +1,112 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/driving_hud.gd" id="1_hud"]
+
+[node name="DrivingHud" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="RootControl" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="TopLeftPanel" type="PanelContainer" parent="RootControl"]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 270.0
+offset_bottom = 78.0
+
+[node name="StatusLabel" type="Label" parent="RootControl/TopLeftPanel"]
+layout_mode = 2
+text = "v0.0.1 (Godot Prototype)
+FPS: 0 | Cam: Chase"
+
+[node name="HelpPanel" type="PanelContainer" parent="RootControl"]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -176.0
+offset_right = 316.0
+offset_bottom = -16.0
+grow_vertical = 0
+
+[node name="HelpLabel" type="Label" parent="RootControl/HelpPanel"]
+layout_mode = 2
+text = "Controls:
+  W : Accelerate
+  S : Brake / Reverse (when stopped)
+  A / D : Steer
+  Space : Parking Brake
+  C : Switch Camera (Chase / Driver)
+  R : Reset Vehicle    Esc : Pause"
+
+[node name="SpeedPanel" type="PanelContainer" parent="RootControl"]
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -256.0
+offset_top = -132.0
+offset_right = -16.0
+offset_bottom = -16.0
+grow_horizontal = 0
+grow_vertical = 0
+
+[node name="VBox" type="VBoxContainer" parent="RootControl/SpeedPanel"]
+layout_mode = 2
+
+[node name="SpeedLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 34
+text = "  0 km/h"
+horizontal_alignment = 2
+
+[node name="ShiftLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "SHIFT: N"
+horizontal_alignment = 2
+
+[node name="TripLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 16
+text = "TRIP: 0.00 km"
+horizontal_alignment = 2
+
+[node name="PauseOverlay" type="ColorRect" parent="RootControl"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.55)
+
+[node name="PauseLabel" type="Label" parent="RootControl/PauseOverlay"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -160.0
+offset_top = -40.0
+offset_right = 160.0
+offset_bottom = 40.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_font_sizes/font_size = 28
+text = "PAUSED
+Press Esc to Resume"
+horizontal_alignment = 1
+vertical_alignment = 1
