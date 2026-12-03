@@ -38,6 +38,13 @@ driving-game/
 └── .gitattributes              # 改行コード統一および Git LFS 管理対象
 ```
 
+## ブランチ運用方針
+
+- `main`: 動作確認済みの安定版
+- `develop`: Windows PC でプレイテストする最新開発版（Windows 側は `Tools\update-windows.bat` から `develop` を取得）
+- `feature/*`: 個別機能の実装・検証用ブランチ
+- `v*` タグ: バージョンごとの記録（例: `v0.0.1`）
+
 ## ヘッドレス自動テストの実行（Linux サーバー）
 
 ```bash

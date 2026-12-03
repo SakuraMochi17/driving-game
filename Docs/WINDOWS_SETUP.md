@@ -86,9 +86,9 @@ cd C:\dev\driving-game
 git config --local user.name "SakuraMochi17"
 git config --local user.email "127027577+SakuraMochi17@users.noreply.github.com"
 
-# 改善ブランチ（v0.0.2: feature/driving-refinement）へ切り替え
-git fetch origin
-git checkout -b feature/driving-refinement origin/feature/driving-refinement
+# Windows 側の標準追跡ブランチ（develop）へ切り替え
+git fetch origin --tags
+git checkout -b develop origin/develop
 
 # Git LFS 管理対象アセットを取得・確認
 git lfs pull
@@ -152,31 +152,42 @@ Linux サーバーのヘッドレステストでは確認できない **描画�
 
 ---
 
-## 9. Linux 側からの変更を反映する方法（v0.0.2 更新手順）
+## 9. Linux 側からの変更を反映する方法（`develop` 運用・バッチファイル対応）
 
-すでに Windows PC へ clone 済みの場合、以下の手順で `feature/driving-refinement`（v0.0.2）へ切り替え・更新します。
+本プロジェクトのブランチ運用は以下のとおりです。
+
+- **`main`**: 動作確認済みの安定版
+- **`develop`**: Windows PC でプレイテストする最新開発版（**Windows 側の標準追跡ブランチ**）
+- **`feature/*`**: 個別機能の実装・検証用ブランチ
+- **`v*` タグ**: バージョンごとの記録（例: `v0.0.1`）
+
+### 方法 A: バッチファイルでワンクリック更新（推奨）
+
+1. Godot エディタを閉じる。
+2. エクスプローラーで `C:\dev\driving-game\Tools\update-windows.bat` をダブルクリックする（未コミット変更がある場合は自動停止するため安全です）。
+3. `Update complete!` と最新コミットが表示されたら、Godot を開いて `F5` でプレイテストする。
+
+### 方法 B: PowerShell で手動更新する場合
+
+初回のみ（`prototype/godot` 等から `develop` へ切り替える場合）:
 
 ```powershell
 cd C:\dev\driving-game
-
-# 1. Godot エディタを閉じた状態で実行することを推奨
-# 2. Windows 側に不要な差分がないか確認
-git status
-
-# 3. リモートの最新ブランチ・タグを取得
 git fetch origin --tags
-
-# 4. 初回のみ: feature/driving-refinement ブランチへ切り替え
-git checkout -b feature/driving-refinement origin/feature/driving-refinement
-
-# （すでに feature/driving-refinement にいる場合は pull のみ）
-# git pull --ff-only origin feature/driving-refinement
-
-# 5. Git LFS 管理対象アセットを更新
+git checkout -b develop origin/develop
 git lfs pull
 ```
 
-※ Windows プレイテスト後に `main` へマージされた後は、`git checkout main` → `git pull --ff-only origin main` で取得します。
+2 回目以降（すでに `develop` ブランチにいる場合）:
+
+```powershell
+cd C:\dev\driving-game
+git status
+git pull --ff-only origin develop
+git lfs pull
+```
+
+※ Windows 側で変更を行いたい場合や、安定版を確認したい場合（`git checkout main`）も、必ず `git status` で作業ツリーがクリーンであることを確認してください。
 
 ---
 
