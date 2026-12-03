@@ -86,9 +86,9 @@ cd C:\dev\driving-game
 git config --local user.name "SakuraMochi17"
 git config --local user.email "127027577+SakuraMochi17@users.noreply.github.com"
 
-# 技術検証ブランチ（prototype/godot）へ切り替え
+# 改善ブランチ（v0.0.2: feature/driving-refinement）へ切り替え
 git fetch origin
-git checkout -b prototype/godot origin/prototype/godot
+git checkout -b feature/driving-refinement origin/feature/driving-refinement
 
 # Git LFS 管理対象アセットを取得・確認
 git lfs pull
@@ -121,18 +121,20 @@ git lfs status
 
 ---
 
-## 7. プレイテスト項目
+## 7. プレイテスト項目（v0.0.2）
 
-Linux サーバーのヘッドレステストでは確認できない **描画品質・操作感・実機 FPS** を中心に確認してください（チェックリストの詳細は `Docs/PROTOTYPE_TEST.md` も参照）。
+Linux サーバーのヘッドレステストでは確認できない **描画品質・運転席視界・操作感・実機 FPS** を中心に確認してください（チェックリストの詳細は `Docs/PROTOTYPE_TEST.md` も参照）。
 
-1. **起動と描画**: 500m 四方のテストマップ（芝生・アスファルト・白線/黄線・簡易建物・空・太陽光）と青い小型車が正常に表示されるか。
-2. **基本走行**: `W` で加速し、車輪のスポークが回転して見えるか。`S` でブレーキランプが点灯して減速し、停止後さらに `S` でバックランプ点灯＋後退するか。
-3. **操舵・カーブ・交差点**: `A`/`D` でスムーズに曲がれるか。交差点（前方 80m）や東側の周回カーブを無理なく走行できるか。
-4. **駐車場・坂道**: スタート地点西側の駐車場の駐車枠・車止め、さらに西側の緩やかな坂道（勾配約 5.7°）を上り下りできるか。
-5. **衝突判定**: コンクリートブロック・ガードレール・カラーコーン・外周壁に衝突し、すり抜けや異常な吹っ飛びが起きないか。
-6. **パーキングブレーキ・リセット・ポーズ**: `Space` で停車保持、`R` で初期位置復帰、`Esc` でポーズ/再開ができるか。
-7. **カメラと HUD**: `C` で追従視点と運転席視点を切り替えられるか。速度計（km/h）・シフト状態・トリップメーター・FPS・操作説明が見やすく更新されるか。
-8. **総合評価**: 動作の軽さ（FPS）と操作感をもとに、Godot 正式採用の可否および調整希望点をメモする。
+1. **バージョン表示と外観**: HUD 左上に `v0.0.2 (Godot 4.7.2)` が表示され、後方追従視点で青い小型車（半透明ガラス・ピラー・車輪）が自然に見えるか。
+2. **横転対策の検証（重点項目）**:
+   - 低速（約 20 km/h）・中速（約 50 km/h）・高速（約 80 km/h）で急旋回しても横転せず安定して曲がれるか。
+   - 左右連続操舵（スラローム）で過度な揺り返しや転覆が起きないか。
+   - 加速度とステアリング操作感、自然なロール感・重量感が維持されているか。
+3. **運転席カメラの検証（重点項目）**:
+   - `C` キーで運転席視点に切り替えたとき、黒い板による遮蔽がなく前方道路がクリアに見えるか。
+   - 日本風右ハンドル位置から、ボンネット・簡易ダッシュボード・メーターパネル・操舵に連動するステアリングホイールが自然に見えるか。
+   - `C` キーで後方追従視点に戻したとき、車体全体が正常に描画され位置も v0.0.1 と変わらず良好か。
+4. **基本走行・マップ要素**: 前進/ブレーキ/後退/パーキングブレーキ、交差点・東側カーブ、西側の緩やかな坂道登坂、障害物衝突、`R` リセット、`Esc` ポーズ。
 
 ---
 
@@ -150,9 +152,9 @@ Linux サーバーのヘッドレステストでは確認できない **描画�
 
 ---
 
-## 9. Linux 側からの変更を反映する方法
+## 9. Linux 側からの変更を反映する方法（v0.0.2 更新手順）
 
-Linux 開発サーバーで修正・push された変更を取り込む手順です。
+すでに Windows PC へ clone 済みの場合、以下の手順で `feature/driving-refinement`（v0.0.2）へ切り替え・更新します。
 
 ```powershell
 cd C:\dev\driving-game
@@ -161,14 +163,20 @@ cd C:\dev\driving-game
 # 2. Windows 側に不要な差分がないか確認
 git status
 
-# 3. 最新コミットを fast-forward で取得
-git pull --ff-only origin prototype/godot
+# 3. リモートの最新ブランチ・タグを取得
+git fetch origin --tags
 
-# 4. Git LFS 管理対象アセットを更新
+# 4. 初回のみ: feature/driving-refinement ブランチへ切り替え
+git checkout -b feature/driving-refinement origin/feature/driving-refinement
+
+# （すでに feature/driving-refinement にいる場合は pull のみ）
+# git pull --ff-only origin feature/driving-refinement
+
+# 5. Git LFS 管理対象アセットを更新
 git lfs pull
 ```
 
-※ `main` ブランチへマージされた後は、`git checkout main` → `git pull --ff-only origin main` で取得します。
+※ Windows プレイテスト後に `main` へマージされた後は、`git checkout main` → `git pull --ff-only origin main` で取得します。
 
 ---
 
