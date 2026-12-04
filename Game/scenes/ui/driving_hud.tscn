@@ -1,6 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/driving_hud.gd" id="1_hud"]
+[ext_resource type="PackedScene" path="res://scenes/ui/settings_panel.tscn" id="2_settings"]
 
 [node name="DrivingHud" type="CanvasLayer"]
 script = ExtResource("1_hud")
@@ -14,34 +15,96 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="TopLeftPanel" type="PanelContainer" parent="RootControl"]
+[node name="TopInfoPanel" type="PanelContainer" parent="RootControl"]
 layout_mode = 0
 offset_left = 16.0
 offset_top = 16.0
-offset_right = 430.0
+offset_right = 356.0
 offset_bottom = 104.0
 
-[node name="VBox" type="VBoxContainer" parent="RootControl/TopLeftPanel"]
+[node name="VBox" type="VBoxContainer" parent="RootControl/TopInfoPanel"]
 layout_mode = 2
+theme_override_constants/separation = 3
 
-[node name="StatusLabel" type="Label" parent="RootControl/TopLeftPanel/VBox"]
+[node name="DateTimeLabel" type="Label" parent="RootControl/TopInfoPanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 14
-text = "v0.0.5 (Godot 4.7.2)
-FPS: 0 | Cam: Chase"
+theme_override_font_sizes/font_size = 15
+text = "1年 7月1日(月) [夏] 08:00"
 
-[node name="InputDebugLabel" type="Label" parent="RootControl/TopLeftPanel/VBox"]
+[node name="BalanceLabel" type="Label" parent="RootControl/TopInfoPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.92, 0.56, 1)
+theme_override_font_sizes/font_size = 16
+text = "所持金: ¥30,000"
+
+[node name="HeadlightsLabel" type="Label" parent="RootControl/TopInfoPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.88, 1, 1)
+theme_override_font_sizes/font_size = 13
+text = "ヘッドライト: OFF"
+
+[node name="DebugPanel" type="PanelContainer" parent="RootControl"]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -416.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = 114.0
+grow_horizontal = 0
+
+[node name="VBox" type="VBoxContainer" parent="RootControl/DebugPanel"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="StatusLabel" type="Label" parent="RootControl/DebugPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "v0.0.6 (Godot 4.7.2) | FPS: 0 | 視点: 後方追従"
+horizontal_alignment = 2
+
+[node name="InputDebugLabel" type="Label" parent="RootControl/DebugPanel/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.78, 0.9, 1, 1)
-theme_override_font_sizes/font_size = 13
-text = "Input [Keyboard]: Thr   0% | Brk   0% | Str +0.00"
+theme_override_font_sizes/font_size = 12
+text = "入力 [キーボード]: アクセル   0% | ブレーキ   0% | 操舵 +0.00"
+horizontal_alignment = 2
 
-[node name="DevStatusLabel" type="Label" parent="RootControl/TopLeftPanel/VBox"]
+[node name="EnvDebugLabel" type="Label" parent="RootControl/DebugPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.82, 0.88, 0.82, 1)
+theme_override_font_sizes/font_size = 12
+text = "環境: 太陽仰角 +0.0° | 夜間: OFF | スタンド照明: OFF"
+horizontal_alignment = 2
+
+[node name="DevStatusLabel" type="Label" parent="RootControl/DebugPanel/VBox"]
 visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.78, 0.24, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = ""
+horizontal_alignment = 2
+
+[node name="NoticePanel" type="PanelContainer" parent="RootControl"]
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -220.0
+offset_top = 16.0
+offset_right = 220.0
+offset_bottom = 54.0
+grow_horizontal = 2
+
+[node name="NoticeLabel" type="Label" parent="RootControl/NoticePanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.96, 0.65, 1)
+theme_override_font_sizes/font_size = 14
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="StationPromptPanel" type="PanelContainer" parent="RootControl"]
 visible = false
@@ -49,17 +112,17 @@ layout_mode = 1
 anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
-offset_left = -310.0
-offset_top = 128.0
-offset_right = 310.0
-offset_bottom = 172.0
+offset_left = -300.0
+offset_top = 124.0
+offset_right = 300.0
+offset_bottom = 164.0
 grow_horizontal = 2
 
 [node name="StationPromptLabel" type="Label" parent="RootControl/StationPromptPanel"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.55, 0.96, 0.65, 1)
-theme_override_font_sizes/font_size = 15
-text = "Gas Station: Stop, P, Engine OFF -> Press F"
+theme_override_font_sizes/font_size = 14
+text = ""
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -69,20 +132,15 @@ anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
-offset_top = -172.0
-offset_right = 516.0
+offset_top = -152.0
+offset_right = 560.0
 offset_bottom = -16.0
 grow_vertical = 0
 
 [node name="HelpLabel" type="Label" parent="RootControl/HelpPanel"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
-text = "Controls (Keyboard / Xbox Gamepad):
-  Engine: I / Y   Shift: Q,E / LB,RB (Brake+E to leave P)   PB: Space / X
-  Accel: W,Up / RT   Brake: S,Down / LT   Steer: A,D / L-Stick
-  Refuel Menu: F / A (Cancel or Close: B)
-  Cam: C / R-Stick   Reset: R   Pause: Esc / Start
-  Dev Keys: F6 (5L)  F7 (Rate 1x/20x/100x)  F8 (Empty 0L)  F9 (+10L)"
+theme_override_font_sizes/font_size = 12
+text = ""
 
 [node name="SpeedPanel" type="PanelContainer" parent="RootControl"]
 layout_mode = 1
@@ -110,7 +168,7 @@ horizontal_alignment = 2
 [node name="RpmLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
-text = "RPM:    0"
+text = "回転数:    0 rpm"
 horizontal_alignment = 2
 
 [node name="RpmBar" type="ProgressBar" parent="RootControl/SpeedPanel/VBox"]
@@ -122,13 +180,13 @@ show_percentage = false
 [node name="ShiftLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 16
-text = "[P] R N D  |  GEAR: P"
+text = "[P] R N D  |  ギア: P"
 horizontal_alignment = 2
 
 [node name="EngineLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
-text = "ENGINE: OFF"
+text = "エンジン: 停止"
 horizontal_alignment = 2
 
 [node name="FuelSeparator" type="HSeparator" parent="RootControl/SpeedPanel/VBox"]
@@ -137,7 +195,7 @@ layout_mode = 2
 [node name="FuelLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
-text = "FUEL: 40.0 / 40.0 L (100%)"
+text = "燃料: 40.0 / 40.0 L (100%)"
 horizontal_alignment = 2
 
 [node name="FuelBar" type="ProgressBar" parent="RootControl/SpeedPanel/VBox"]
@@ -149,13 +207,13 @@ show_percentage = false
 [node name="FuelEconomyLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 13
-text = "INST: 0.0 L/h  |  AVG: --.- km/L"
+text = "瞬間: 0.00 L/h  |  平均: --.- km/L"
 horizontal_alignment = 2
 
 [node name="RangeLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
-text = "RANGE: 740.0 km"
+text = "推定航続距離: 740.0 km"
 horizontal_alignment = 2
 
 [node name="FuelWarningLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
@@ -163,7 +221,7 @@ visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.72, 0.16, 1)
 theme_override_font_sizes/font_size = 15
-text = "(!) LOW FUEL"
+text = "(!) 燃料残量低下"
 horizontal_alignment = 2
 
 [node name="ParkingBrakeLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
@@ -171,7 +229,7 @@ visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.28, 0.24, 1)
 theme_override_font_sizes/font_size = 15
-text = "(!) PARKING BRAKE"
+text = "(!) パーキングブレーキ"
 horizontal_alignment = 2
 
 [node name="FeedbackLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
@@ -185,7 +243,7 @@ horizontal_alignment = 2
 [node name="TripLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 14
-text = "TRIP: 0.00 km"
+text = "トリップ: 0.00 km"
 horizontal_alignment = 2
 
 [node name="RefuelPanel" type="PanelContainer" parent="RootControl"]
@@ -196,47 +254,54 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -230.0
-offset_top = -170.0
-offset_right = 230.0
-offset_bottom = 170.0
+offset_left = -250.0
+offset_top = -184.0
+offset_right = 250.0
+offset_bottom = 184.0
 grow_horizontal = 2
 grow_vertical = 2
 
 [node name="Margin" type="MarginContainer" parent="RootControl/RefuelPanel"]
 layout_mode = 2
-theme_override_constants/margin_left = 14
+theme_override_constants/margin_left = 16
 theme_override_constants/margin_top = 12
-theme_override_constants/margin_right = 14
+theme_override_constants/margin_right = 16
 theme_override_constants/margin_bottom = 12
 
 [node name="VBox" type="VBoxContainer" parent="RootControl/RefuelPanel/Margin"]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 7
 
 [node name="TitleLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "Kaze Central Gas Station"
+theme_override_font_sizes/font_size = 19
+text = "カゼ中央ガソリンスタンド"
 horizontal_alignment = 1
 
 [node name="InfoLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
 layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = ""
+horizontal_alignment = 1
+
+[node name="BalanceLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.92, 0.56, 1)
 theme_override_font_sizes/font_size = 14
-text = "Fuel: Gasoline  |  Provisional Price: ¥175 / L"
+text = ""
 horizontal_alignment = 1
 
 [node name="TankLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 15
-text = "Current Fuel: 40.0 / 40.0 L (100%)"
+theme_override_font_sizes/font_size = 14
+text = ""
 horizontal_alignment = 1
 
 [node name="ConditionLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.78, 0.24, 1)
-theme_override_font_sizes/font_size = 14
-text = "Drive into the gas station lane"
+theme_override_font_sizes/font_size = 13
+text = ""
 horizontal_alignment = 1
 autowrap_mode = 2
 
@@ -267,12 +332,12 @@ text = "+20L"
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-text = "Full Tank"
+text = "満タン"
 
 [node name="CostLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 14
-text = "Est. Full Cost: ¥0 (Provisional, no payment in v0.0.5)"
+theme_override_font_sizes/font_size = 13
+text = ""
 horizontal_alignment = 1
 autowrap_mode = 2
 
@@ -290,13 +355,13 @@ layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
 disabled = true
-text = "Cancel Refuel (B)"
+text = "給油キャンセル (B)"
 
 [node name="BtnClose" type="Button" parent="RootControl/RefuelPanel/Margin/VBox/ActionRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
-text = "Close (F / B)"
+text = "閉じる (F / B)"
 
 [node name="PauseOverlay" type="ColorRect" parent="RootControl"]
 visible = false
@@ -306,23 +371,85 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0, 0, 0, 0.55)
+color = Color(0, 0, 0, 0.6)
 
-[node name="PauseLabel" type="Label" parent="RootControl/PauseOverlay"]
+[node name="PauseMenuPanel" type="PanelContainer" parent="RootControl/PauseOverlay"]
 layout_mode = 1
 anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -200.0
-offset_top = -40.0
-offset_right = 200.0
-offset_bottom = 40.0
+offset_left = -180.0
+offset_top = -205.0
+offset_right = 180.0
+offset_bottom = 205.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_font_sizes/font_size = 28
-text = "PAUSED
-Press Esc / Start to Resume"
+
+[node name="Margin" type="MarginContainer" parent="RootControl/PauseOverlay/PauseMenuPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 22
+theme_override_constants/margin_top = 18
+theme_override_constants/margin_right = 22
+theme_override_constants/margin_bottom = 16
+
+[node name="VBox" type="VBoxContainer" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="PauseTitleLabel" type="Label" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "一時停止"
 horizontal_alignment = 1
-vertical_alignment = 1
+
+[node name="PauseStatusLabel" type="Label" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.96, 0.65, 1)
+theme_override_font_sizes/font_size = 13
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="BtnResume" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "ゲームに戻る"
+
+[node name="BtnSave" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "セーブ"
+
+[node name="BtnLoad" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "ロード"
+
+[node name="BtnSettings" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "設定"
+
+[node name="BtnTitle" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "タイトルに戻る"
+
+[node name="BtnQuit" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+text = "ゲーム終了"
+
+[node name="PauseHintLabel" type="Label" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.8, 0.86, 1)
+theme_override_font_sizes/font_size = 12
+text = "Esc / Start / B で再開"
+horizontal_alignment = 1
+
+[node name="SettingsPanel" parent="RootControl" instance=ExtResource("2_settings")]
+visible = false
+layout_mode = 1

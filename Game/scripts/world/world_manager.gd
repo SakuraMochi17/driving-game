@@ -1,10 +1,12 @@
 class_name WorldManager
 extends Node3D
-## メインテストワールドの統括コントローラ（v0.0.5）
-## ポーズ制御（Esc / Start）・車両リセット（R）・給油メニュー開閉（F / A）・
-## 給油キャンセル/閉じる（B）・開発用燃料テストキー（F6〜F9）・カメラ/HUD 連携を担当する。
+## メインテストワールドの統括コントローラ（v0.0.6）
+## GameClock / DayNightController / EconomySystem / SaveManager / SettingsManager / FuelStation を
+## 統合し、ポーズ・設定・給油メニュー・セーブ/ロード・オートセーブ・開発用キーを制御する。
 
+const TITLE_SCENE_PATH: String = "res://scenes/ui/title_screen.tscn"
 const DEV_FUEL_MULTIPLIERS: Array[float] = [1.0, 20.0, 100.0]
+const DEV_TIME_SCALES: Array[float] = [4.0, 60.0, 300.0]
 
 @onready var vehicle: VehicleController = get_node_or_null("PlayerVehicle") as VehicleController
 @onready var follow_camera: FollowCamera = get_node_or_null("FollowCamera") as FollowCamera
@@ -12,12 +14,19 @@ const DEV_FUEL_MULTIPLIERS: Array[float] = [1.0, 20.0, 100.0]
 @onready var world_builder: TestWorldBuilder = get_node_or_null("TestWorldGeometry") as TestWorldBuilder
 
 var _fuel_station: FuelStation
+var _game_clock: GameClock
+var _day_night_controller: DayNightController
+var _economy_system: EconomySystem
+var _save_manager: SaveManager
+var _settings_manager: SettingsManager
+
 var _dev_multiplier_index: int = 0
+var _dev_time_scale_index: int = 0
 
 
 func _ready() -> void:
 	# ポーズ中でも Esc / Start で再開できるよう WorldManager 自身は常時処理にし、
-	# ワールド配下のゲーム進行ノード（車両・地形/給油スタンド・カメラ）は明示的に PAUSABLE にする
+	# ワールド配下のゲーム進行ノードは明示的に PAUSABLE にする
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 	if world_builder != null:
@@ -25,17 +34,91 @@ func _ready() -> void:
 	if follow_camera != null:
 		follow_camera.process_mode = Node.PROCESS_MODE_PAUSABLE
 
+	# 1. 設定・言語の読み込みと即時適用
+	_settings_manager = SettingsManager.new()
+	_settings_manager.load_settings()
+	_settings_manager.apply_language()
+
+	# 2. ゲーム内時計（4倍速・ポーズ時自動停止）
+	_game_clock = GameClock.new()
+	_game_clock.name = "GameClock"
+	_game_clock.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(_game_clock)
+
+	# 3. 経済・セーブ管理
+	_economy_system = EconomySystem.new()
+	_save_manager = SaveManager.new()
+
+	# 4. ガソリンスタンド検索・経済/時計接続・オートセーブ接続
 	_fuel_station = _find_fuel_station()
 	if _fuel_station != null:
 		_fuel_station.process_mode = Node.PROCESS_MODE_PAUSABLE
+		_fuel_station.bind_economy(_economy_system, _game_clock)
+		if not _fuel_station.refuel_completed.is_connected(_on_refuel_settled):
+			_fuel_station.refuel_completed.connect(_on_refuel_settled)
+		if not _fuel_station.refuel_cancelled.is_connected(_on_refuel_settled):
+			_fuel_station.refuel_cancelled.connect(_on_refuel_settled)
 
+	# 5. 昼夜サイクルコントローラ接続
+	_day_night_controller = _find_or_create_day_night_controller()
+	if _day_night_controller != null:
+		_day_night_controller.process_mode = Node.PROCESS_MODE_PAUSABLE
+		_day_night_controller.bind_clock(_game_clock)
+		if world_builder != null and world_builder.has_method("get_station_night_lights"):
+			var station_lights: Array = world_builder.call("get_station_night_lights")
+			var typed_lights: Array[Node] = []
+			for n in station_lights:
+				if n is Node:
+					typed_lights.append(n as Node)
+			_day_night_controller.bind_station_lights(typed_lights)
+		_day_night_controller.force_update()
+
+	# 6. 車両・カメラ・オーディオ音量・HUD バインド
 	if vehicle != null:
 		vehicle.process_mode = Node.PROCESS_MODE_PAUSABLE
 		vehicle.set_spawn_transform(vehicle.global_transform)
+		_apply_audio_settings_to_vehicle(_settings_manager.get_all())
 		if follow_camera != null:
 			follow_camera.set_target_vehicle(vehicle)
-		if hud != null:
-			hud.bind_sources(vehicle, follow_camera, _fuel_station)
+
+	if hud != null:
+		hud.bind_sources(
+			vehicle,
+			follow_camera,
+			_fuel_station,
+			_game_clock,
+			_economy_system,
+			_save_manager,
+			_settings_manager,
+			_day_night_controller
+		)
+		_connect_hud_signals()
+
+	# 7. タイトル画面の「つづきから」経由なら自動ロード
+	if TitleScreen.pending_load_on_world_start:
+		TitleScreen.pending_load_on_world_start = false
+		perform_load_game()
+
+	_sync_vehicle_input_block()
+
+
+func _connect_hud_signals() -> void:
+	if hud == null:
+		return
+	if not hud.pause_resume_requested.is_connected(_on_pause_resume_requested):
+		hud.pause_resume_requested.connect(_on_pause_resume_requested)
+	if not hud.pause_save_requested.is_connected(_on_pause_save_requested):
+		hud.pause_save_requested.connect(_on_pause_save_requested)
+	if not hud.pause_load_requested.is_connected(_on_pause_load_requested):
+		hud.pause_load_requested.connect(_on_pause_load_requested)
+	if not hud.pause_title_requested.is_connected(_on_pause_title_requested):
+		hud.pause_title_requested.connect(_on_pause_title_requested)
+	if not hud.pause_quit_requested.is_connected(_on_pause_quit_requested):
+		hud.pause_quit_requested.connect(_on_pause_quit_requested)
+	if not hud.settings_updated.is_connected(_on_settings_updated):
+		hud.settings_updated.connect(_on_settings_updated)
+	if not hud.menu_state_changed.is_connected(_sync_vehicle_input_block):
+		hud.menu_state_changed.connect(_sync_vehicle_input_block)
 
 
 func _find_fuel_station() -> FuelStation:
@@ -49,20 +132,89 @@ func _find_fuel_station() -> FuelStation:
 	return null
 
 
+func _find_or_create_day_night_controller() -> DayNightController:
+	var found: Node = get_node_or_null("DayNightController")
+	if found is DayNightController:
+		return found as DayNightController
+	var deep: Node = find_child("DayNightController", true, false)
+	if deep is DayNightController:
+		return deep as DayNightController
+	var created := DayNightController.new()
+	created.name = "DayNightController"
+	add_child(created)
+	return created
+
+
 func get_fuel_station() -> FuelStation:
 	if _fuel_station == null or not is_instance_valid(_fuel_station):
 		_fuel_station = _find_fuel_station()
-		if _fuel_station != null and hud != null:
-			hud.set_fuel_station(_fuel_station)
+		if _fuel_station != null:
+			_fuel_station.process_mode = Node.PROCESS_MODE_PAUSABLE
+			if _economy_system != null:
+				_fuel_station.bind_economy(_economy_system, _game_clock)
+			if hud != null:
+				hud.set_fuel_station(_fuel_station)
 	return _fuel_station
 
 
+func get_game_clock() -> GameClock:
+	return _game_clock
+
+
+func get_economy_system() -> EconomySystem:
+	return _economy_system
+
+
+func get_save_manager() -> SaveManager:
+	return _save_manager
+
+
+func get_settings_manager() -> SettingsManager:
+	return _settings_manager
+
+
+func get_day_night_controller() -> DayNightController:
+	return _day_night_controller
+
+
+func _sync_vehicle_input_block() -> void:
+	if vehicle == null:
+		return
+	var menu_open: bool = (
+		get_tree().paused
+		or (hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible()))
+	)
+	vehicle.set_input_blocked(menu_open)
+
+
+func _apply_audio_settings_to_vehicle(settings: Dictionary) -> void:
+	if vehicle == null:
+		return
+	var audio: VehicleAudioController = vehicle.get_audio_controller()
+	if audio != null:
+		audio.apply_volume_settings(
+			int(settings.get("master_volume", 80)),
+			int(settings.get("engine_volume", 80)),
+			int(settings.get("road_volume", 80)),
+			int(settings.get("wind_volume", 80))
+		)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if hud != null and hud.is_settings_open():
+		return
+
 	if event.is_action_pressed("game_pause"):
 		toggle_pause()
 		return
 
 	if get_tree().paused:
+		if event.is_action_pressed("ui_cancel_action"):
+			toggle_pause()
+		return
+
+	if event.is_action_pressed("hud_debug_toggle"):
+		toggle_debug_hud()
 		return
 
 	if event.is_action_pressed("vehicle_reset"):
@@ -77,7 +229,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		handle_cancel_action()
 		return
 
-	# 開発用燃料テストキー（通常プレイで押さない限り影響しない）
+	# 開発用テストキー（通常プレイで押さない限り影響しない）
 	if event is InputEventKey:
 		var key_ev := event as InputEventKey
 		if key_ev.pressed and not key_ev.echo:
@@ -91,6 +243,18 @@ func _unhandled_input(event: InputEvent) -> void:
 					dev_set_fuel_empty()
 				KEY_F9:
 					dev_emergency_refill()
+				KEY_F10:
+					if key_ev.shift_pressed:
+						dev_set_low_money()
+					else:
+						dev_add_money()
+				KEY_F11:
+					if key_ev.shift_pressed:
+						dev_advance_time_day()
+					else:
+						dev_advance_time_hours()
+				KEY_F12:
+					dev_cycle_time_scale()
 
 
 func toggle_pause() -> void:
@@ -98,6 +262,14 @@ func toggle_pause() -> void:
 	get_tree().paused = next_paused
 	if hud != null:
 		hud.set_pause_visible(next_paused)
+	_sync_vehicle_input_block()
+
+
+func toggle_debug_hud() -> void:
+	if hud == null:
+		return
+	var shown: bool = hud.toggle_debug_hud()
+	hud.show_dev_notice(tr("DEV_NOTICE_DEBUG_HUD_ON") if shown else tr("DEV_NOTICE_DEBUG_HUD_OFF"))
 
 
 func toggle_refuel_menu() -> void:
@@ -106,6 +278,7 @@ func toggle_refuel_menu() -> void:
 		if station != null:
 			hud.set_fuel_station(station)
 		hud.toggle_refuel_menu()
+	_sync_vehicle_input_block()
 
 
 func handle_cancel_action() -> void:
@@ -115,9 +288,11 @@ func handle_cancel_action() -> void:
 		return
 	if hud != null and hud.is_refuel_menu_visible():
 		hud.set_refuel_menu_visible(false)
+	_sync_vehicle_input_block()
 
 
 func reset_player_vehicle() -> void:
+	# 車両リセットは燃料残量も所持金も回復させない
 	var station: FuelStation = get_fuel_station()
 	if station != null and station.is_refueling():
 		station.cancel_refuel()
@@ -127,10 +302,130 @@ func reset_player_vehicle() -> void:
 		vehicle.reset_vehicle()
 	if follow_camera != null:
 		follow_camera.snap_to_target()
+	_sync_vehicle_input_block()
 
 
 ## -----------------------------------------------------------------------------
-## 開発用燃料テスト操作（F6〜F9）
+## セーブ / ロード / オートセーブ統合
+## -----------------------------------------------------------------------------
+
+func _build_save_payload(is_autosave: bool = false) -> Dictionary:
+	var eco_state: Dictionary = _economy_system.export_save_state() if _economy_system != null else {}
+	var clk_state: Dictionary = _game_clock.export_save_state() if _game_clock != null else {}
+	var veh_state: Dictionary = vehicle.export_save_state() if vehicle != null else {}
+	if _save_manager != null:
+		return _save_manager.build_save_payload(eco_state, clk_state, veh_state, {}, is_autosave)
+	return {
+		"economy": eco_state,
+		"clock": clk_state,
+		"vehicle": veh_state,
+		"extensions": {},
+	}
+
+
+func perform_manual_save() -> Dictionary:
+	if _save_manager == null:
+		return {"ok": false, "reason_key": "SAVE_ERR_WRITE_FAILED"}
+
+	var check: Dictionary = _save_manager.can_manual_save(vehicle, get_fuel_station())
+	if not bool(check.get("allowed", false)):
+		var rk: String = str(check.get("reason_key", "SAVE_ERR_MOVING"))
+		if hud != null:
+			hud.show_notice(tr(rk), true)
+		return {"ok": false, "reason_key": rk}
+
+	var res: Dictionary = _save_manager.save_game(_build_save_payload(false), false)
+	if bool(res.get("ok", false)):
+		if hud != null:
+			hud.show_notice(tr("SAVE_SUCCESS"), false)
+	else:
+		var err_key: String = str(res.get("error_key", "SAVE_ERR_WRITE_FAILED"))
+		if hud != null:
+			hud.show_notice(tr(err_key), true)
+	return res
+
+
+func perform_autosave() -> Dictionary:
+	if _save_manager == null:
+		return {"ok": false, "reason_key": "SAVE_ERR_WRITE_FAILED"}
+	var res: Dictionary = _save_manager.save_game(_build_save_payload(true), true)
+	if bool(res.get("ok", false)):
+		if hud != null:
+			hud.show_notice(tr("AUTOSAVE_SUCCESS"), false)
+	return res
+
+
+func perform_load_game() -> Dictionary:
+	if _save_manager == null:
+		return {"ok": false, "error_key": "LOAD_ERR_NOT_FOUND"}
+
+	var station: FuelStation = get_fuel_station()
+	if station != null and station.is_refueling():
+		station.cancel_refuel()
+
+	var res: Dictionary = _save_manager.load_game()
+	if not bool(res.get("ok", false)):
+		var err_key: String = str(res.get("error_key", "LOAD_ERR_CORRUPTED"))
+		if hud != null:
+			hud.show_notice(tr(err_key), true)
+		return res
+
+	var data: Dictionary = res.get("data", {})
+	if _economy_system != null and data.has("economy"):
+		_economy_system.apply_save_state(data["economy"])
+	if _game_clock != null and data.has("clock"):
+		_game_clock.apply_save_state(data["clock"])
+	if vehicle != null and data.has("vehicle"):
+		vehicle.apply_save_state(data["vehicle"])
+	if _day_night_controller != null:
+		_day_night_controller.force_update()
+	if follow_camera != null:
+		follow_camera.snap_to_target()
+
+	if hud != null:
+		hud.show_notice(tr("LOAD_SUCCESS"), false)
+	return res
+
+
+func _on_refuel_settled(_station_id: String, _fuel_type: String, added_l: float, total_cost_yen: float, _elapsed_game_sec: float) -> void:
+	if added_l > 0.0001 or total_cost_yen > 0.0:
+		perform_autosave()
+
+
+func _on_pause_resume_requested() -> void:
+	if get_tree().paused:
+		toggle_pause()
+
+
+func _on_pause_save_requested() -> void:
+	perform_manual_save()
+
+
+func _on_pause_load_requested() -> void:
+	var res: Dictionary = perform_load_game()
+	if bool(res.get("ok", false)) and get_tree().paused:
+		toggle_pause()
+
+
+func _on_pause_title_requested() -> void:
+	var station: FuelStation = get_fuel_station()
+	if station != null and station.is_refueling():
+		station.cancel_refuel()
+	get_tree().paused = false
+	TitleScreen.pending_load_on_world_start = false
+	get_tree().change_scene_to_file(TITLE_SCENE_PATH)
+
+
+func _on_pause_quit_requested() -> void:
+	get_tree().quit()
+
+
+func _on_settings_updated(settings: Dictionary) -> void:
+	_apply_audio_settings_to_vehicle(settings)
+
+
+## -----------------------------------------------------------------------------
+## 開発用テスト操作（F6〜F12）
 ## -----------------------------------------------------------------------------
 
 func dev_set_low_fuel() -> void:
@@ -138,7 +433,7 @@ func dev_set_low_fuel() -> void:
 		return
 	vehicle.get_fuel_system().set_fuel_l(5.0)
 	if hud != null:
-		hud.show_dev_notice("[DEV] Fuel set to 5.0 L")
+		hud.show_dev_notice(tr("DEV_NOTICE_FUEL_5L"))
 
 
 func dev_cycle_fuel_multiplier() -> void:
@@ -148,7 +443,7 @@ func dev_cycle_fuel_multiplier() -> void:
 	var next_mult: float = DEV_FUEL_MULTIPLIERS[_dev_multiplier_index]
 	vehicle.get_fuel_system().set_consumption_multiplier(next_mult)
 	if hud != null:
-		hud.show_dev_notice("[DEV] Fuel rate set to x%d" % int(roundf(next_mult)))
+		hud.show_dev_notice(tr("DEV_NOTICE_FUEL_RATE") % int(roundf(next_mult)))
 
 
 func dev_set_fuel_empty() -> void:
@@ -156,7 +451,7 @@ func dev_set_fuel_empty() -> void:
 		return
 	vehicle.get_fuel_system().debug_set_empty()
 	if hud != null:
-		hud.show_dev_notice("[DEV] Fuel set to EMPTY (0.0 L)")
+		hud.show_dev_notice(tr("DEV_NOTICE_FUEL_EMPTY"))
 
 
 func dev_emergency_refill() -> void:
@@ -164,4 +459,54 @@ func dev_emergency_refill() -> void:
 		return
 	var added: float = vehicle.get_fuel_system().debug_refill_emergency(10.0)
 	if hud != null:
-		hud.show_dev_notice("[DEV] Emergency refill +%.1f L" % added)
+		hud.show_dev_notice(tr("DEV_NOTICE_FUEL_REFILL") % added)
+
+
+func dev_add_money() -> void:
+	if _economy_system == null:
+		return
+	_economy_system.dev_add_balance_yen(10000)
+	if hud != null:
+		hud.show_dev_notice(tr("DEV_NOTICE_MONEY_ADD") % DrivingHud._format_yen(_economy_system.get_balance_yen()))
+
+
+func dev_set_low_money() -> void:
+	if _economy_system == null:
+		return
+	_economy_system.dev_set_balance_yen(500)
+	if hud != null:
+		hud.show_dev_notice(tr("DEV_NOTICE_MONEY_LOW"))
+
+
+func dev_advance_time_hours() -> void:
+	if _game_clock == null:
+		return
+	_game_clock.dev_advance_hours(2.0)
+	if _day_night_controller != null:
+		_day_night_controller.force_update()
+	if hud != null:
+		hud.show_dev_notice(tr("DEV_NOTICE_TIME_HOURS") % _game_clock.get_formatted_time())
+
+
+func dev_advance_time_day() -> void:
+	if _game_clock == null:
+		return
+	_game_clock.dev_advance_days(1)
+	if _day_night_controller != null:
+		_day_night_controller.force_update()
+	if hud != null:
+		hud.show_dev_notice(tr("DEV_NOTICE_TIME_DAY") % [
+			_game_clock.get_year(),
+			_game_clock.get_month(),
+			_game_clock.get_day(),
+		])
+
+
+func dev_cycle_time_scale() -> void:
+	if _game_clock == null:
+		return
+	_dev_time_scale_index = (_dev_time_scale_index + 1) % DEV_TIME_SCALES.size()
+	var next_scale: float = DEV_TIME_SCALES[_dev_time_scale_index]
+	_game_clock.set_time_scale(next_scale)
+	if hud != null:
+		hud.show_dev_notice(tr("DEV_NOTICE_TIME_SCALE") % int(roundf(next_scale)))

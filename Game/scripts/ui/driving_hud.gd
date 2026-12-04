@@ -1,8 +1,36 @@
 class_name DrivingHud
 extends CanvasLayer
-## 運転用 HUD（v0.0.5: 速度・RPM・シフト・燃料計・瞬間/平均燃費・推定航続距離・警告・
-## ガソリンスタンド案内・給油UIパネル・デバッグ入力表示・ゲームパッド操作案内）
+## 運転用 HUD（v0.0.6: 通常走行HUDと詳細HUD分離、ゲーム内時計/季節/所持金/ヘッドライト表示、
+## ポーズメニュー・設定画面連携、経済連携給油UI、日英多言語対応）
 
+signal pause_resume_requested
+signal pause_save_requested
+signal pause_load_requested
+signal pause_title_requested
+signal pause_quit_requested
+signal settings_updated(settings: Dictionary)
+signal menu_state_changed
+
+# 通常走行 HUD（左上: 日時・所持金・ライト）
+@onready var _date_time_label: Label = get_node_or_null("RootControl/TopInfoPanel/VBox/DateTimeLabel") as Label
+@onready var _balance_label: Label = get_node_or_null("RootControl/TopInfoPanel/VBox/BalanceLabel") as Label
+@onready var _headlights_label: Label = get_node_or_null("RootControl/TopInfoPanel/VBox/HeadlightsLabel") as Label
+
+# 開発用詳細 HUD（右上、F3 で切替）
+@onready var _debug_panel: Control = get_node_or_null("RootControl/DebugPanel") as Control
+@onready var _status_label: Label = get_node_or_null("RootControl/DebugPanel/VBox/StatusLabel") as Label
+@onready var _input_debug_label: Label = get_node_or_null("RootControl/DebugPanel/VBox/InputDebugLabel") as Label
+@onready var _env_debug_label: Label = get_node_or_null("RootControl/DebugPanel/VBox/EnvDebugLabel") as Label
+@onready var _dev_status_label: Label = get_node_or_null("RootControl/DebugPanel/VBox/DevStatusLabel") as Label
+
+# 通知・ガソリンスタンド案内・操作説明
+@onready var _notice_panel: Control = get_node_or_null("RootControl/NoticePanel") as Control
+@onready var _notice_label: Label = get_node_or_null("RootControl/NoticePanel/NoticeLabel") as Label
+@onready var _station_prompt_panel: Control = get_node_or_null("RootControl/StationPromptPanel") as Control
+@onready var _station_prompt_label: Label = get_node_or_null("RootControl/StationPromptPanel/StationPromptLabel") as Label
+@onready var _help_label: Label = get_node_or_null("RootControl/HelpPanel/HelpLabel") as Label
+
+# メーター類（右下）
 @onready var _speed_label: Label = get_node_or_null("RootControl/SpeedPanel/VBox/SpeedLabel") as Label
 @onready var _rpm_label: Label = get_node_or_null("RootControl/SpeedPanel/VBox/RpmLabel") as Label
 @onready var _rpm_bar: ProgressBar = get_node_or_null("RootControl/SpeedPanel/VBox/RpmBar") as ProgressBar
@@ -17,16 +45,11 @@ extends CanvasLayer
 @onready var _feedback_label: Label = get_node_or_null("RootControl/SpeedPanel/VBox/FeedbackLabel") as Label
 @onready var _trip_label: Label = get_node_or_null("RootControl/SpeedPanel/VBox/TripLabel") as Label
 
-@onready var _status_label: Label = get_node_or_null("RootControl/TopLeftPanel/VBox/StatusLabel") as Label
-@onready var _input_debug_label: Label = get_node_or_null("RootControl/TopLeftPanel/VBox/InputDebugLabel") as Label
-@onready var _dev_status_label: Label = get_node_or_null("RootControl/TopLeftPanel/VBox/DevStatusLabel") as Label
-
-@onready var _station_prompt_panel: Control = get_node_or_null("RootControl/StationPromptPanel") as Control
-@onready var _station_prompt_label: Label = get_node_or_null("RootControl/StationPromptPanel/StationPromptLabel") as Label
-
+# 給油パネル
 @onready var _refuel_panel: Control = get_node_or_null("RootControl/RefuelPanel") as Control
 @onready var _refuel_title_label: Label = get_node_or_null("RootControl/RefuelPanel/Margin/VBox/TitleLabel") as Label
 @onready var _refuel_info_label: Label = get_node_or_null("RootControl/RefuelPanel/Margin/VBox/InfoLabel") as Label
+@onready var _refuel_balance_label: Label = get_node_or_null("RootControl/RefuelPanel/Margin/VBox/BalanceLabel") as Label
 @onready var _refuel_tank_label: Label = get_node_or_null("RootControl/RefuelPanel/Margin/VBox/TankLabel") as Label
 @onready var _refuel_condition_label: Label = get_node_or_null("RootControl/RefuelPanel/Margin/VBox/ConditionLabel") as Label
 @onready var _refuel_cost_label: Label = get_node_or_null("RootControl/RefuelPanel/Margin/VBox/CostLabel") as Label
@@ -38,21 +61,45 @@ extends CanvasLayer
 @onready var _btn_cancel: Button = get_node_or_null("RootControl/RefuelPanel/Margin/VBox/ActionRow/BtnCancel") as Button
 @onready var _btn_close: Button = get_node_or_null("RootControl/RefuelPanel/Margin/VBox/ActionRow/BtnClose") as Button
 
+# ポーズメニュー & 設定画面
 @onready var _pause_overlay: Control = get_node_or_null("RootControl/PauseOverlay") as Control
+@onready var _pause_title_label: Label = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/PauseTitleLabel") as Label
+@onready var _pause_status_label: Label = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/PauseStatusLabel") as Label
+@onready var _btn_pause_resume: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnResume") as Button
+@onready var _btn_pause_save: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnSave") as Button
+@onready var _btn_pause_load: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnLoad") as Button
+@onready var _btn_pause_settings: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnSettings") as Button
+@onready var _btn_pause_title: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnTitle") as Button
+@onready var _btn_pause_quit: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnQuit") as Button
+@onready var _pause_hint_label: Label = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/PauseHintLabel") as Label
+@onready var _settings_panel: SettingsPanel = get_node_or_null("RootControl/SettingsPanel") as SettingsPanel
 
 var _vehicle: VehicleController
 var _camera: FollowCamera
 var _fuel_station: FuelStation
+var _game_clock: GameClock
+var _economy_system: EconomySystem
+var _save_manager: SaveManager
+var _settings_manager: SettingsManager
+var _day_night: DayNightController
+
 var _refuel_menu_open: bool = false
+var _debug_hud_visible: bool = true
+var _preview_liters: float = -1.0
 var _refuel_status_note: String = ""
 var _dev_notice_message: String = ""
 var _dev_notice_timer: float = 0.0
+var _notice_message: String = ""
+var _notice_timer: float = 0.0
+var _notice_is_error: bool = false
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_pause_visible(false)
 	set_refuel_menu_visible(false)
+	set_debug_hud_visible(true)
+
 	if _parking_brake_label != null:
 		_parking_brake_label.visible = false
 	if _feedback_label != null:
@@ -61,34 +108,91 @@ func _ready() -> void:
 		_fuel_warning_label.visible = false
 	if _station_prompt_panel != null:
 		_station_prompt_panel.visible = false
+	if _notice_panel != null:
+		_notice_panel.visible = false
 	if _dev_status_label != null:
 		_dev_status_label.visible = false
 
 	_connect_refuel_buttons()
+	_connect_pause_buttons()
+	refresh_localized_texts()
 
 
 func _connect_refuel_buttons() -> void:
-	if _btn_add5 != null and not _btn_add5.pressed.is_connected(_on_refuel_amount_pressed.bind(5.0)):
-		_btn_add5.pressed.connect(_on_refuel_amount_pressed.bind(5.0))
-	if _btn_add10 != null and not _btn_add10.pressed.is_connected(_on_refuel_amount_pressed.bind(10.0)):
-		_btn_add10.pressed.connect(_on_refuel_amount_pressed.bind(10.0))
-	if _btn_add20 != null and not _btn_add20.pressed.is_connected(_on_refuel_amount_pressed.bind(20.0)):
-		_btn_add20.pressed.connect(_on_refuel_amount_pressed.bind(20.0))
-	if _btn_full != null and not _btn_full.pressed.is_connected(_on_refuel_full_pressed):
-		_btn_full.pressed.connect(_on_refuel_full_pressed)
+	if _btn_add5 != null:
+		if not _btn_add5.pressed.is_connected(_on_refuel_amount_pressed.bind(5.0)):
+			_btn_add5.pressed.connect(_on_refuel_amount_pressed.bind(5.0))
+		if not _btn_add5.mouse_entered.is_connected(_set_preview_liters.bind(5.0)):
+			_btn_add5.mouse_entered.connect(_set_preview_liters.bind(5.0))
+	if _btn_add10 != null:
+		if not _btn_add10.pressed.is_connected(_on_refuel_amount_pressed.bind(10.0)):
+			_btn_add10.pressed.connect(_on_refuel_amount_pressed.bind(10.0))
+		if not _btn_add10.mouse_entered.is_connected(_set_preview_liters.bind(10.0)):
+			_btn_add10.mouse_entered.connect(_set_preview_liters.bind(10.0))
+	if _btn_add20 != null:
+		if not _btn_add20.pressed.is_connected(_on_refuel_amount_pressed.bind(20.0)):
+			_btn_add20.pressed.connect(_on_refuel_amount_pressed.bind(20.0))
+		if not _btn_add20.mouse_entered.is_connected(_set_preview_liters.bind(20.0)):
+			_btn_add20.mouse_entered.connect(_set_preview_liters.bind(20.0))
+	if _btn_full != null:
+		if not _btn_full.pressed.is_connected(_on_refuel_full_pressed):
+			_btn_full.pressed.connect(_on_refuel_full_pressed)
+		if not _btn_full.mouse_entered.is_connected(_set_preview_liters.bind(-1.0)):
+			_btn_full.mouse_entered.connect(_set_preview_liters.bind(-1.0))
 	if _btn_cancel != null and not _btn_cancel.pressed.is_connected(_on_refuel_cancel_pressed):
 		_btn_cancel.pressed.connect(_on_refuel_cancel_pressed)
 	if _btn_close != null and not _btn_close.pressed.is_connected(_on_refuel_close_pressed):
 		_btn_close.pressed.connect(_on_refuel_close_pressed)
 
 
-func bind_sources(vehicle: VehicleController, camera: FollowCamera, fuel_station: FuelStation = null) -> void:
+func _connect_pause_buttons() -> void:
+	if _btn_pause_resume != null and not _btn_pause_resume.pressed.is_connected(_on_pause_resume_pressed):
+		_btn_pause_resume.pressed.connect(_on_pause_resume_pressed)
+	if _btn_pause_save != null and not _btn_pause_save.pressed.is_connected(_on_pause_save_pressed):
+		_btn_pause_save.pressed.connect(_on_pause_save_pressed)
+	if _btn_pause_load != null and not _btn_pause_load.pressed.is_connected(_on_pause_load_pressed):
+		_btn_pause_load.pressed.connect(_on_pause_load_pressed)
+	if _btn_pause_settings != null and not _btn_pause_settings.pressed.is_connected(_on_pause_settings_pressed):
+		_btn_pause_settings.pressed.connect(_on_pause_settings_pressed)
+	if _btn_pause_title != null and not _btn_pause_title.pressed.is_connected(_on_pause_title_pressed):
+		_btn_pause_title.pressed.connect(_on_pause_title_pressed)
+	if _btn_pause_quit != null and not _btn_pause_quit.pressed.is_connected(_on_pause_quit_pressed):
+		_btn_pause_quit.pressed.connect(_on_pause_quit_pressed)
+
+	if _settings_panel != null:
+		if not _settings_panel.settings_changed.is_connected(_on_settings_changed):
+			_settings_panel.settings_changed.connect(_on_settings_changed)
+		if not _settings_panel.language_changed.is_connected(_on_language_changed):
+			_settings_panel.language_changed.connect(_on_language_changed)
+		if not _settings_panel.settings_closed.is_connected(_on_settings_closed):
+			_settings_panel.settings_closed.connect(_on_settings_closed)
+
+
+func bind_sources(
+	vehicle: VehicleController,
+	camera: FollowCamera,
+	fuel_station: FuelStation = null,
+	game_clock: GameClock = null,
+	economy_system: EconomySystem = null,
+	save_manager: SaveManager = null,
+	settings_manager: SettingsManager = null,
+	day_night: DayNightController = null
+) -> void:
 	_vehicle = vehicle
 	_camera = camera
+	_game_clock = game_clock
+	_economy_system = economy_system
+	_save_manager = save_manager
+	_settings_manager = settings_manager
+	_day_night = day_night
+
 	if fuel_station != null:
 		set_fuel_station(fuel_station)
+	if _settings_panel != null and _settings_manager != null:
+		_settings_panel.bind_settings_manager(_settings_manager)
 	if _rpm_bar != null and _vehicle != null and _vehicle.specs != null:
 		_rpm_bar.max_value = _vehicle.specs.rev_limit_rpm
+	refresh_localized_texts()
 
 
 func set_fuel_station(station: FuelStation) -> void:
@@ -109,18 +213,59 @@ func set_fuel_station(station: FuelStation) -> void:
 func set_pause_visible(visible_state: bool) -> void:
 	if _pause_overlay != null:
 		_pause_overlay.visible = visible_state
+	if not visible_state and _settings_panel != null and _settings_panel.is_open():
+		_settings_panel.close_panel()
+	if visible_state:
+		if _pause_status_label != null:
+			_pause_status_label.text = ""
+		_refresh_pause_buttons_state()
+		refresh_localized_texts()
+		if _btn_pause_resume != null:
+			_btn_pause_resume.grab_focus()
+	menu_state_changed.emit()
+
+
+func is_pause_visible() -> bool:
+	return _pause_overlay != null and _pause_overlay.visible
+
+
+func is_settings_open() -> bool:
+	return _settings_panel != null and _settings_panel.is_open()
+
+
+func open_settings_panel() -> void:
+	if _settings_panel != null:
+		_settings_panel.open_panel()
+		menu_state_changed.emit()
+
+
+func set_debug_hud_visible(visible_state: bool) -> void:
+	_debug_hud_visible = visible_state
+	if _debug_panel != null:
+		_debug_panel.visible = visible_state
+
+
+func is_debug_hud_visible() -> bool:
+	return _debug_hud_visible and _debug_panel != null and _debug_panel.visible
+
+
+func toggle_debug_hud() -> bool:
+	set_debug_hud_visible(not _debug_hud_visible)
+	return _debug_hud_visible
 
 
 func set_refuel_menu_visible(visible_state: bool) -> void:
 	if not visible_state and _fuel_station != null and _fuel_station.is_refueling():
-		_refuel_status_note = "Refueling in progress. Press Cancel (B) to stop."
+		_refuel_status_note = tr("REFUEL_IN_PROGRESS_CLOSE_BLOCK")
 		return
 	_refuel_menu_open = visible_state
 	if _refuel_panel != null:
 		_refuel_panel.visible = visible_state
 	if visible_state:
+		_preview_liters = -1.0
 		_refuel_status_note = ""
 		_update_refuel_panel()
+	menu_state_changed.emit()
 
 
 func is_refuel_menu_visible() -> bool:
@@ -130,7 +275,7 @@ func is_refuel_menu_visible() -> bool:
 func toggle_refuel_menu() -> bool:
 	if _refuel_menu_open:
 		if _fuel_station != null and _fuel_station.is_refueling():
-			_refuel_status_note = "Refueling in progress. Press Cancel (B) to stop."
+			_refuel_status_note = tr("REFUEL_IN_PROGRESS_CLOSE_BLOCK")
 			return true
 		set_refuel_menu_visible(false)
 		return false
@@ -138,9 +283,69 @@ func toggle_refuel_menu() -> bool:
 	return true
 
 
+func show_notice(message: String, is_error: bool = false, duration_sec: float = 3.2) -> void:
+	_notice_message = message
+	_notice_is_error = is_error
+	_notice_timer = maxf(duration_sec, 0.5)
+	if _notice_panel != null and _notice_label != null:
+		_notice_panel.visible = true
+		_notice_label.text = message
+		var col: Color = Color(1.0, 0.42, 0.36, 1.0) if is_error else Color(0.55, 0.96, 0.65, 1.0)
+		_notice_label.add_theme_color_override("font_color", col)
+	if is_pause_visible() and _pause_status_label != null:
+		_pause_status_label.text = message
+		var pcol: Color = Color(1.0, 0.42, 0.36, 1.0) if is_error else Color(0.55, 0.96, 0.65, 1.0)
+		_pause_status_label.add_theme_color_override("font_color", pcol)
+
+
 func show_dev_notice(message: String, duration_sec: float = 3.0) -> void:
 	_dev_notice_message = message
 	_dev_notice_timer = maxf(duration_sec, 0.5)
+
+
+func refresh_localized_texts() -> void:
+	if _help_label != null:
+		_help_label.text = "\n".join([
+			tr("HELP_TITLE"),
+			tr("HELP_LINE_1"),
+			tr("HELP_LINE_2"),
+			tr("HELP_LINE_3"),
+			tr("HELP_LINE_4"),
+			tr("HELP_LINE_DEV"),
+		])
+
+	if _pause_title_label != null:
+		_pause_title_label.text = tr("PAUSE_TITLE")
+	if _btn_pause_resume != null:
+		_btn_pause_resume.text = tr("PAUSE_RESUME")
+	if _btn_pause_save != null:
+		_btn_pause_save.text = tr("PAUSE_SAVE")
+	if _btn_pause_load != null:
+		_btn_pause_load.text = tr("PAUSE_LOAD")
+	if _btn_pause_settings != null:
+		_btn_pause_settings.text = tr("PAUSE_SETTINGS")
+	if _btn_pause_title != null:
+		_btn_pause_title.text = tr("PAUSE_TITLE_SCREEN")
+	if _btn_pause_quit != null:
+		_btn_pause_quit.text = tr("PAUSE_QUIT")
+	if _pause_hint_label != null:
+		_pause_hint_label.text = tr("PAUSE_HINT")
+
+	if _btn_add5 != null:
+		_btn_add5.text = tr("REFUEL_BTN_ADD5")
+	if _btn_add10 != null:
+		_btn_add10.text = tr("REFUEL_BTN_ADD10")
+	if _btn_add20 != null:
+		_btn_add20.text = tr("REFUEL_BTN_ADD20")
+	if _btn_cancel != null:
+		_btn_cancel.text = tr("REFUEL_BTN_CANCEL")
+	if _btn_close != null:
+		_btn_close.text = tr("REFUEL_BTN_CLOSE")
+	if _parking_brake_label != null:
+		_parking_brake_label.text = tr("HUD_PARKING_BRAKE")
+
+	if _settings_panel != null:
+		_settings_panel.refresh_texts()
 
 
 func get_displayed_speed_text() -> String:
@@ -167,12 +372,32 @@ func get_displayed_input_debug_text() -> String:
 	return _input_debug_label.text if _input_debug_label != null else ""
 
 
+func get_displayed_datetime_text() -> String:
+	return _date_time_label.text if _date_time_label != null else ""
+
+
+func get_displayed_balance_text() -> String:
+	return _balance_label.text if _balance_label != null else ""
+
+
+func get_displayed_headlights_text() -> String:
+	return _headlights_label.text if _headlights_label != null else ""
+
+
+func get_notice_text() -> String:
+	return _notice_label.text if (_notice_label != null and _notice_panel != null and _notice_panel.visible) else ""
+
+
 func is_low_fuel_warning_visible() -> bool:
-	return _fuel_warning_label != null and _fuel_warning_label.visible and _fuel_warning_label.text.contains("LOW FUEL")
+	return _fuel_warning_label != null and _fuel_warning_label.visible and (
+		_fuel_warning_label.text == tr("HUD_LOW_FUEL") or _fuel_warning_label.text.contains("LOW FUEL")
+	)
 
 
 func is_empty_fuel_warning_visible() -> bool:
-	return _fuel_warning_label != null and _fuel_warning_label.visible and _fuel_warning_label.text.contains("EMPTY FUEL")
+	return _fuel_warning_label != null and _fuel_warning_label.visible and (
+		_fuel_warning_label.text == tr("HUD_EMPTY_FUEL") or _fuel_warning_label.text.contains("EMPTY FUEL")
+	)
 
 
 func is_station_prompt_visible() -> bool:
@@ -183,6 +408,10 @@ func get_station_prompt_text() -> String:
 	return _station_prompt_label.text if _station_prompt_label != null else ""
 
 
+func _set_preview_liters(liters: float) -> void:
+	_preview_liters = liters
+
+
 func _on_refuel_amount_pressed(liters: float) -> void:
 	if _fuel_station == null or _vehicle == null:
 		return
@@ -191,7 +420,7 @@ func _on_refuel_amount_pressed(liters: float) -> void:
 		_refuel_status_note = ""
 	else:
 		var check: Dictionary = _fuel_station.check_refuel_conditions(_vehicle)
-		_refuel_status_note = str(check.get("reason", "Cannot start refueling"))
+		_refuel_status_note = _localize_refuel_reason(check)
 
 
 func _on_refuel_full_pressed() -> void:
@@ -202,7 +431,7 @@ func _on_refuel_full_pressed() -> void:
 		_refuel_status_note = ""
 	else:
 		var check: Dictionary = _fuel_station.check_refuel_conditions(_vehicle)
-		_refuel_status_note = str(check.get("reason", "Cannot start refueling"))
+		_refuel_status_note = _localize_refuel_reason(check)
 
 
 func _on_refuel_cancel_pressed() -> void:
@@ -214,12 +443,74 @@ func _on_refuel_close_pressed() -> void:
 	set_refuel_menu_visible(false)
 
 
-func _on_refuel_completed(_station_id: String, _fuel_type: String, added_l: float, total_cost_yen: float, elapsed_game_sec: float) -> void:
-	_refuel_status_note = "Refuel complete: +%.2f L (Provisional ¥%d, %.1fs)" % [added_l, int(roundf(total_cost_yen)), elapsed_game_sec]
+func _on_refuel_completed(_station_id: String, _fuel_type: String, added_l: float, total_cost_yen: float, _elapsed_game_sec: float) -> void:
+	var paid: int = int(roundf(total_cost_yen))
+	var bal: int = _economy_system.get_balance_yen() if _economy_system != null else 0
+	_refuel_status_note = tr("REFUEL_COMPLETED_MSG") % [added_l, _format_yen(paid), _format_yen(bal)]
 
 
-func _on_refuel_cancelled(_station_id: String, _fuel_type: String, added_l: float, total_cost_yen: float, elapsed_game_sec: float) -> void:
-	_refuel_status_note = "Refuel cancelled: +%.2f L kept (Provisional ¥%d, %.1fs)" % [added_l, int(roundf(total_cost_yen)), elapsed_game_sec]
+func _on_refuel_cancelled(_station_id: String, _fuel_type: String, added_l: float, total_cost_yen: float, _elapsed_game_sec: float) -> void:
+	var paid: int = int(roundf(total_cost_yen))
+	var bal: int = _economy_system.get_balance_yen() if _economy_system != null else 0
+	_refuel_status_note = tr("REFUEL_CANCELLED_MSG") % [added_l, _format_yen(paid), _format_yen(bal)]
+
+
+func _on_pause_resume_pressed() -> void:
+	pause_resume_requested.emit()
+
+
+func _on_pause_save_pressed() -> void:
+	pause_save_requested.emit()
+	_refresh_pause_buttons_state()
+
+
+func _on_pause_load_pressed() -> void:
+	pause_load_requested.emit()
+
+
+func _on_pause_settings_pressed() -> void:
+	open_settings_panel()
+
+
+func _on_pause_title_pressed() -> void:
+	pause_title_requested.emit()
+
+
+func _on_pause_quit_pressed() -> void:
+	pause_quit_requested.emit()
+
+
+func _on_settings_changed(settings: Dictionary) -> void:
+	settings_updated.emit(settings)
+
+
+func _on_language_changed(_locale: String) -> void:
+	refresh_localized_texts()
+
+
+func _on_settings_closed() -> void:
+	refresh_localized_texts()
+	if is_pause_visible() and _btn_pause_settings != null:
+		_btn_pause_settings.grab_focus()
+	menu_state_changed.emit()
+
+
+func _refresh_pause_buttons_state() -> void:
+	if _btn_pause_load != null:
+		_btn_pause_load.disabled = (_save_manager == null or not _save_manager.has_save())
+
+
+static func _format_yen(amount: int) -> String:
+	var neg: bool = amount < 0
+	var s: String = str(absi(amount))
+	var out: String = ""
+	var count: int = 0
+	for i in range(s.length() - 1, -1, -1):
+		if count > 0 and count % 3 == 0:
+			out = "," + out
+		out = s[i] + out
+		count += 1
+	return ("-" + out) if neg else out
 
 
 func _format_shift_strip(active_pos: String) -> String:
@@ -229,21 +520,102 @@ func _format_shift_strip(active_pos: String) -> String:
 	return " ".join(parts)
 
 
+func _localize_station_name(station: FuelStation) -> String:
+	if station == null:
+		return ""
+	if station.station_id == "station_central_01":
+		return tr("STATION_NAME_CENTRAL")
+	return station.station_name
+
+
+func _localize_fuel_type(fuel_type_name: String) -> String:
+	var lower: String = fuel_type_name.to_lower()
+	if lower.contains("diesel"):
+		return tr("FUEL_TYPE_DIESEL")
+	if lower.contains("hybrid"):
+		return tr("FUEL_TYPE_HYBRID")
+	if lower.contains("electric"):
+		return tr("FUEL_TYPE_ELECTRIC")
+	return tr("FUEL_TYPE_GASOLINE")
+
+
+func _localize_refuel_reason(check: Dictionary) -> String:
+	var raw_key: String = str(check.get("reason_key", ""))
+	if raw_key != "":
+		return tr(raw_key)
+	var raw_reason: String = str(check.get("reason", ""))
+	if raw_reason == "":
+		return ""
+	if raw_reason.begins_with("REFUEL_ERR_"):
+		return tr(raw_reason)
+	match raw_reason:
+		"No vehicle detected":
+			return tr("REFUEL_ERR_NO_VEHICLE")
+		"Fuel system unavailable":
+			return tr("REFUEL_ERR_NO_FUEL_SYSTEM")
+		"Drive into the gas station lane":
+			return tr("REFUEL_ERR_OUT_OF_ZONE")
+		"Stop the vehicle completely":
+			return tr("REFUEL_ERR_NOT_STATIONARY")
+		"Shift to P range":
+			return tr("REFUEL_ERR_NOT_PARK")
+		"Turn OFF the engine (Press I)":
+			return tr("REFUEL_ERR_ENGINE_ON")
+		"Fuel tank is already full":
+			return tr("REFUEL_ERR_TANK_FULL")
+		"Insufficient funds":
+			return tr("REFUEL_ERR_INSUFFICIENT_FUNDS")
+		_:
+			return tr(raw_reason)
+
+
+func _localize_vehicle_feedback(raw_text: String, feedback_key: String = "") -> String:
+	if feedback_key != "":
+		return tr(feedback_key)
+	if raw_text == "":
+		return ""
+	if raw_text.begins_with("FEEDBACK_"):
+		return tr(raw_text)
+	var lower: String = raw_text.to_lower()
+	if lower.contains("refuel") and lower.contains("start"):
+		return tr("FEEDBACK_CANNOT_START_REFUELING")
+	if lower.contains("refuel") and lower.contains("shift"):
+		return tr("FEEDBACK_CANNOT_SHIFT_REFUELING")
+	if lower.contains("refuel") and lower.contains("drive"):
+		return tr("FEEDBACK_CANNOT_DRIVE_REFUELING")
+	if lower.contains("fuel empty") and lower.contains("start"):
+		return tr("FEEDBACK_CANNOT_START_EMPTY")
+	if lower.contains("fuel empty"):
+		return tr("FEEDBACK_FUEL_EMPTY_STOPPED")
+	if lower.contains("brake") and lower.contains("p"):
+		return tr("FEEDBACK_PRESS_BRAKE_FOR_P")
+	if lower.contains("shift to p") or lower.contains("for p"):
+		return tr("FEEDBACK_STOP_TO_ENTER_P")
+	if lower.contains("reverse") or lower.contains("to r"):
+		return tr("FEEDBACK_NO_R_WHILE_FORWARD")
+	if lower.contains("to d"):
+		return tr("FEEDBACK_NO_D_WHILE_REVERSE")
+	return tr(raw_text)
+
+
 func _process(delta: float) -> void:
 	if _dev_notice_timer > 0.0:
 		_dev_notice_timer = maxf(_dev_notice_timer - delta, 0.0)
 		if _dev_notice_timer <= 0.0:
 			_dev_notice_message = ""
 
-	if _status_label != null:
-		var fps: int = Engine.get_frames_per_second()
-		var cam_mode: String = _camera.get_mode_name() if _camera != null else "N/A"
-		_status_label.text = "v0.0.5 (Godot 4.7.2)\nFPS: %d | Cam: %s" % [fps, cam_mode]
+	if _notice_timer > 0.0:
+		_notice_timer = maxf(_notice_timer - delta, 0.0)
+		if _notice_timer <= 0.0 and _notice_panel != null:
+			_notice_panel.visible = false
+			_notice_message = ""
+
+	_update_world_info()
+	_update_debug_panel()
 
 	if _vehicle == null:
 		return
 
-	_update_input_debug()
 	_update_driving_gauges()
 	_update_fuel_display()
 	_update_station_prompt()
@@ -251,53 +623,109 @@ func _process(delta: float) -> void:
 		_update_refuel_panel()
 
 
-func _update_input_debug() -> void:
-	if _input_debug_label == null:
-		return
-	var inp: Dictionary = _vehicle.get_input_debug_state()
-	var thr_pct: int = int(roundf(clampf(float(inp.get("throttle", 0.0)), 0.0, 1.0) * 100.0))
-	var brk_pct: int = int(roundf(clampf(float(inp.get("foot_brake", 0.0)), 0.0, 1.0) * 100.0))
-	var steer_val: float = clampf(float(inp.get("steer", 0.0)), -1.0, 1.0)
-	var dev_name: String = str(inp.get("device", "Keyboard"))
-	var hb_tag: String = " | HB" if bool(inp.get("handbrake", false)) else ""
-	_input_debug_label.text = "Input [%s]: Thr %3d%% | Brk %3d%% | Str %+.2f%s" % [
-		dev_name,
-		thr_pct,
-		brk_pct,
-		steer_val,
-		hb_tag,
-	]
+func _update_world_info() -> void:
+	if _date_time_label != null and _game_clock != null:
+		var wd: String = tr(_game_clock.get_weekday_key())
+		var season: String = tr(_game_clock.get_season_key())
+		_date_time_label.text = tr("HUD_DATE_FORMAT") % [
+			_game_clock.get_year(),
+			_game_clock.get_month(),
+			_game_clock.get_day(),
+			wd,
+			season,
+			_game_clock.get_formatted_time(),
+		]
+
+	if _balance_label != null and _economy_system != null:
+		_balance_label.text = tr("HUD_BALANCE_FORMAT") % _format_yen(_economy_system.get_balance_yen())
+
+	if _headlights_label != null and _vehicle != null:
+		var hl_on: bool = _vehicle.is_headlights_on()
+		_headlights_label.text = tr("HUD_HEADLIGHTS_ON") if hl_on else tr("HUD_HEADLIGHTS_OFF")
+		var hl_col: Color = Color(1.0, 0.96, 0.62, 1.0) if hl_on else Color(0.68, 0.76, 0.84, 1.0)
+		_headlights_label.add_theme_color_override("font_color", hl_col)
+
+
+func _update_debug_panel() -> void:
+	if _status_label != null:
+		var fps: int = Engine.get_frames_per_second()
+		var cam_mode: String = "N/A"
+		if _camera != null:
+			var raw_cam: String = _camera.get_mode_name()
+			cam_mode = tr("HUD_CAM_DRIVER") if raw_cam == "Driver" else tr("HUD_CAM_CHASE")
+		_status_label.text = tr("HUD_VERSION_FPS_CAM") % [fps, cam_mode]
+
+	if _input_debug_label != null and _vehicle != null:
+		var inp: Dictionary = _vehicle.get_input_debug_state()
+		var thr_pct: int = int(roundf(clampf(float(inp.get("throttle", 0.0)), 0.0, 1.0) * 100.0))
+		var brk_pct: int = int(roundf(clampf(float(inp.get("foot_brake", 0.0)), 0.0, 1.0) * 100.0))
+		var steer_val: float = clampf(float(inp.get("steer", 0.0)), -1.0, 1.0)
+		var raw_dev: String = str(inp.get("device", "Keyboard"))
+		var dev_label: String = tr("HUD_DEVICE_GAMEPAD") if raw_dev == "Gamepad" else tr("HUD_DEVICE_KEYBOARD")
+		var hb_tag: String = " | HB" if bool(inp.get("handbrake", false)) else ""
+		_input_debug_label.text = tr("HUD_INPUT_DEBUG") % [dev_label, thr_pct, brk_pct, steer_val, hb_tag]
+
+	if _env_debug_label != null and _day_night != null:
+		var env: Dictionary = _day_night.get_environment_debug_state()
+		var elev: float = float(env.get("sun_elevation_deg", 0.0))
+		var night_s: String = tr("HUD_ON") if bool(env.get("is_night", false)) else tr("HUD_OFF")
+		var light_s: String = tr("HUD_ON") if bool(env.get("station_lights_on", false)) else tr("HUD_OFF")
+		_env_debug_label.text = tr("HUD_ENV_DEBUG") % [elev, night_s, light_s]
+
+	if _dev_status_label != null:
+		var dev_parts: Array[String] = []
+		if _vehicle != null and _vehicle.get_fuel_system() != null:
+			var mult: float = _vehicle.get_fuel_system().get_consumption_multiplier()
+			if absf(mult - 1.0) > 0.01:
+				dev_parts.append(tr("HUD_DEV_FUEL_RATE") % int(roundf(mult)))
+		if _game_clock != null:
+			var tscale: float = _game_clock.get_time_scale()
+			if absf(tscale - 4.0) > 0.1:
+				dev_parts.append(tr("HUD_DEV_TIME_SCALE") % int(roundf(tscale)))
+		if _dev_notice_message != "":
+			dev_parts.append(_dev_notice_message)
+		if dev_parts.is_empty():
+			_dev_status_label.visible = false
+		else:
+			_dev_status_label.visible = true
+			_dev_status_label.text = "  ".join(dev_parts)
 
 
 func _update_driving_gauges() -> void:
 	if _speed_label != null:
-		_speed_label.text = "%3d km/h" % int(roundf(_vehicle.get_display_speed_kmh()))
+		_speed_label.text = tr("HUD_SPEED_FORMAT") % int(roundf(_vehicle.get_display_speed_kmh()))
 
 	var rpm: float = _vehicle.get_engine_rpm()
 	if _rpm_label != null:
-		_rpm_label.text = "RPM: %4d" % int(roundf(rpm))
+		_rpm_label.text = tr("HUD_RPM_FORMAT") % int(roundf(rpm))
 	if _rpm_bar != null:
 		_rpm_bar.value = rpm
 
 	if _shift_label != null:
 		var pos_strip: String = _format_shift_strip(_vehicle.get_shift_position_name())
-		_shift_label.text = "%s  |  GEAR: %s" % [pos_strip, _vehicle.get_gear_display()]
+		_shift_label.text = tr("HUD_SHIFT_GEAR_FORMAT") % [pos_strip, _vehicle.get_gear_display()]
 
 	if _engine_label != null:
-		var eng_state: String = _vehicle.get_engine_state_name()
-		_engine_label.text = "ENGINE: %s" % eng_state
+		var eng_raw: String = _vehicle.get_engine_state_name()
+		var eng_loc: String = tr("HUD_ENGINE_OFF")
+		if eng_raw == "ON":
+			eng_loc = tr("HUD_ENGINE_ON")
+		elif eng_raw == "STARTING":
+			eng_loc = tr("HUD_ENGINE_STARTING")
+		_engine_label.text = tr("HUD_ENGINE_FORMAT") % eng_loc
 
 	if _parking_brake_label != null:
 		_parking_brake_label.visible = _vehicle.is_parking_brake_indicator_on()
 
 	if _feedback_label != null:
 		var fb: String = _vehicle.get_shift_feedback()
-		_feedback_label.visible = fb != ""
-		if fb != "":
-			_feedback_label.text = fb
+		var fb_key: String = _vehicle.get_shift_feedback_key()
+		_feedback_label.visible = (fb != "" or fb_key != "")
+		if _feedback_label.visible:
+			_feedback_label.text = _localize_vehicle_feedback(fb, fb_key)
 
 	if _trip_label != null:
-		_trip_label.text = "TRIP: %.2f km" % _vehicle.get_trip_km()
+		_trip_label.text = tr("HUD_TRIP_FORMAT") % _vehicle.get_trip_km()
 
 
 func _update_fuel_display() -> void:
@@ -310,15 +738,14 @@ func _update_fuel_display() -> void:
 	var pct: float = fuel_sys.get_fuel_percent()
 
 	if _fuel_label != null:
-		_fuel_label.text = "FUEL: %.1f / %.1f L (%d%%)" % [fuel_l, cap_l, int(roundf(pct))]
+		_fuel_label.text = tr("HUD_FUEL_FORMAT") % [fuel_l, cap_l, int(roundf(pct))]
 	if _fuel_bar != null:
 		_fuel_bar.max_value = 100.0
 		_fuel_bar.value = pct
 
-	# 瞬間燃費 / 停車時 L/h / 燃料カット + 平均燃費
 	var inst_str: String = "--.- km/L"
 	if fuel_sys.is_fuel_cut_active():
-		inst_str = "FUEL CUT"
+		inst_str = tr("HUD_FUEL_CUT")
 	elif not _vehicle.is_engine_running():
 		inst_str = "0.00 L/h"
 	elif _vehicle.is_stationary() or _vehicle.get_display_speed_kmh() < 1.0:
@@ -332,38 +759,23 @@ func _update_fuel_display() -> void:
 	var avg_str: String = ("%.1f km/L" % avg_kml) if avg_kml > 0.01 else "--.- km/L"
 
 	if _fuel_economy_label != null:
-		_fuel_economy_label.text = "INST: %s  |  AVG: %s" % [inst_str, avg_str]
+		_fuel_economy_label.text = tr("HUD_ECONOMY_FORMAT") % [inst_str, avg_str]
 
 	if _range_label != null:
 		var range_km: float = fuel_sys.get_estimated_range_km()
-		_range_label.text = "RANGE: %.1f km" % maxf(range_km, 0.0)
+		_range_label.text = tr("HUD_RANGE_FORMAT") % maxf(range_km, 0.0)
 
-	# 残量低下 / 燃料切れ警告
 	if _fuel_warning_label != null:
 		if fuel_sys.is_empty():
 			_fuel_warning_label.visible = true
-			_fuel_warning_label.text = "(!) EMPTY FUEL"
+			_fuel_warning_label.text = tr("HUD_EMPTY_FUEL")
 			_fuel_warning_label.add_theme_color_override("font_color", Color(1.0, 0.22, 0.20, 1.0))
 		elif fuel_sys.is_low_fuel():
 			_fuel_warning_label.visible = true
-			_fuel_warning_label.text = "(!) LOW FUEL"
+			_fuel_warning_label.text = tr("HUD_LOW_FUEL")
 			_fuel_warning_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.16, 1.0))
 		else:
 			_fuel_warning_label.visible = false
-
-	# 開発用消費倍率（1x 以外）および開発キー一時通知
-	if _dev_status_label != null:
-		var dev_parts: Array[String] = []
-		var mult: float = fuel_sys.get_consumption_multiplier()
-		if absf(mult - 1.0) > 0.01:
-			dev_parts.append("[DEV Fuel x%d]" % int(roundf(mult)))
-		if _dev_notice_message != "":
-			dev_parts.append(_dev_notice_message)
-		if dev_parts.is_empty():
-			_dev_status_label.visible = false
-		else:
-			_dev_status_label.visible = true
-			_dev_status_label.text = "  ".join(dev_parts)
 
 
 func _update_station_prompt() -> void:
@@ -374,26 +786,34 @@ func _update_station_prompt() -> void:
 		return
 
 	_station_prompt_panel.visible = true
+	var st_name: String = _localize_station_name(_fuel_station)
+
 	if _fuel_station.is_refueling():
 		var summary: Dictionary = _fuel_station.get_refuel_state_summary()
-		_station_prompt_label.text = "Refueling: %.2f / %.2f L (Provisional ¥%d) — Press B to Cancel" % [
-			float(summary["added_l"]),
-			float(summary["target_add_l"]),
-			int(roundf(float(summary["current_cost_yen"]))),
+		var cur_cost: int = int(roundf(float(summary.get("current_cost_yen", 0.0))))
+		_station_prompt_label.text = tr("STATION_PROMPT_REFUELING") % [
+			float(summary.get("added_l", 0.0)),
+			float(summary.get("target_add_l", 0.0)),
+			_format_yen(cur_cost),
 		]
 		_station_prompt_label.add_theme_color_override("font_color", Color(0.45, 0.90, 1.0, 1.0))
 		return
 
 	var check: Dictionary = _fuel_station.check_refuel_conditions(_vehicle)
-	if bool(check["can_refuel"]):
-		_station_prompt_label.text = "%s — Press F / A to Refuel" % _fuel_station.station_name
+	if bool(check.get("can_refuel", false)):
+		_station_prompt_label.text = tr("STATION_PROMPT_READY") % st_name
 		_station_prompt_label.add_theme_color_override("font_color", Color(0.50, 0.98, 0.62, 1.0))
-	elif not bool(check.get("needs_fuel", true)) and bool(check.get("is_engine_off", false)) and bool(check.get("is_park_range", false)) and bool(check.get("is_stationary", false)):
-		_station_prompt_label.text = "%s — Fuel tank is full (Press F / A for menu)" % _fuel_station.station_name
+	elif (
+		not bool(check.get("needs_fuel", true))
+		and bool(check.get("is_engine_off", false))
+		and bool(check.get("is_park_range", false))
+		and bool(check.get("is_stationary", false))
+	):
+		_station_prompt_label.text = tr("STATION_PROMPT_FULL") % st_name
 		_station_prompt_label.add_theme_color_override("font_color", Color(0.75, 0.92, 1.0, 1.0))
 	else:
-		var reason: String = str(check.get("reason", ""))
-		_station_prompt_label.text = "Gas Station: Stop, P, Engine OFF -> Press F / A (%s)" % reason
+		var reason: String = _localize_refuel_reason(check)
+		_station_prompt_label.text = tr("STATION_PROMPT_COND") % reason
 		_station_prompt_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.32, 1.0))
 
 
@@ -404,42 +824,57 @@ func _update_refuel_panel() -> void:
 	var fuel_sys: FuelSystem = _vehicle.get_fuel_system()
 	if _fuel_station == null or fuel_sys == null:
 		if _refuel_condition_label != null:
-			_refuel_condition_label.text = "No gas station linked"
+			_refuel_condition_label.text = tr("REFUEL_ERR_NO_STATION")
 		return
 
-	var fuel_type_name: String = fuel_sys.get_fuel_type_name()
-	var unit_price: float = _fuel_station.get_unit_price_yen(fuel_type_name)
+	var fuel_type_raw: String = fuel_sys.get_fuel_type_name()
+	var fuel_type_loc: String = _localize_fuel_type(fuel_type_raw)
+	var unit_price: float = _fuel_station.get_unit_price_yen(fuel_type_raw)
 	var is_busy: bool = _fuel_station.is_refueling()
 	var check: Dictionary = _fuel_station.check_refuel_conditions(_vehicle)
-	var can_start: bool = (not is_busy) and bool(check["can_refuel"])
+	var can_start: bool = (not is_busy) and bool(check.get("can_refuel", false))
+	var balance_yen: int = int(check.get("balance_yen", _economy_system.get_balance_yen() if _economy_system != null else 0))
+	var missing_l: float = fuel_sys.get_missing_fuel_l()
+	var max_affordable_l: float = float(check.get("max_affordable_l", _fuel_station.get_max_affordable_liters(_vehicle)))
+	var is_balance_limited: bool = (max_affordable_l + 0.01 < missing_l) and (max_affordable_l > 0.01)
 
 	if _refuel_title_label != null:
-		_refuel_title_label.text = _fuel_station.station_name
+		_refuel_title_label.text = _localize_station_name(_fuel_station)
 	if _refuel_info_label != null:
-		_refuel_info_label.text = "Fuel: %s  |  Provisional Price: ¥%d / L  |  Rate: %.1f L/s" % [
-			fuel_type_name,
+		_refuel_info_label.text = tr("REFUEL_INFO_FORMAT") % [
+			fuel_type_loc,
 			int(roundf(unit_price)),
 			_fuel_station.refuel_rate_l_per_sec,
 		]
+	if _refuel_balance_label != null:
+		_refuel_balance_label.text = tr("REFUEL_BALANCE_FORMAT") % [_format_yen(balance_yen), max_affordable_l]
 	if _refuel_tank_label != null:
-		_refuel_tank_label.text = "Current Fuel: %.2f / %.1f L (%d%%)" % [
+		_refuel_tank_label.text = tr("REFUEL_TANK_FORMAT") % [
 			fuel_sys.get_fuel_l(),
 			fuel_sys.get_tank_capacity_l(),
 			int(roundf(fuel_sys.get_fuel_percent())),
 		]
 
+	if _btn_full != null:
+		_btn_full.text = tr("REFUEL_BTN_MAX") if is_balance_limited else tr("REFUEL_BTN_FULL")
+
 	if _refuel_condition_label != null:
 		if is_busy:
-			_refuel_condition_label.text = "Refueling in progress... Vehicle start & drive locked."
+			_refuel_condition_label.text = tr("REFUEL_IN_PROGRESS")
 			_refuel_condition_label.add_theme_color_override("font_color", Color(0.45, 0.90, 1.0, 1.0))
 		elif _refuel_status_note != "":
 			_refuel_condition_label.text = _refuel_status_note
 			_refuel_condition_label.add_theme_color_override("font_color", Color(0.55, 0.96, 0.65, 1.0))
 		elif can_start:
-			_refuel_condition_label.text = "Ready to refuel. Choose amount below."
-			_refuel_condition_label.add_theme_color_override("font_color", Color(0.50, 0.98, 0.62, 1.0))
+			if is_balance_limited:
+				var max_cost: int = FuelStation.calculate_cost_yen(max_affordable_l, unit_price)
+				_refuel_condition_label.text = tr("REFUEL_PARTIAL_FUNDS_NOTE") % [max_affordable_l, _format_yen(max_cost)]
+				_refuel_condition_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.32, 1.0))
+			else:
+				_refuel_condition_label.text = tr("REFUEL_READY")
+				_refuel_condition_label.add_theme_color_override("font_color", Color(0.50, 0.98, 0.62, 1.0))
 		else:
-			_refuel_condition_label.text = "Cannot refuel: %s" % str(check.get("reason", ""))
+			_refuel_condition_label.text = tr("REFUEL_CANNOT_FORMAT") % _localize_refuel_reason(check)
 			_refuel_condition_label.add_theme_color_override("font_color", Color(1.0, 0.72, 0.24, 1.0))
 
 	if _btn_add5 != null:
@@ -457,23 +892,27 @@ func _update_refuel_panel() -> void:
 
 	if is_busy:
 		var summary: Dictionary = _fuel_station.get_refuel_state_summary()
+		var cur_cost: int = int(roundf(float(summary.get("current_cost_yen", 0.0))))
+		var est_cost: int = int(roundf(float(summary.get("estimated_total_cost_yen", 0.0))))
 		if _refuel_cost_label != null:
-			_refuel_cost_label.text = "Added: %.2f / %.2f L  |  Provisional Cost: ¥%d / ¥%d (%.1fs)" % [
-				float(summary["added_l"]),
-				float(summary["target_add_l"]),
-				int(roundf(float(summary["current_cost_yen"]))),
-				int(roundf(float(summary["estimated_total_cost_yen"]))),
-				float(summary["elapsed_sec"]),
+			_refuel_cost_label.text = tr("REFUEL_PROGRESS_COST_FORMAT") % [
+				float(summary.get("added_l", 0.0)),
+				float(summary.get("target_add_l", 0.0)),
+				_format_yen(cur_cost),
+				_format_yen(est_cost),
+				float(summary.get("elapsed_sec", 0.0)),
 			]
 		if _refuel_progress_bar != null:
-			_refuel_progress_bar.value = float(summary["progress"]) * 100.0
+			_refuel_progress_bar.value = float(summary.get("progress", 0.0)) * 100.0
 	else:
-		var est_full: Dictionary = _fuel_station.estimate_refuel(_vehicle, -1.0)
+		var preview_req: float = max_affordable_l if _preview_liters < 0.0 else minf(_preview_liters, max_affordable_l)
+		var est_cost_yen: int = FuelStation.calculate_cost_yen(preview_req, unit_price)
+		var bal_after: int = maxi(balance_yen - est_cost_yen, 0)
 		if _refuel_cost_label != null:
-			_refuel_cost_label.text = "Full Tank Est.: +%.2f L  |  Provisional ¥%d (%.1fs, no payment in v0.0.5)" % [
-				float(est_full["actual_l"]),
-				int(roundf(float(est_full["cost_yen"]))),
-				float(est_full["duration_sec"]),
+			_refuel_cost_label.text = tr("REFUEL_ESTIMATE_FORMAT") % [
+				preview_req,
+				_format_yen(est_cost_yen),
+				_format_yen(bal_after),
 			]
 		if _refuel_progress_bar != null:
 			var summary_idle: Dictionary = _fuel_station.get_refuel_state_summary()

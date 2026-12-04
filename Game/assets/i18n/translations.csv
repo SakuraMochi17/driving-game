@@ -1,0 +1,154 @@
+keys,ja,en
+WEEKDAY_MON,月,Mon
+WEEKDAY_TUE,火,Tue
+WEEKDAY_WED,水,Wed
+WEEKDAY_THU,木,Thu
+WEEKDAY_FRI,金,Fri
+WEEKDAY_SAT,土,Sat
+WEEKDAY_SUN,日,Sun
+SEASON_SPRING,春,Spring
+SEASON_SUMMER,夏,Summer
+SEASON_AUTUMN,秋,Autumn
+SEASON_WINTER,冬,Winter
+APP_TITLE,ドライビングゲーム (プロトタイプ),Driving Game (Prototype)
+TITLE_SUBTITLE,v0.0.6 — 時間・経済・セーブ・多言語プロトタイプ,v0.0.6 — World Time / Economy / Save / Localization
+TITLE_NEW_GAME,はじめから,New Game
+TITLE_CONTINUE,つづきから,Continue
+TITLE_SETTINGS,設定,Settings
+TITLE_QUIT,ゲーム終了,Quit Game
+TITLE_HINT,キーボード / マウス / ゲームパッド (A: 決定 / B: 戻る) で操作できます,Navigate with Keyboard / Mouse / Gamepad (A: Confirm / B: Back)
+TITLE_NEW_GAME_CONFIRM_TITLE,はじめから開始の確認,Confirm New Game
+TITLE_NEW_GAME_CONFIRM_BODY,既存のセーブデータがあります。はじめから開始しますか？（セーブを実行するまで既存データは上書きされません）,Existing save data found. Start a new game? (Existing save is preserved until you save.)
+TITLE_NEW_GAME_CONFIRM_OK,はじめから開始,Start New Game
+TITLE_NEW_GAME_CONFIRM_CANCEL,キャンセル,Cancel
+TITLE_NO_SAVE,セーブデータなし,No save data
+TITLE_SAVE_FOUND,セーブデータあり（つづきから再開できます）,Save data available (Continue enabled)
+SETTINGS_TITLE,設定,Settings
+SETTINGS_LANGUAGE,言語 / Language,Language
+SETTINGS_LANG_JA,日本語,日本語 (Japanese)
+SETTINGS_LANG_EN,English,English
+SETTINGS_MASTER_VOL,マスター音量,Master Volume
+SETTINGS_ENGINE_VOL,エンジン音量,Engine Volume
+SETTINGS_ROAD_VOL,ロードノイズ音量,Road Noise Volume
+SETTINGS_WIND_VOL,風切り音量,Wind Noise Volume
+SETTINGS_RESET,初期設定に戻す,Reset to Defaults
+SETTINGS_CLOSE,閉じる,Close
+SETTINGS_SAVED,設定を保存しました,Settings saved
+SETTINGS_RESET_DONE,設定を初期値に戻しました,Settings reset to defaults
+PAUSE_TITLE,一時停止,PAUSED
+PAUSE_RESUME,ゲームに戻る,Resume
+PAUSE_SAVE,セーブ,Save Game
+PAUSE_LOAD,ロード,Load Game
+PAUSE_SETTINGS,設定,Settings
+PAUSE_TITLE_SCREEN,タイトルに戻る,Return to Title
+PAUSE_QUIT,ゲーム終了,Quit Game
+PAUSE_HINT,Esc / Start / B で再開,Press Esc / Start / B to Resume
+HUD_DATE_FORMAT,%d年 %d月%d日(%s) [%s] %s,Y%d M%d D%d (%s) [%s] %s
+HUD_BALANCE_FORMAT,所持金: ¥%s,Balance: ¥%s
+HUD_HEADLIGHTS_ON,ヘッドライト: ON,Headlights: ON
+HUD_HEADLIGHTS_OFF,ヘッドライト: OFF,Headlights: OFF
+HUD_CAM_CHASE,後方追従,Chase
+HUD_CAM_DRIVER,運転席,Driver
+HUD_SPEED_FORMAT,%3d km/h,%3d km/h
+HUD_RPM_FORMAT,回転数: %4d rpm,RPM: %4d
+HUD_SHIFT_GEAR_FORMAT,%s  |  ギア: %s,%s  |  GEAR: %s
+HUD_ENGINE_FORMAT,エンジン: %s,ENGINE: %s
+HUD_ENGINE_OFF,停止,OFF
+HUD_ENGINE_STARTING,始動中,STARTING
+HUD_ENGINE_ON,稼働中,ON
+HUD_FUEL_FORMAT,燃料: %.1f / %.1f L (%d%%),FUEL: %.1f / %.1f L (%d%%)
+HUD_ECONOMY_FORMAT,瞬間: %s  |  平均: %s,INST: %s  |  AVG: %s
+HUD_FUEL_CUT,燃料カット,FUEL CUT
+HUD_RANGE_FORMAT,推定航続距離: %.1f km,RANGE: %.1f km
+HUD_TRIP_FORMAT,トリップ: %.2f km,TRIP: %.2f km
+HUD_LOW_FUEL,(!) 燃料残量低下,(!) LOW FUEL
+HUD_EMPTY_FUEL,(!) 燃料切れ,(!) EMPTY FUEL
+HUD_PARKING_BRAKE,(!) パーキングブレーキ,(!) PARKING BRAKE
+HUD_VERSION_FPS_CAM,v0.0.6 (Godot 4.7.2) | FPS: %d | 視点: %s,v0.0.6 (Godot 4.7.2) | FPS: %d | Cam: %s
+HUD_INPUT_DEBUG,入力 [%s]: アクセル %3d%% | ブレーキ %3d%% | 操舵 %+.2f%s,Input [%s]: Thr %3d%% | Brk %3d%% | Str %+.2f%s
+HUD_ENV_DEBUG,環境: 太陽仰角 %+.1f° | 夜間: %s | スタンド照明: %s,Env: Sun %+.1f deg | Night: %s | Station Lights: %s
+HUD_ON,ON,ON
+HUD_OFF,OFF,OFF
+HUD_DEVICE_KEYBOARD,キーボード,Keyboard
+HUD_DEVICE_GAMEPAD,ゲームパッド,Gamepad
+HUD_DEV_FUEL_RATE,[開発 燃料倍率 x%d],[DEV Fuel x%d]
+HUD_DEV_TIME_SCALE,[開発 時間倍率 x%d],[DEV Time x%d]
+HELP_TITLE,操作方法 (キーボード / Xbox ゲームパッド):,Controls (Keyboard / Xbox Gamepad):
+HELP_LINE_1,  エンジン: I / Y   シフト: Q・E / LB・RB (S+EでP解除)   PB: Space / X,  Engine: I / Y   Shift: Q/E / LB/RB (Brake+E to leave P)   PB: Space / X
+HELP_LINE_2,  アクセル: W・↑ / RT   ブレーキ: S・↓ / LT   操舵: A・D / 左スティック,  Accel: W/Up / RT   Brake: S/Down / LT   Steer: A/D / L-Stick
+HELP_LINE_3,  給油: F / A (中止・閉じる: B)   ライト: L / 十字上   詳細HUD: F3,  Refuel: F / A (Cancel/Close: B)   Lights: L / D-Pad Up   Debug HUD: F3
+HELP_LINE_4,  視点: C / 右スティック押込   リセット: R   一時停止: Esc / Start,  Cam: C / R-Stick   Reset: R   Pause: Esc / Start
+HELP_LINE_DEV,  開発: F6(5L) F7(燃料倍率) F8(0L) F9(+10L) F10(所持金) F11(時刻) F12(時間倍率),  Dev: F6(5L) F7(FuelRate) F8(0L) F9(+10L) F10(Money) F11(Time) F12(TimeScale)
+STATION_NAME_CENTRAL,カゼ中央ガソリンスタンド,Kaze Central Gas Station
+FUEL_TYPE_GASOLINE,レギュラーガソリン,Gasoline
+FUEL_TYPE_DIESEL,軽油,Diesel
+FUEL_TYPE_HYBRID,ガソリン (HV),Hybrid Gasoline
+FUEL_TYPE_ELECTRIC,電気,Electricity
+STATION_PROMPT_READY,%s — F / A キーで給油メニューを開く,%s — Press F / A to Refuel
+STATION_PROMPT_FULL,%s — 燃料タンクは満タンです (F / A でメニュー),%s — Fuel tank is full (Press F / A for menu)
+STATION_PROMPT_COND,ガソリンスタンド: 停車・Pレンジ・エンジン停止 → F / A (%s),Gas Station: Stop / P / Engine OFF -> Press F / A (%s)
+STATION_PROMPT_REFUELING,給油中: %.2f / %.2f L (現在 ¥%s) — B でキャンセル,Refueling: %.2f / %.2f L (Current ¥%s) — Press B to Cancel
+REFUEL_INFO_FORMAT,燃料: %s  |  単価: ¥%d / L  |  給油速度: %.1f L/s,Fuel: %s  |  Price: ¥%d / L  |  Rate: %.1f L/s
+REFUEL_BALANCE_FORMAT,現在所持金: ¥%s  |  給油可能最大量: %.2f L,Balance: ¥%s  |  Max Affordable: %.2f L
+REFUEL_TANK_FORMAT,現在燃料残量: %.2f / %.1f L (%d%%),Current Fuel: %.2f / %.1f L (%d%%)
+REFUEL_READY,給油可能です。給油量を選択してください。,Ready to refuel. Choose an amount below.
+REFUEL_IN_PROGRESS,給油中です... 完了またはキャンセルまで始動・発進はロックされます。,Refueling in progress... Start & drive are locked.
+REFUEL_IN_PROGRESS_CLOSE_BLOCK,給油中は閉じられません。中止する場合はキャンセル (B) を押してください。,Cannot close while refueling. Press Cancel (B) to stop.
+REFUEL_CANNOT_FORMAT,給油できません: %s,Cannot refuel: %s
+REFUEL_ESTIMATE_FORMAT,見込み (+%.2f L): 予想料金 ¥%s  |  給油後予想残高 ¥%s,Est. (+%.2f L): Cost ¥%s  |  Balance After ¥%s
+REFUEL_PROGRESS_COST_FORMAT,実給油量: %.2f / %.2f L  |  現在料金 ¥%s / 予定 ¥%s (%.1f秒),Added: %.2f / %.2f L  |  Cost ¥%s / Est. ¥%s (%.1fs)
+REFUEL_PARTIAL_FUNDS_NOTE,所持金上限により最大 %.2f L (¥%s) まで給油できます,Limited by balance: up to %.2f L (¥%s) available
+REFUEL_COMPLETED_MSG,給油完了: +%.2f L / 支払額 ¥%s (残高 ¥%s),Refuel complete: +%.2f L / Paid ¥%s (Balance ¥%s)
+REFUEL_CANCELLED_MSG,給油キャンセル: +%.2f L 保持 / 支払額 ¥%s (残高 ¥%s),Refuel cancelled: +%.2f L kept / Paid ¥%s (Balance ¥%s)
+REFUEL_BTN_ADD5,+5L,+5L
+REFUEL_BTN_ADD10,+10L,+10L
+REFUEL_BTN_ADD20,+20L,+20L
+REFUEL_BTN_FULL,満タン,Full Tank
+REFUEL_BTN_MAX,買える分まで,Max Affordable
+REFUEL_BTN_CANCEL,給油キャンセル (B),Cancel Refuel (B)
+REFUEL_BTN_CLOSE,閉じる (F / B),Close (F / B)
+REFUEL_ERR_NO_VEHICLE,車両が検出されません,No vehicle detected
+REFUEL_ERR_NO_FUEL_SYSTEM,燃料システムが利用できません,Fuel system unavailable
+REFUEL_ERR_OUT_OF_ZONE,ガソリンスタンドの給油レーンに入ってください,Drive into the gas station lane
+REFUEL_ERR_NOT_STATIONARY,車両を完全に停車させてください,Stop the vehicle completely
+REFUEL_ERR_NOT_PARK,シフトを P レンジに入れてください,Shift to P range
+REFUEL_ERR_ENGINE_ON,エンジンを停止してください (I / Y),Turn OFF the engine (I / Y)
+REFUEL_ERR_TANK_FULL,燃料タンクはすでに満タンです,Fuel tank is already full
+REFUEL_ERR_INSUFFICIENT_FUNDS,所持金が不足しています,Insufficient funds
+REFUEL_ERR_CANNOT_START,給油を開始できません,Cannot start refueling
+REFUEL_ERR_NO_STATION,ガソリンスタンドが接続されていません,No gas station linked
+SAVE_SUCCESS,セーブしました,Game saved
+AUTOSAVE_SUCCESS,オートセーブしました,Auto-saved
+SAVE_ERR_MOVING,走行中はセーブできません（停車してください）,Cannot save while moving (please stop)
+SAVE_ERR_REFUELING,給油中はセーブできません,Cannot save while refueling
+SAVE_ERR_SETTLING,決済処理中はセーブできません,Cannot save during payment settlement
+SAVE_ERR_NO_VEHICLE,車両が見つからないためセーブできません,Cannot save: vehicle unavailable
+SAVE_ERR_INVALID_PAYLOAD,セーブデータが不正のため保存できません,Cannot save: invalid save payload
+SAVE_ERR_WRITE_FAILED,セーブファイルの書き込みに失敗しました,Failed to write save file
+SAVE_ERR_INTERRUPTED,セーブ処理が中断されました（既存データは保護されています）,Save interrupted (existing save preserved)
+LOAD_SUCCESS,セーブデータをロードしました,Save data loaded
+LOAD_ERR_NOT_FOUND,セーブデータが見つかりません,Save data not found
+LOAD_ERR_READ_FAILED,セーブファイルの読み込みに失敗しました,Failed to read save file
+LOAD_ERR_CORRUPTED,セーブデータが破損しています（既存ファイルは保護されています）,Save data is corrupted (existing file preserved)
+LOAD_ERR_UNSUPPORTED_VERSION,非対応のセーブバージョンです（既存ファイルは保護されています）,Unsupported save schema version (existing file preserved)
+FEEDBACK_PRESS_BRAKE_FOR_P,Pレンジ解除にはフットブレーキ (S / LT) を踏んでください,Hold foot brake (S / LT) to shift out of P
+FEEDBACK_STOP_TO_LEAVE_P,Pレンジ解除には停車してください,Stop completely before leaving P
+FEEDBACK_STOP_TO_ENTER_P,走行中は P レンジに入れられません,Stop completely before shifting to P
+FEEDBACK_NO_R_WHILE_FORWARD,前進中は R レンジに入れられません,Stop before shifting to R
+FEEDBACK_NO_D_WHILE_REVERSE,後退中は D レンジに入れられません,Stop before shifting to D
+FEEDBACK_FUEL_EMPTY_STOPPED,燃料が切れてエンジンが停止しました,Engine stopped: Fuel empty
+FEEDBACK_CANNOT_START_EMPTY,燃料切れのためエンジンを始動できません,Cannot start engine: Fuel empty
+FEEDBACK_CANNOT_START_REFUELING,給油中はエンジンを始動できません,Cannot start engine while refueling
+FEEDBACK_CANNOT_SHIFT_REFUELING,給油中はシフト操作できません,Cannot shift while refueling
+FEEDBACK_CANNOT_DRIVE_REFUELING,給油中は発進できません,Cannot drive while refueling
+DEV_NOTICE_FUEL_5L,[開発] 燃料を 5.0 L に設定しました,[DEV] Fuel set to 5.0 L
+DEV_NOTICE_FUEL_RATE,[開発] 燃料消費倍率を x%d に設定しました,[DEV] Fuel rate set to x%d
+DEV_NOTICE_FUEL_EMPTY,[開発] 燃料を空 (0.0 L) に設定しました,[DEV] Fuel set to EMPTY (0.0 L)
+DEV_NOTICE_FUEL_REFILL,[開発] 緊急給油 +%.1f L を実行しました,[DEV] Emergency refill +%.1f L
+DEV_NOTICE_MONEY_ADD,"[開発] 所持金 +¥10,000 (現在 ¥%s)","[DEV] Balance +¥10,000 (Now ¥%s)"
+DEV_NOTICE_MONEY_LOW,[開発] 所持金を ¥500 に設定しました,[DEV] Balance set to ¥500
+DEV_NOTICE_TIME_HOURS,[開発] 時刻を +2時間 進めました (%s),[DEV] Advanced time +2h (%s)
+DEV_NOTICE_TIME_DAY,[開発] 日付を +1日 進めました (%d年 %d月%d日),[DEV] Advanced date +1 day (Y%d M%d D%d)
+DEV_NOTICE_TIME_SCALE,[開発] 時間倍率を x%d に設定しました,[DEV] Time scale set to x%d
+DEV_NOTICE_DEBUG_HUD_ON,[開発] 詳細 HUD を表示しました (F3),[DEV] Debug HUD shown (F3)
+DEV_NOTICE_DEBUG_HUD_OFF,[開発] 詳細 HUD を非表示にしました (F3),[DEV] Debug HUD hidden (F3)
