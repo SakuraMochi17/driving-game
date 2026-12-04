@@ -1,6 +1,6 @@
 class_name VehicleSpecs
 extends Resource
-## 車両諸元データ（v0.0.4: パワートレイン・ガソリンエンジン・AT変速機・サウンド諸元対応）
+## 車両諸元データ（v0.0.5: パワートレイン・AT制御改善・燃料消費＆燃費諸元対応）
 ## 実装済みの物理計算に使用する項目と、将来フェーズ用のデータ項目を明示的に分離する。
 
 enum DrivetrainType {
@@ -83,10 +83,14 @@ enum TransmissionType {
 @export var peak_torque_rpm: float = 4200.0
 ## 始動クランキング所要時間 (s)
 @export var starter_duration_sec: float = 0.40
-## 駆動トルクから VehicleBody3D.engine_force への換算係数（v0.0.3 以前の加速感と整合）
-@export var drivetrain_force_scale: float = 0.54
+## 駆動トルクから VehicleBody3D.engine_force への換算係数（v0.0.3〜v0.0.4 の 2.0s 約35km/h 加速感と整合）
+@export var drivetrain_force_scale: float = 0.50
 ## エンジンブレーキ制動係数
-@export var engine_brake_force_scale: float = 0.22
+@export var engine_brake_force_scale: float = 0.34
+## 車体の転がり抵抗相当ダンピング（Godot 既定 linear_damp=0.1 の過剰減衰を置き換え、4速巡航を可能にする）
+@export var rolling_linear_damp: float = 0.018
+## 簡易空気抵抗係数 (0.5 * rho * Cd * A 相当, N / (m/s)^2)
+@export var aero_drag_coeff: float = 0.35
 
 @export_group("Active Automatic Transmission Parameters (v0.0.4)")
 ## 変速機種別（v0.0.4 では AT を実装）
@@ -110,14 +114,24 @@ enum TransmissionType {
 ## エンジン音の音量倍率
 @export var engine_volume_scale: float = 1.0
 
-## -----------------------------------------------------------------------------
-## 将来用データ項目（v0.0.4 の物理計算では未使用・次フェーズ以降で接続）
-## -----------------------------------------------------------------------------
-@export_group("Future System Parameters (Unused in v0.0.4)")
+@export_group("Active Fuel System Parameters (v0.0.5)")
 ## 燃料タンク容量 (L)
 @export var fuel_tank_capacity_l: float = 40.0
 ## 基準燃費 (km/L)
 @export var base_fuel_economy_km_per_l: float = 18.5
+## アイドリング時基準燃料消費 (L/h)
+@export var idle_fuel_consumption_l_per_h: float = 0.70
+## エンジンブレーキ燃料カット有効下限回転数 (rpm)
+@export var fuel_cut_min_rpm: float = 1400.0
+## 燃料残量低下警告しきい値（割合 0..1）
+@export var low_fuel_warning_ratio: float = 0.15
+## 燃料残量低下警告しきい値（残量 L）
+@export var low_fuel_warning_l: float = 6.0
+
+## -----------------------------------------------------------------------------
+## 将来用データ項目（v0.0.5 の物理計算では未使用・次フェーズ以降で接続）
+## -----------------------------------------------------------------------------
+@export_group("Future Electrification Parameters (Unused in v0.0.5)")
 ## バッテリー容量 (kWh) — 将来 HEV / SERIES_HEV / PHEV / BEV 用
 @export var battery_capacity_kwh: float = 0.0
 ## 基準電費 (km/kWh) — 将来 PHEV / BEV 用

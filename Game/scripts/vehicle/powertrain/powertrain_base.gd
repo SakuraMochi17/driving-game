@@ -80,3 +80,7 @@ func get_output_torque_nm() -> float:
 
 func get_engine_brake_torque_nm() -> float:
 	return engine_brake_torque_nm
+
+
+func is_engine_braking() -> bool:
+	return ignition_state == IgnitionState.RUNNING and engine_brake_torque_nm > 0.01

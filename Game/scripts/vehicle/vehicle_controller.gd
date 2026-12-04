@@ -1,8 +1,8 @@
 class_name VehicleController
 extends VehicleBody3D
-## 車両物理制御（v0.0.4: パワートレイン・ガソリンエンジン・4速AT・サウンド統合）
+## 車両物理制御（v0.0.5: パワートレイン・AT制御改善・燃料消費＆燃費計測・ゲームパッド統合）
 ## 車両諸元(VehicleSpecs)・パワートレイン(PowertrainBase)・変速機(TransmissionBase)・
-## 入力処理(VehicleInputHandler)・表示処理(VehicleVisuals)・音声(VehicleAudioController)を分離する。
+## 燃料系(FuelSystem)・入力処理(VehicleInputHandler)・表示処理(VehicleVisuals)・音声(VehicleAudioController)を分離する。
 
 signal vehicle_reset_completed
 signal shift_feedback_changed(message: String)
@@ -32,9 +32,11 @@ const TRIP_MIN_HORIZONTAL_STEP_M: float = 0.004
 
 var powertrain: PowertrainBase
 var transmission: TransmissionBase
+var fuel_system: FuelSystem
 
 var _spawn_transform: Transform3D
 var _current_steer_rad: float = 0.0
+var _last_input_state: VehicleInputState = VehicleInputState.new()
 
 # 制動・灯火類の状態（入力 / 物理制動力 / 灯火制御を分離）
 var _is_foot_braking: bool = false
@@ -44,12 +46,13 @@ var _is_handbrake_active: bool = false
 var _brake_light_on: bool = false
 var _reverse_light_on: bool = false
 
-# 停車判定・トリップ・シフト通知
+# 停車判定・トリップ・シフト/燃料/給油通知
 var _is_stationary: bool = true
 var _trip_distance_m: float = 0.0
 var _last_position: Vector3 = Vector3.ZERO
 var _shift_feedback_message: String = ""
 var _shift_feedback_timer: float = 0.0
+var _is_refueling_locked: bool = false
 
 
 func _ready() -> void:
@@ -78,11 +81,17 @@ func _init_powertrain_and_transmission() -> void:
 
 	transmission = AutomaticTransmission.new()
 	transmission.configure(specs)
-	# 初期状態: P レンジ、エンジン停止（OFF）
+
+	fuel_system = FuelSystem.new()
+	fuel_system.configure(specs)
+	# 初期状態: P レンジ、エンジン停止（OFF）、燃料満タン（40L）
 
 
 func _apply_specs_to_body() -> void:
 	mass = specs.mass_kg
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	linear_damp = specs.rolling_linear_damp
+
 	var all_wheels: Array[VehicleWheel3D] = [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]
 	for w in all_wheels:
 		if w != null:
@@ -123,12 +132,18 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if delta <= 0.0:
+		return
+
 	var input_state: VehicleInputState = _sample_input()
+	_copy_last_input_state(input_state)
+
 	_update_steering(input_state.steer, delta)
 	_update_powertrain_and_drivetrain(input_state, delta)
 	_apply_anti_roll_stabilizer()
 	_update_stationary_state(input_state)
-	_update_trip_meter()
+	var step_distance_m: float = _update_trip_meter()
+	_update_fuel_system(input_state, delta, step_distance_m)
 	_update_lights()
 
 	if _shift_feedback_timer > 0.0:
@@ -154,6 +169,14 @@ func _sample_input() -> VehicleInputState:
 	if _input_handler != null:
 		return _input_handler.sample_input()
 	return VehicleInputState.new()
+
+
+func _copy_last_input_state(src: VehicleInputState) -> void:
+	_last_input_state.throttle = src.throttle
+	_last_input_state.foot_brake = src.foot_brake
+	_last_input_state.steer = src.steer
+	_last_input_state.handbrake = src.handbrake
+	_last_input_state.input_device = src.input_device
 
 
 func _update_steering(steer_input: float, delta: float) -> void:
@@ -199,15 +222,27 @@ func _update_powertrain_and_drivetrain(input_state: VehicleInputState, delta: fl
 	_is_foot_braking = input_state.foot_brake > 0.01
 	_is_reversing = transmission.is_reverse()
 
-	var drive_engaged: bool = transmission.is_drive_engaged() and powertrain.is_running()
+	var effective_throttle: float = 0.0 if _is_refueling_locked else input_state.throttle
+	if _is_refueling_locked and input_state.throttle > 0.05 and _shift_feedback_timer <= 0.0:
+		_set_feedback_message("Refueling in progress: cannot drive", 1.8)
+
+	# 燃料が空の場合は即座にエンジンを停止させる
+	if fuel_system != null and fuel_system.is_empty() and (powertrain.is_running() or powertrain.is_starting()):
+		powertrain.stop_engine()
+		_set_feedback_message("Fuel empty! Engine stopped", 3.5)
+
+	var drive_engaged: bool = transmission.is_drive_engaged() and powertrain.is_running() and not _is_refueling_locked
 	var gear_ratio: float = transmission.get_active_gear_ratio()
 
 	# 1. パワートレイン更新（始動・停止・アイドル・空ぶかし・トルク曲線・レブリミット・エンブレ）
-	powertrain.step(delta, input_state.throttle, wheel_rpm, drive_engaged, gear_ratio, specs.final_drive_ratio)
+	powertrain.step(delta, effective_throttle, wheel_rpm, drive_engaged, gear_ratio, specs.final_drive_ratio)
 
-	# 2. 自動変速更新（D レンジ時）
-	if powertrain.is_running():
-		transmission.update_gear(delta, forward_speed_mps, input_state.throttle, powertrain.get_rpm())
+	# 2. 自動変速更新（D レンジ時、負荷・勾配・ブレーキ状態を渡す）
+	if powertrain.is_running() and not _is_refueling_locked:
+		var at := transmission as AutomaticTransmission
+		if at != null:
+			at.set_driving_context(powertrain.get_load(), get_forward_direction().y, _is_foot_braking)
+		transmission.update_gear(delta, forward_speed_mps, effective_throttle, powertrain.get_rpm())
 		gear_ratio = transmission.get_active_gear_ratio()
 
 	# 3. 制動力の合算（フットブレーキ / パーキングブレーキ / パーキングロックはすべて独立系統）
@@ -216,26 +251,26 @@ func _update_powertrain_and_drivetrain(input_state: VehicleInputState, delta: fl
 		applied_brake = maxf(applied_brake, specs.max_brake_force * input_state.foot_brake)
 	if _is_handbrake_active:
 		applied_brake = maxf(applied_brake, specs.handbrake_force)
-	if transmission.is_parking_locked():
+	if transmission.is_parking_locked() or _is_refueling_locked:
 		applied_brake = maxf(applied_brake, specs.parking_lock_force)
 
 	# 4. 駆動力とエンジンブレーキの適用
 	var applied_engine_force: float = 0.0
 
-	if not powertrain.is_running() or not transmission.is_drive_engaged():
-		# エンジン停止中、または P / N レンジでは駆動力を完全に遮断
+	if _is_refueling_locked or not powertrain.is_running() or not transmission.is_drive_engaged():
+		# 給油中・エンジン停止中・P / N レンジでは駆動力を完全に遮断
 		applied_engine_force = 0.0
 	elif not _is_foot_braking and not _is_handbrake_active:
 		var is_rev: bool = transmission.is_reverse()
 		var speed_limit_mps: float = (specs.max_reverse_speed_kmh if is_rev else specs.max_speed_kmh) / 3.6
 		var directional_speed_mps: float = -forward_speed_mps if is_rev else forward_speed_mps
 
-		if input_state.throttle > 0.01:
+		if effective_throttle > 0.01:
 			if directional_speed_mps < speed_limit_mps:
 				var wheel_torque_nm: float = powertrain.get_output_torque_nm() * gear_ratio * specs.final_drive_ratio
 				var raw_force: float = (wheel_torque_nm / maxf(specs.wheel_radius_m, 0.1)) * specs.drivetrain_force_scale
-				# 最高速付近で滑らかに減衰
-				var speed_fade: float = clampf(1.0 - maxf(directional_speed_mps, 0.0) / maxf(speed_limit_mps, 1.0) * 0.45, 0.25, 1.0)
+				# 最高速付近でのみ緩やかに減衰
+				var speed_fade: float = clampf(1.0 - maxf(directional_speed_mps, 0.0) / maxf(speed_limit_mps, 1.0) * 0.25, 0.35, 1.0)
 				applied_engine_force = raw_force * speed_fade * (-1.0 if is_rev else 1.0)
 		else:
 			# アクセルオフ時: 低速域ではクリープ現象、中高速域ではエンジンブレーキ
@@ -245,15 +280,47 @@ func _update_powertrain_and_drivetrain(input_state: VehicleInputState, delta: fl
 				applied_engine_force = specs.creep_force * creep_ratio * (-1.0 if is_rev else 1.0)
 			else:
 				var eb_torque_nm: float = powertrain.get_engine_brake_torque_nm() * gear_ratio * specs.final_drive_ratio
-				var eb_brake_force: float = (eb_torque_nm / maxf(specs.wheel_radius_m, 0.1)) * specs.engine_brake_force_scale * 0.015
-				applied_brake = maxf(applied_brake, clampf(eb_brake_force, 0.8, 12.0))
+				var eb_brake_force: float = (eb_torque_nm / maxf(specs.wheel_radius_m, 0.1)) * specs.engine_brake_force_scale * 0.018
+				applied_brake = maxf(applied_brake, clampf(eb_brake_force, 1.2, 14.0))
 
 	# N レンジ無入力・微速時の自然停止抵抗のみ極小で付与
 	if transmission.get_shift_position() == TransmissionBase.ShiftPosition.N and applied_brake == 0.0 and abs_speed_mps < 0.15:
 		applied_brake = 0.5
 
+	# 簡易空気抵抗（速度の二乗に比例、高速域の自然な最高速バランスと 4 速巡航を両立）
+	var speed_mps: float = linear_velocity.length()
+	if speed_mps > 0.5 and specs.aero_drag_coeff > 0.0:
+		var aero_force: Vector3 = -linear_velocity.normalized() * (specs.aero_drag_coeff * speed_mps * speed_mps)
+		apply_central_force(aero_force)
+
 	engine_force = applied_engine_force
 	brake = applied_brake
+
+
+func _update_fuel_system(input_state: VehicleInputState, delta: float, step_distance_m: float) -> void:
+	if fuel_system == null or powertrain == null or transmission == null:
+		return
+
+	var effective_throttle: float = 0.0 if _is_refueling_locked else input_state.throttle
+	var drive_engaged: bool = transmission.is_drive_engaged() and powertrain.is_running() and not _is_refueling_locked
+
+	fuel_system.step(
+		delta,
+		powertrain.ignition_state,
+		powertrain.get_rpm(),
+		effective_throttle,
+		powertrain.get_load(),
+		powertrain.get_output_torque_nm(),
+		drive_engaged,
+		get_display_speed_kmh(),
+		_is_stationary,
+		step_distance_m
+	)
+
+	if fuel_system.is_empty() and (powertrain.is_running() or powertrain.is_starting()):
+		powertrain.stop_engine()
+		engine_force = 0.0
+		_set_feedback_message("Fuel empty! Engine stopped", 3.5)
 
 
 func _update_stationary_state(input_state: VehicleInputState) -> void:
@@ -261,6 +328,7 @@ func _update_stationary_state(input_state: VehicleInputState) -> void:
 	var is_actively_driving: bool = (
 		powertrain.is_running()
 		and transmission.is_drive_engaged()
+		and not _is_refueling_locked
 		and not _is_handbrake_active
 		and not _is_foot_braking
 		and (input_state.throttle > 0.01 or horiz_speed_mps >= STATIONARY_ENTER_SPEED_MPS)
@@ -280,34 +348,58 @@ func _update_lights() -> void:
 	_reverse_light_on = _is_reversing
 
 
-func _update_trip_meter() -> void:
+func _update_trip_meter() -> float:
 	var current_pos: Vector3 = global_position
 	var delta_vec: Vector3 = current_pos - _last_position
 	var horiz_dist: float = Vector2(delta_vec.x, delta_vec.z).length()
 	var total_dist: float = delta_vec.length()
+	var added_dist: float = 0.0
 
 	if not _is_stationary and horiz_dist >= TRIP_MIN_HORIZONTAL_STEP_M and total_dist < 5.0:
 		_trip_distance_m += total_dist
+		added_dist = total_dist
 	_last_position = current_pos
+	return added_dist
 
 
 ## -----------------------------------------------------------------------------
-## エンジン・シフト操作インターフェース
+## エンジン・シフト・給油ロック操作インターフェース
 ## -----------------------------------------------------------------------------
 
 func toggle_engine() -> void:
-	if powertrain != null:
-		powertrain.request_ignition_toggle()
+	if powertrain == null:
+		return
+	if powertrain.ignition_state == PowertrainBase.IgnitionState.OFF:
+		start_engine()
+	else:
+		stop_engine()
 
 
 func start_engine() -> void:
-	if powertrain != null:
-		powertrain.start_engine()
+	if powertrain == null:
+		return
+	if _is_refueling_locked:
+		_set_feedback_message("Cannot start engine while refueling", 2.2)
+		return
+	if fuel_system != null and fuel_system.is_empty():
+		_set_feedback_message("Cannot start engine: Fuel empty", 2.5)
+		return
+	powertrain.start_engine()
 
 
 func stop_engine() -> void:
 	if powertrain != null:
 		powertrain.stop_engine()
+
+
+func set_refueling_locked(locked: bool) -> void:
+	_is_refueling_locked = locked
+	if locked:
+		engine_force = 0.0
+
+
+func is_refueling_locked() -> bool:
+	return _is_refueling_locked
 
 
 func request_shift_towards_p() -> bool:
@@ -320,6 +412,9 @@ func request_shift_towards_d() -> bool:
 
 func request_shift_position(target_pos: TransmissionBase.ShiftPosition) -> bool:
 	if transmission == null:
+		return false
+	if _is_refueling_locked:
+		_set_feedback_message("Cannot shift gear while refueling", 2.2)
 		return false
 	var input_state: VehicleInputState = _sample_input()
 	var ok: bool = (transmission as AutomaticTransmission).request_shift_position(
@@ -334,6 +429,9 @@ func request_shift_position(target_pos: TransmissionBase.ShiftPosition) -> bool:
 func _perform_shift_step(direction: int) -> bool:
 	if transmission == null:
 		return false
+	if _is_refueling_locked:
+		_set_feedback_message("Cannot shift gear while refueling", 2.2)
+		return false
 	var input_state: VehicleInputState = _sample_input()
 	var ok: bool = transmission.request_shift_step(
 		direction,
@@ -346,16 +444,20 @@ func _perform_shift_step(direction: int) -> bool:
 
 func _handle_shift_result(ok: bool) -> void:
 	if not ok and transmission.last_shift_feedback != "":
-		_shift_feedback_message = transmission.last_shift_feedback
-		_shift_feedback_timer = 2.2
-		shift_feedback_changed.emit(_shift_feedback_message)
+		_set_feedback_message(transmission.last_shift_feedback, 2.2)
 	elif ok:
 		_shift_feedback_message = ""
 		_shift_feedback_timer = 0.0
 
 
+func _set_feedback_message(message: String, duration_sec: float = 2.2) -> void:
+	_shift_feedback_message = message
+	_shift_feedback_timer = duration_sec
+	shift_feedback_changed.emit(_shift_feedback_message)
+
+
 ## -----------------------------------------------------------------------------
-## 公開インターフェース（カメラ・HUD・テストから利用）
+## 公開インターフェース（カメラ・HUD・ワールド・テストから利用）
 ## -----------------------------------------------------------------------------
 
 func set_spawn_transform(new_spawn: Transform3D) -> void:
@@ -363,6 +465,7 @@ func set_spawn_transform(new_spawn: Transform3D) -> void:
 
 
 func reset_vehicle() -> void:
+	# 注意: 車両リセットでは原則として燃料残量を回復させない
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	engine_force = 0.0
@@ -376,10 +479,32 @@ func reset_vehicle() -> void:
 	global_transform = _spawn_transform
 	_last_position = global_position
 	sleeping = false
+	var at := transmission as AutomaticTransmission
+	if at != null:
+		at.reset_shift_memory()
 	_update_lights()
 	if _visuals != null:
 		_visuals.update_visuals(_brake_light_on, _reverse_light_on, 0.0)
 	vehicle_reset_completed.emit()
+
+
+func get_fuel_system() -> FuelSystem:
+	return fuel_system
+
+
+func get_input_handler() -> VehicleInputHandler:
+	return _input_handler
+
+
+func get_input_debug_state() -> Dictionary:
+	var device: String = _input_handler.get_active_input_device() if _input_handler != null else _last_input_state.input_device
+	return {
+		"throttle": _last_input_state.throttle,
+		"foot_brake": _last_input_state.foot_brake,
+		"steer": _last_input_state.steer,
+		"handbrake": _last_input_state.handbrake,
+		"device": device,
+	}
 
 
 func get_forward_direction() -> Vector3:

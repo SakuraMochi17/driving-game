@@ -105,7 +105,7 @@ func step(delta: float, throttle: float, wheel_rpm: float, drive_engaged: bool, 
 		# 走行中のアクセルオフ時は回転数に応じたエンジンブレーキを発生
 		if coupled_rpm > idle_rpm + 250.0:
 			var rpm_ratio: float = clampf((current_rpm - idle_rpm) / maxf(specs.redline_rpm - idle_rpm, 1.0), 0.0, 1.0)
-			engine_brake_torque_nm = specs.max_torque_nm * (0.12 + 0.38 * rpm_ratio)
+			engine_brake_torque_nm = specs.max_torque_nm * (0.14 + 0.40 * rpm_ratio)
 
 
 func _evaluate_torque_curve(rpm: float) -> float:
