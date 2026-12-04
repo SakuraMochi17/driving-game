@@ -98,10 +98,11 @@
 ### 4.5 ヘッドレス終了時の ObjectDB リーク警告（既知・要将来調査）
 - Linux ヘッドレス自動テスト（Dummy AudioDriver 環境）終了時に、`WARNING: 1 ObjectDB instance was leaked (AudioStreamGeneratorPlayback)` が 1 件出力される（v0.0.4 以降の既知挙動・実行時エラーは 0 件）。終了時フックでの明示停止・解放により解消できるか将来的に調査・改善する。
 
-### 4.6 Git LFS 運用と容量管理（最新 GitHub 公式仕様）
-- GitHub の Git LFS は従量課金制（Metered Billing）であり、**GitHub Free / Pro の月間無料枠はストレージ 10 GB / 月・帯域幅 10 GB / 月、1 ファイル上限 2 GB** である。
-- 予算設定を `$0` に維持することで超過課金を防げる（超過時は月末まで LFS push / pull がブロックされ、翌月 1 日にリセットされる）。
-- 現時点の LFS 対象は `Game/assets/fonts/BIZUDGothic-Regular.ttf`（約 4.45 MiB）の 1 ファイルのみ。今後 3D モデル・録音音源・テクスチャ等を追加する際は、無料枠とファイルサイズを事前に確認し、必要に応じて GitHub Releases 配布も検討する。
+### 4.6 Git LFS・公開リポジトリ運用とセキュリティ管理（最新 GitHub 公式仕様）
+- **公開リポジトリ運用**: `main`（安定版・`v*` タグ・Releases）、`develop`（最新開発版）、`feature/*` / `fix/*` ブランチおよび GitHub Issues で管理する。`main` / `develop` / `v*` タグの保護（Rulesets）と、GitHub の **Secret scanning / Push protection** により誤操作・機密混入を防止する。
+- **ライセンス分離**: 本体コード・独自アセットはルート `LICENSE`（All Rights Reserved / `Copyright (c) 2026 SakuraMochi17`）、外部素材（BIZ UDGothic Regular 等）は `THIRD_PARTY_LICENSES.md` で原ライセンスを分離管理する。
+- **Git LFS 運用と容量管理**: GitHub の Git LFS は従量課金制（Metered Billing）であり、**GitHub Free / Pro の月間無料枠はストレージ 10 GB / 月・帯域幅 10 GB / 月、1 ファイル上限 2 GB** である。予算設定を `$0` に維持することで超過課金を防げる（超過時は月末まで LFS push / pull がブロックされ、翌月 1 日にリセットされる）。現時点の LFS 対象は `Game/assets/fonts/BIZUDGothic-Regular.ttf`（約 4.45 MiB）の 1 ファイルのみ。今後 3D モデル・録音音源・テクスチャ等を追加する際は、無料枠とファイルサイズを事前に確認し、必要に応じて GitHub Releases 配布も検討する。
+- **開発ブログ連携**: バージョン完了ごとに別途管理するホームページ開発ブログを更新し、実装済み・検証済み・実機確認待ち・開発予定を明確に記録する。
 
 ### 4.7 記録中の未解決事項（今後の改善課題 7 項目）
 以下は現時点で未解決・将来改善対象として維持している項目（詳細は `Docs/DEVELOPMENT_ROADMAP.md`・`Docs/VEHICLE_SYSTEM.md` も参照）：

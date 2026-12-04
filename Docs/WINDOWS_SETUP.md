@@ -45,9 +45,9 @@ Linux 開発サーバーには **Godot Engine `4.7.2-stable`（Standard 版・�
 
 ## 3. GitHub 認証（必要時）と Git LFS の設定
 
-### 3.1 GitHub 認証（アクセス制限時または push を行う場合のみ）
+### 3.1 GitHub 認証（push・PR を行う場合のみ）
 
-リポジトリが非公開の場合や、push / PR を行う場合は GitHub CLI で認証します（公開リポジトリの閲覧・clone のみなら不要です）。
+公開リポジトリの閲覧・clone のみであれば認証は不要です。push や Pull Request を行う場合のみ GitHub CLI で認証してください。
 
 ```powershell
 gh auth login
@@ -199,12 +199,13 @@ Linux サーバーのヘッドレステスト（全 101 アサーション PASS�
 
 ## 9. Linux 側からの変更を反映する方法（`develop` 運用・バッチファイル対応）
 
-本プロジェクトのブランチ運用は以下のとおりです。
+本プロジェクトの公開リポジトリ運用は以下のとおりです。
 
-- **`main`**: 動作確認済みの安定版
+- **`main`**: 動作確認済みの安定版（安定版の節目ごとに `v*` タグおよび GitHub Releases を整備）
 - **`develop`**: Windows PC でプレイテストする最新開発版（**Windows 側の標準追跡ブランチ**）
-- **`feature/*`**: 個別機能の実装・検証用ブランチ
-- **`v*` タグ**: バージョンごとの記録（例: `v0.0.1`）
+- **`feature/*` / `fix/*`**: 個別機能・不具合修正用ブランチ
+- **`v*` タグ / Releases / Issues**: バージョン記録・リリース管理・課題追跡
+- **セキュリティ・LFS**: Secret scanning / Push protection を有効化し、大容量アセットは Git LFS 無料枠（月 10 GB ストレージ・10 GB 帯域・1 ファイル上限 2 GB・予算 `$0`）を意識して管理します。
 
 ### 方法 A: バッチファイルでワンクリック更新（推奨）
 

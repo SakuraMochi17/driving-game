@@ -139,6 +139,7 @@ driving-game/
 ├── Tools/                      # 環境チェック・ヘッドレステスト・更新スクリプト
 ├── .github/                    # Issue / Pull Request テンプレート
 ├── AGENTS.md                   # AI エージェント向け開発・運用ルール
+├── LICENSE                     # 本体ライセンス（All Rights Reserved）
 ├── THIRD_PARTY_LICENSES.md     # 同梱サードパーティ素材のライセンス一覧
 └── README.md                   # 本ファイル
 ```
@@ -154,5 +155,5 @@ driving-game/
 
 ## ライセンス
 
-- **リポジトリ本体（コード・独自アセット・ドキュメント）**: 現時点で独自ライセンス方針は未決定のため、ルート `LICENSE` ファイルは未配置です（無断転載・再配布・商用利用の許諾は行っていません）。
-- **同梱サードパーティ素材**: [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) を参照してください（`BIZUDGothic-Regular.ttf` は SIL Open Font License 1.1 に従います）。
+- **リポジトリ本体（コード・独自シーン・独自アセット・独自ドキュメント）**: **All Rights Reserved**（全著作権留保、`Copyright (c) 2026 SakuraMochi17`）。閲覧および個人的な実行検証のみ許可し、事前の書面許諾のない無断再配布・改変配布・商用利用は不可です。詳細は [`LICENSE`](LICENSE) を参照してください。
+- **同梱サードパーティ素材**: 本体ライセンスとは分離され、各素材の原ライセンスに従います。同梱フォント **BIZ UDGothic Regular** は **SIL Open Font License 1.1** に従います（[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) および [`Game/assets/fonts/OFL.txt`](Game/assets/fonts/OFL.txt) を参照）。
