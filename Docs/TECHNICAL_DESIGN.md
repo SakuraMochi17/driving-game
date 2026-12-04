@@ -4,11 +4,11 @@
 
 ## 1. 確定している開発体制・前提
 
-- **ソース・仕様の本拠地**: Linux 開発サーバー（Ubuntu 26.04.1 LTS）
-- **実行・3D 描画・プレイテスト環境**: Windows PC（Linux サーバー上でのリアルタイム 3D 描画は行わない）
-- **バージョン管理**: Git（`main` + 機能ブランチ、`SakuraMochi17/driving-game` Private）+ Git LFS
+- **ソース・仕様の本拠地**: Linux 開発環境（Ubuntu LTS 等）
+- **実行・3D 描画・プレイテスト環境**: Windows PC（Linux 側でのリアルタイム 3D 描画は行わない）
+- **バージョン管理**: Git（`main` / `develop` / `feature/*` / `fix/*`、`SakuraMochi17/driving-game`）+ Git LFS
 - **開発手法**: AI 支援（バイブコーディング）を中心に、仕様書ファースト・小単位・モジュール分割で進める
-- **ファイル同期**: 現時点では Git（GitHub プライベートリポジトリ + Git LFS）のみを使用（Syncthing は未導入）
+- **ファイル同期**: 現時点では Git（GitHub リポジトリ + Git LFS）のみを使用（Syncthing は未導入）
 - **空間スケール**: **1 Godot Unit = 1m** を基本とする
 
 ## 2. 正式採用したゲームエンジン・開発体制
@@ -19,11 +19,11 @@
 | :--- | :--- |
 | エンジン | **Godot Engine `4.7.2-stable`**（Standard 版・非 .NET 版） |
 | 開発言語 | **GDScript** |
-| 開発・自動テスト拠点 | Linux 開発サーバー（AI 開発 + ヘッドレス自動テスト） |
-| 同期・バージョン管理 | GitHub Private リポジトリ（`SakuraMochi17/driving-game`）+ Git LFS |
+| 開発・自動テスト拠点 | Linux 開発環境（AI 開発 + ヘッドレス自動テスト） |
+| 同期・バージョン管理 | GitHub リポジトリ（`SakuraMochi17/driving-game`）+ Git LFS |
 | 実行・プレイテスト | Windows PC 実機 |
 | レンダラー | **Compatibility Renderer (`gl_compatibility`)**（初期プロトタイプ〜v0.0.6 継続。将来必要に応じて `Forward+` を検討） |
-| 基準マイルストーン | `v0.0.1` タグ・`main` マージ完了、`v0.0.5` Windows 実機確認済み。現在 `feature/world-time-economy-save` ブランチで `v0.0.6` 実装・自動テスト 101/101 PASS |
+| 基準マイルストーン | 安定版 `main`: `v0.0.4`（`v0.0.1` / `v0.0.3` / `v0.0.4` タグ付与済み）、最新開発版 `develop`: `v0.0.6`（自動テスト 101/101 PASS・Windows 実機確認待ち） |
 
 ### 2.2 Godot 正式採用の理由
 
@@ -98,7 +98,12 @@
 ### 4.5 ヘッドレス終了時の ObjectDB リーク警告（既知・要将来調査）
 - Linux ヘッドレス自動テスト（Dummy AudioDriver 環境）終了時に、`WARNING: 1 ObjectDB instance was leaked (AudioStreamGeneratorPlayback)` が 1 件出力される（v0.0.4 以降の既知挙動・実行時エラーは 0 件）。終了時フックでの明示停止・解放により解消できるか将来的に調査・改善する。
 
-### 4.6 記録中の未解決事項（今後の改善課題 7 項目）
+### 4.6 Git LFS 運用と容量管理（最新 GitHub 公式仕様）
+- GitHub の Git LFS は従量課金制（Metered Billing）であり、**GitHub Free / Pro の月間無料枠はストレージ 10 GB / 月・帯域幅 10 GB / 月、1 ファイル上限 2 GB** である。
+- 予算設定を `$0` に維持することで超過課金を防げる（超過時は月末まで LFS push / pull がブロックされ、翌月 1 日にリセットされる）。
+- 現時点の LFS 対象は `Game/assets/fonts/BIZUDGothic-Regular.ttf`（約 4.45 MiB）の 1 ファイルのみ。今後 3D モデル・録音音源・テクスチャ等を追加する際は、無料枠とファイルサイズを事前に確認し、必要に応じて GitHub Releases 配布も検討する。
+
+### 4.7 記録中の未解決事項（今後の改善課題 7 項目）
 以下は現時点で未解決・将来改善対象として維持している項目（詳細は `Docs/DEVELOPMENT_ROADMAP.md`・`Docs/VEHICLE_SYSTEM.md` も参照）：
 1. 実ゲームパッドによる操作検証（Windows 実機未検証）
 2. エンジン音の品質改善（録音・車種固有音源への差し替え検討）
