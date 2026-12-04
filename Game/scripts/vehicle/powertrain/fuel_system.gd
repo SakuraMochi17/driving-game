@@ -404,3 +404,50 @@ func _sync_flags_and_range_immediately() -> void:
 	_estimated_range_km = _fuel_l * _smoothed_range_economy_km_per_l
 	_was_empty = is_empty()
 	_was_low_fuel = is_low_fuel()
+
+
+## -----------------------------------------------------------------------------
+## セーブ・ロード連携 API（v0.0.6）
+## -----------------------------------------------------------------------------
+
+func export_save_state() -> Dictionary:
+	return {
+		"fuel_l": _fuel_l,
+		"tank_capacity_l": _tank_capacity_l,
+		"total_consumed_l": _total_consumed_l,
+		"natural_consumed_l": _natural_consumed_l,
+		"tracked_distance_km": _tracked_distance_km,
+		"smoothed_range_economy_km_per_l": _smoothed_range_economy_km_per_l,
+		"estimated_range_km": get_estimated_range_km(),
+	}
+
+
+func apply_save_state(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	var saved_fuel: float = float(data.get("fuel_l", _tank_capacity_l))
+	if is_nan(saved_fuel) or is_inf(saved_fuel):
+		saved_fuel = _tank_capacity_l
+	_fuel_l = clampf(saved_fuel, 0.0, _tank_capacity_l)
+	if is_empty():
+		_fuel_l = 0.0
+
+	var saved_total: float = float(data.get("total_consumed_l", 0.0))
+	_total_consumed_l = maxf(saved_total, 0.0) if not (is_nan(saved_total) or is_inf(saved_total)) else 0.0
+
+	var saved_natural: float = float(data.get("natural_consumed_l", _total_consumed_l))
+	_natural_consumed_l = maxf(saved_natural, 0.0) if not (is_nan(saved_natural) or is_inf(saved_natural)) else _total_consumed_l
+
+	var saved_dist: float = float(data.get("tracked_distance_km", 0.0))
+	_tracked_distance_km = maxf(saved_dist, 0.0) if not (is_nan(saved_dist) or is_inf(saved_dist)) else 0.0
+
+	var saved_range_econ: float = float(data.get("smoothed_range_economy_km_per_l", _base_economy_km_per_l))
+	if is_nan(saved_range_econ) or is_inf(saved_range_econ):
+		saved_range_econ = _base_economy_km_per_l
+	_smoothed_range_economy_km_per_l = clampf(saved_range_econ, 3.0, 40.0)
+
+	_current_consumption_l_per_h = 0.0
+	_instant_economy_km_per_l = 0.0
+	_is_fuel_cut_active = false
+	_prev_throttle = 0.0
+	_sync_flags_and_range_immediately()

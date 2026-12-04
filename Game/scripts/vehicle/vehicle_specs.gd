@@ -1,6 +1,6 @@
 class_name VehicleSpecs
 extends Resource
-## 車両諸元データ（v0.0.5: パワートレイン・AT制御改善・燃料消費＆燃費諸元対応）
+## 車両諸元データ（v0.0.6: パワートレイン・AT制御・燃料系・穏やかなエンブレ調整対応）
 ## 実装済みの物理計算に使用する項目と、将来フェーズ用のデータ項目を明示的に分離する。
 
 enum DrivetrainType {
@@ -85,8 +85,8 @@ enum TransmissionType {
 @export var starter_duration_sec: float = 0.40
 ## 駆動トルクから VehicleBody3D.engine_force への換算係数（v0.0.3〜v0.0.4 の 2.0s 約35km/h 加速感と整合）
 @export var drivetrain_force_scale: float = 0.50
-## エンジンブレーキ制動係数
-@export var engine_brake_force_scale: float = 0.34
+## エンジンブレーキ制動係数（v0.0.6: 60km/h→5秒間で 48〜50 km/h 付近の穏やかな減速へ調整）
+@export var engine_brake_force_scale: float = 0.17
 ## 車体の転がり抵抗相当ダンピング（Godot 既定 linear_damp=0.1 の過剰減衰を置き換え、4速巡航を可能にする）
 @export var rolling_linear_damp: float = 0.018
 ## 簡易空気抵抗係数 (0.5 * rho * Cd * A 相当, N / (m/s)^2)

@@ -1,6 +1,6 @@
 class_name VehicleAudioController
 extends Node
-## プロシージャル車両サウンドコントローラ（v0.0.4）
+## プロシージャル車両サウンドコントローラ（v0.0.6: チャンネル別 0〜100% 音量即時反映対応）
 ## 外部音源を使わず AudioStreamGenerator で以下をリアルタイム合成する（自作・追加ライセンス不要）:
 ##   - エンジン始動音（クランキング）
 ##   - アイドリング音 / 回転数・負荷に応じた走行音
@@ -42,6 +42,17 @@ var _last_engine_freq_hz: float = 0.0
 var _last_mode_label: String = "OFF"
 var _is_initialized: bool = false
 
+# 音量設定（0〜100%、SettingsManager から即時反映）
+var _master_volume_pct: int = 100
+var _engine_volume_pct: int = 100
+var _road_volume_pct: int = 100
+var _wind_volume_pct: int = 100
+var _master_volume_mult: float = 1.0
+var _engine_volume_mult: float = 1.0
+var _road_volume_mult: float = 1.0
+var _wind_volume_mult: float = 1.0
+var _is_muted: bool = false
+
 
 func setup_audio(vehicle_specs: VehicleSpecs) -> void:
 	_specs = vehicle_specs
@@ -63,6 +74,30 @@ func setup_audio(vehicle_specs: VehicleSpecs) -> void:
 	add_child(_player)
 	_player.play()
 	_playback = _player.get_stream_playback() as AudioStreamGeneratorPlayback
+
+
+func apply_volume_settings(master_pct: int, engine_pct: int, road_pct: int, wind_pct: int) -> void:
+	_master_volume_pct = clampi(master_pct, 0, 100)
+	_engine_volume_pct = clampi(engine_pct, 0, 100)
+	_road_volume_pct = clampi(road_pct, 0, 100)
+	_wind_volume_pct = clampi(wind_pct, 0, 100)
+
+	_master_volume_mult = float(_master_volume_pct) / 100.0
+	_engine_volume_mult = float(_engine_volume_pct) / 100.0
+	_road_volume_mult = float(_road_volume_pct) / 100.0
+	_wind_volume_mult = float(_wind_volume_pct) / 100.0
+
+	_is_muted = (_master_volume_pct <= 0) or (
+		_engine_volume_pct <= 0 and _road_volume_pct <= 0 and _wind_volume_pct <= 0
+	)
+
+	# 0% 指定チャンネル（またはマスター 0%）は補間を待たず即座にゲイン 0.0 の完全無音とする
+	if _master_volume_pct <= 0 or _engine_volume_pct <= 0:
+		_smooth_engine_gain = 0.0
+	if _master_volume_pct <= 0 or _road_volume_pct <= 0:
+		_smooth_road_gain = 0.0
+	if _master_volume_pct <= 0 or _wind_volume_pct <= 0:
+		_smooth_wind_gain = 0.0
 
 
 func update_audio(
@@ -98,24 +133,28 @@ func update_audio(
 			_last_mode_label = "RUNNING"
 
 	var vol_scale: float = _specs.engine_volume_scale if _specs != null else 1.0
-	target_engine_gain *= vol_scale
+	var eff_engine_mult: float = _master_volume_mult * _engine_volume_mult
+	var eff_road_mult: float = _master_volume_mult * _road_volume_mult
+	var eff_wind_mult: float = _master_volume_mult * _wind_volume_mult
+
+	target_engine_gain *= vol_scale * eff_engine_mult
 
 	# 速度・接地輪数に応じたロードノイズ
 	var ground_factor: float = float(clampi(grounded_wheels, 0, 4)) / 4.0
 	var speed_road_norm: float = clampf((speed_kmh - 3.0) / 95.0, 0.0, 1.0)
-	var target_road_gain: float = speed_road_norm * speed_road_norm * 0.34 * ground_factor
+	var target_road_gain: float = speed_road_norm * speed_road_norm * 0.34 * ground_factor * eff_road_mult
 
 	# 中高速域（25 km/h 以上）からの風切り音
 	var speed_wind_norm: float = clampf((speed_kmh - 25.0) / 110.0, 0.0, 1.0)
-	var target_wind_gain: float = speed_wind_norm * speed_wind_norm * 0.24
+	var target_wind_gain: float = speed_wind_norm * speed_wind_norm * 0.24 * eff_wind_mult
 
-	# 滑らかな補間で急激な音量変化・クリックノイズを抑制
+	# 滑らかな補間で急激な音量変化・クリックノイズを抑制（0% チャンネルは即座に 0.0）
 	var smooth_w: float = clampf(delta * 14.0, 0.0, 1.0)
 	_smooth_rpm = lerpf(_smooth_rpm, maxf(rpm, 0.0), smooth_w)
 	_smooth_load = lerpf(_smooth_load, clampf(load, 0.0, 1.0), smooth_w)
-	_smooth_engine_gain = lerpf(_smooth_engine_gain, target_engine_gain, smooth_w)
-	_smooth_road_gain = lerpf(_smooth_road_gain, target_road_gain, smooth_w)
-	_smooth_wind_gain = lerpf(_smooth_wind_gain, target_wind_gain, smooth_w)
+	_smooth_engine_gain = 0.0 if eff_engine_mult <= 0.0 else lerpf(_smooth_engine_gain, target_engine_gain, smooth_w)
+	_smooth_road_gain = 0.0 if eff_road_mult <= 0.0 else lerpf(_smooth_road_gain, target_road_gain, smooth_w)
+	_smooth_wind_gain = 0.0 if eff_wind_mult <= 0.0 else lerpf(_smooth_wind_gain, target_wind_gain, smooth_w)
 
 	var firing_mult: float = _specs.engine_firing_order_multiplier if _specs != null else 2.0
 	_last_engine_freq_hz = maxf((_smooth_rpm / 60.0) * firing_mult, 18.0)
@@ -132,6 +171,11 @@ func _fill_audio_buffer(ignition_state: PowertrainBase.IgnitionState) -> void:
 
 	# 1フレームあたりの過度な計算を避けるため上限を設ける
 	var frames_to_push: int = mini(frames_available, 1024)
+	if _is_muted or (_smooth_engine_gain <= 0.0001 and _smooth_road_gain <= 0.0001 and _smooth_wind_gain <= 0.0001):
+		for _i in range(frames_to_push):
+			_playback.push_frame(Vector2.ZERO)
+		return
+
 	var base_freq: float = _last_engine_freq_hz
 	var inv_mix: float = 1.0 / MIX_RATE
 
@@ -197,4 +241,13 @@ func get_debug_state() -> Dictionary:
 		"engine_gain": _smooth_engine_gain,
 		"road_gain": _smooth_road_gain,
 		"wind_gain": _smooth_wind_gain,
+		"master_volume": _master_volume_mult,
+		"engine_volume": _engine_volume_mult,
+		"road_volume": _road_volume_mult,
+		"wind_volume": _wind_volume_mult,
+		"master_volume_pct": _master_volume_pct,
+		"engine_volume_pct": _engine_volume_pct,
+		"road_volume_pct": _road_volume_pct,
+		"wind_volume_pct": _wind_volume_pct,
+		"is_muted": _is_muted,
 	}

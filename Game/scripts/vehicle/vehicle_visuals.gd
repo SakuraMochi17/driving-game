@@ -17,8 +17,12 @@ const STEERING_MOUNT_POS := Vector3(-0.36, 1.04, 0.42)
 const STEERING_TILT_X_DEG: float = -18.0
 const STEERING_OUTER_RADIUS: float = 0.145
 
+var _headlight_mat: StandardMaterial3D
+var _tail_light_mat: StandardMaterial3D
 var _brake_light_mat: StandardMaterial3D
 var _reverse_light_mat: StandardMaterial3D
+var _headlight_spot_l: SpotLight3D
+var _headlight_spot_r: SpotLight3D
 var _steering_wheel_pivot: Node3D
 var _is_built: bool = false
 
@@ -32,7 +36,23 @@ func setup_visuals(_vehicle_root: Node3D, wheels: Array[VehicleWheel3D], wheel_r
 	_build_wheel_meshes(wheels, wheel_radius)
 
 
-func update_visuals(brake_lit: bool, reverse_lit: bool, steer_rad: float = 0.0) -> void:
+func update_visuals(
+	brake_lit: bool,
+	reverse_lit: bool,
+	steer_rad: float = 0.0,
+	headlights_on: bool = false,
+	tail_lights_on: bool = false
+) -> void:
+	if _headlight_mat != null:
+		_headlight_mat.emission_enabled = headlights_on
+		_headlight_mat.emission_energy_multiplier = 3.2 if headlights_on else 0.0
+	if _headlight_spot_l != null:
+		_headlight_spot_l.visible = headlights_on
+	if _headlight_spot_r != null:
+		_headlight_spot_r.visible = headlights_on
+	if _tail_light_mat != null:
+		_tail_light_mat.emission_enabled = tail_lights_on
+		_tail_light_mat.emission_energy_multiplier = 1.6 if tail_lights_on else 0.0
 	if _brake_light_mat != null:
 		_brake_light_mat.emission_enabled = brake_lit
 		_brake_light_mat.emission_energy_multiplier = 2.5 if brake_lit else 0.0
@@ -42,6 +62,23 @@ func update_visuals(brake_lit: bool, reverse_lit: bool, steer_rad: float = 0.0) 
 	if _steering_wheel_pivot != null:
 		# 前輪舵角に連動して簡易ステアリングホイールを回転させる
 		_steering_wheel_pivot.rotation.z = -steer_rad * 2.4
+
+
+func is_headlights_lit() -> bool:
+	return _headlight_mat != null and _headlight_mat.emission_enabled
+
+
+func is_tail_lights_lit() -> bool:
+	return _tail_light_mat != null and _tail_light_mat.emission_enabled
+
+
+func get_headlight_spot_lights() -> Array[SpotLight3D]:
+	var lights: Array[SpotLight3D] = []
+	if _headlight_spot_l != null:
+		lights.append(_headlight_spot_l)
+	if _headlight_spot_r != null:
+		lights.append(_headlight_spot_r)
+	return lights
 
 
 func is_brake_light_lit() -> bool:
@@ -82,11 +119,17 @@ func _build_body_meshes() -> void:
 	trim_mat.albedo_color = Color(0.12, 0.12, 0.14)
 	trim_mat.roughness = 0.8
 
-	var headlight_mat := StandardMaterial3D.new()
-	headlight_mat.albedo_color = Color(0.98, 0.96, 0.85)
-	headlight_mat.emission_enabled = true
-	headlight_mat.emission = Color(1.0, 0.96, 0.82)
-	headlight_mat.emission_energy_multiplier = 1.4
+	_headlight_mat = StandardMaterial3D.new()
+	_headlight_mat.albedo_color = Color(0.86, 0.88, 0.90)
+	_headlight_mat.emission_enabled = false
+	_headlight_mat.emission = Color(1.0, 0.96, 0.84)
+	_headlight_mat.emission_energy_multiplier = 0.0
+
+	_tail_light_mat = StandardMaterial3D.new()
+	_tail_light_mat.albedo_color = Color(0.55, 0.06, 0.06)
+	_tail_light_mat.emission = Color(0.95, 0.08, 0.06)
+	_tail_light_mat.emission_enabled = false
+	_tail_light_mat.emission_energy_multiplier = 0.0
 
 	_brake_light_mat = StandardMaterial3D.new()
 	_brake_light_mat.albedo_color = Color(0.75, 0.08, 0.08)
@@ -124,12 +167,17 @@ func _build_body_meshes() -> void:
 	# 前後バンパー
 	_add_box("FrontBumper", Vector3(1.70, 0.24, 0.18), Vector3(0.0, 0.38, 1.96), trim_mat, LAYER_COMMON)
 	_add_box("RearBumper", Vector3(1.70, 0.24, 0.18), Vector3(0.0, 0.38, -1.96), trim_mat, LAYER_COMMON)
-	# ヘッドライト（+Z が前方）
-	_add_box("HeadlightL", Vector3(0.32, 0.14, 0.08), Vector3(0.56, 0.68, 1.98), headlight_mat, LAYER_COMMON)
-	_add_box("HeadlightR", Vector3(0.32, 0.14, 0.08), Vector3(-0.56, 0.68, 1.98), headlight_mat, LAYER_COMMON)
+	# ヘッドライト（+Z が前方）＋ 夜間照射用 SpotLight3D（左右 2 灯・Compatibility Renderer 対応）
+	_add_box("HeadlightL", Vector3(0.32, 0.14, 0.08), Vector3(0.56, 0.68, 1.98), _headlight_mat, LAYER_COMMON)
+	_add_box("HeadlightR", Vector3(0.32, 0.14, 0.08), Vector3(-0.56, 0.68, 1.98), _headlight_mat, LAYER_COMMON)
+	_headlight_spot_l = _add_headlight_spot("HeadlightSpotL", Vector3(0.56, 0.68, 2.04))
+	_headlight_spot_r = _add_headlight_spot("HeadlightSpotR", Vector3(-0.56, 0.68, 2.04))
 	# ブレーキランプ（-Z が後方）
-	_add_box("BrakeLightL", Vector3(0.30, 0.14, 0.08), Vector3(0.56, 0.72, -1.98), _brake_light_mat, LAYER_COMMON)
-	_add_box("BrakeLightR", Vector3(0.30, 0.14, 0.08), Vector3(-0.56, 0.72, -1.98), _brake_light_mat, LAYER_COMMON)
+	_add_box("BrakeLightL", Vector3(0.28, 0.12, 0.08), Vector3(0.56, 0.74, -1.98), _brake_light_mat, LAYER_COMMON)
+	_add_box("BrakeLightR", Vector3(0.28, 0.12, 0.08), Vector3(-0.56, 0.74, -1.98), _brake_light_mat, LAYER_COMMON)
+	# テールランプ（ブレーキランプと独立した専用メッシュ・マテリアル）
+	_add_box("TailLightL", Vector3(0.26, 0.09, 0.08), Vector3(0.58, 0.60, -1.98), _tail_light_mat, LAYER_COMMON)
+	_add_box("TailLightR", Vector3(0.26, 0.09, 0.08), Vector3(-0.58, 0.60, -1.98), _tail_light_mat, LAYER_COMMON)
 	# バックランプ
 	_add_box("ReverseLight", Vector3(0.24, 0.10, 0.08), Vector3(0.0, 0.56, -1.98), _reverse_light_mat, LAYER_COMMON)
 
@@ -248,6 +296,24 @@ func _build_wheel_meshes(wheels: Array[VehicleWheel3D], wheel_radius: float) -> 
 		spoke.material_override = spoke_mat
 		spoke.layers = LAYER_COMMON
 		wheel_visual.add_child(spoke)
+
+
+func _add_headlight_spot(node_name: String, pos: Vector3) -> SpotLight3D:
+	var spot := SpotLight3D.new()
+	spot.name = node_name
+	spot.position = pos
+	# 車両前方は +Z、SpotLight3D の照射方向は -Z のため Y 180 度回転＋路面照射用に -6 度下向き
+	spot.rotation_degrees = Vector3(-6.0, 180.0, 0.0)
+	spot.light_color = Color(1.0, 0.96, 0.86)
+	spot.light_energy = 6.0
+	spot.spot_range = 52.0
+	spot.spot_angle = 36.0
+	spot.spot_attenuation = 1.4
+	spot.spot_angle_attenuation = 1.2
+	spot.shadow_enabled = false
+	spot.visible = false
+	add_child(spot)
+	return spot
 
 
 func _add_box(node_name: String, box_size: Vector3, pos: Vector3, mat: Material, layer_mask: int = LAYER_COMMON) -> void:
