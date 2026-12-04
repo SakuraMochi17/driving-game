@@ -18,13 +18,50 @@ mouse_filter = 2
 layout_mode = 0
 offset_left = 16.0
 offset_top = 16.0
-offset_right = 280.0
-offset_bottom = 78.0
+offset_right = 430.0
+offset_bottom = 104.0
 
-[node name="StatusLabel" type="Label" parent="RootControl/TopLeftPanel"]
+[node name="VBox" type="VBoxContainer" parent="RootControl/TopLeftPanel"]
 layout_mode = 2
-text = "v0.0.4 (Godot 4.7.2)
+
+[node name="StatusLabel" type="Label" parent="RootControl/TopLeftPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "v0.0.5 (Godot 4.7.2)
 FPS: 0 | Cam: Chase"
+
+[node name="InputDebugLabel" type="Label" parent="RootControl/TopLeftPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78, 0.9, 1, 1)
+theme_override_font_sizes/font_size = 13
+text = "Input [Keyboard]: Thr   0% | Brk   0% | Str +0.00"
+
+[node name="DevStatusLabel" type="Label" parent="RootControl/TopLeftPanel/VBox"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.78, 0.24, 1)
+theme_override_font_sizes/font_size = 13
+text = ""
+
+[node name="StationPromptPanel" type="PanelContainer" parent="RootControl"]
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -310.0
+offset_top = 128.0
+offset_right = 310.0
+offset_bottom = 172.0
+grow_horizontal = 2
+
+[node name="StationPromptLabel" type="Label" parent="RootControl/StationPromptPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.96, 0.65, 1)
+theme_override_font_sizes/font_size = 15
+text = "Gas Station: Stop, P, Engine OFF -> Press F"
+horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="HelpPanel" type="PanelContainer" parent="RootControl"]
 layout_mode = 1
@@ -32,21 +69,20 @@ anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
-offset_top = -236.0
-offset_right = 368.0
+offset_top = -172.0
+offset_right = 516.0
 offset_bottom = -16.0
 grow_vertical = 0
 
 [node name="HelpLabel" type="Label" parent="RootControl/HelpPanel"]
 layout_mode = 2
-text = "Controls:
-  I : Engine Start / Stop
-  Q / E : Shift (P <-> R <-> N <-> D)
-  W / Up : Accelerate
-  S / Down : Foot Brake (hold S + E to leave P)
-  A / D (Left / Right) : Steer
-  Space : Parking Brake
-  C : Camera    R : Reset    Esc : Pause"
+theme_override_font_sizes/font_size = 13
+text = "Controls (Keyboard / Xbox Gamepad):
+  Engine: I / Y   Shift: Q,E / LB,RB (Brake+E to leave P)   PB: Space / X
+  Accel: W,Up / RT   Brake: S,Down / LT   Steer: A,D / L-Stick
+  Refuel Menu: F / A (Cancel or Close: B)
+  Cam: C / R-Stick   Reset: R   Pause: Esc / Start
+  Dev Keys: F6 (5L)  F7 (Rate 1x/20x/100x)  F8 (Empty 0L)  F9 (+10L)"
 
 [node name="SpeedPanel" type="PanelContainer" parent="RootControl"]
 layout_mode = 1
@@ -55,8 +91,8 @@ anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -308.0
-offset_top = -232.0
+offset_left = -356.0
+offset_top = -368.0
 offset_right = -16.0
 offset_bottom = -16.0
 grow_horizontal = 0
@@ -73,33 +109,68 @@ horizontal_alignment = 2
 
 [node name="RpmLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 text = "RPM:    0"
 horizontal_alignment = 2
 
 [node name="RpmBar" type="ProgressBar" parent="RootControl/SpeedPanel/VBox"]
-custom_minimum_size = Vector2(0, 12)
+custom_minimum_size = Vector2(0, 10)
 layout_mode = 2
 max_value = 6800.0
 show_percentage = false
 
 [node name="ShiftLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 17
+theme_override_font_sizes/font_size = 16
 text = "[P] R N D  |  GEAR: P"
 horizontal_alignment = 2
 
 [node name="EngineLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 15
+theme_override_font_sizes/font_size = 14
 text = "ENGINE: OFF"
+horizontal_alignment = 2
+
+[node name="FuelSeparator" type="HSeparator" parent="RootControl/SpeedPanel/VBox"]
+layout_mode = 2
+
+[node name="FuelLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "FUEL: 40.0 / 40.0 L (100%)"
+horizontal_alignment = 2
+
+[node name="FuelBar" type="ProgressBar" parent="RootControl/SpeedPanel/VBox"]
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+value = 100.0
+show_percentage = false
+
+[node name="FuelEconomyLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "INST: 0.0 L/h  |  AVG: --.- km/L"
+horizontal_alignment = 2
+
+[node name="RangeLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "RANGE: 740.0 km"
+horizontal_alignment = 2
+
+[node name="FuelWarningLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.72, 0.16, 1)
+theme_override_font_sizes/font_size = 15
+text = "(!) LOW FUEL"
 horizontal_alignment = 2
 
 [node name="ParkingBrakeLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.28, 0.24, 1)
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 15
 text = "(!) PARKING BRAKE"
 horizontal_alignment = 2
 
@@ -107,15 +178,125 @@ horizontal_alignment = 2
 visible = false
 layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.82, 0.28, 1)
-theme_override_font_sizes/font_size = 14
+theme_override_font_sizes/font_size = 13
 text = ""
 horizontal_alignment = 2
 
 [node name="TripLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 14
 text = "TRIP: 0.00 km"
 horizontal_alignment = 2
+
+[node name="RefuelPanel" type="PanelContainer" parent="RootControl"]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -230.0
+offset_top = -170.0
+offset_right = 230.0
+offset_bottom = 170.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Margin" type="MarginContainer" parent="RootControl/RefuelPanel"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="VBox" type="VBoxContainer" parent="RootControl/RefuelPanel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TitleLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Kaze Central Gas Station"
+horizontal_alignment = 1
+
+[node name="InfoLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Fuel: Gasoline  |  Provisional Price: ¥175 / L"
+horizontal_alignment = 1
+
+[node name="TankLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "Current Fuel: 40.0 / 40.0 L (100%)"
+horizontal_alignment = 1
+
+[node name="ConditionLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.78, 0.24, 1)
+theme_override_font_sizes/font_size = 14
+text = "Drive into the gas station lane"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="AmountRow" type="HBoxContainer" parent="RootControl/RefuelPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="BtnAdd5" type="Button" parent="RootControl/RefuelPanel/Margin/VBox/AmountRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "+5L"
+
+[node name="BtnAdd10" type="Button" parent="RootControl/RefuelPanel/Margin/VBox/AmountRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "+10L"
+
+[node name="BtnAdd20" type="Button" parent="RootControl/RefuelPanel/Margin/VBox/AmountRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "+20L"
+
+[node name="BtnFull" type="Button" parent="RootControl/RefuelPanel/Margin/VBox/AmountRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "Full Tank"
+
+[node name="CostLabel" type="Label" parent="RootControl/RefuelPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 14
+text = "Est. Full Cost: ¥0 (Provisional, no payment in v0.0.5)"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="RefuelProgressBar" type="ProgressBar" parent="RootControl/RefuelPanel/Margin/VBox"]
+custom_minimum_size = Vector2(0, 20)
+layout_mode = 2
+
+[node name="ActionRow" type="HBoxContainer" parent="RootControl/RefuelPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="BtnCancel" type="Button" parent="RootControl/RefuelPanel/Margin/VBox/ActionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+disabled = true
+text = "Cancel Refuel (B)"
+
+[node name="BtnClose" type="Button" parent="RootControl/RefuelPanel/Margin/VBox/ActionRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+focus_mode = 0
+text = "Close (F / B)"
 
 [node name="PauseOverlay" type="ColorRect" parent="RootControl"]
 visible = false
@@ -134,14 +315,14 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -160.0
+offset_left = -200.0
 offset_top = -40.0
-offset_right = 160.0
+offset_right = 200.0
 offset_bottom = 40.0
 grow_horizontal = 2
 grow_vertical = 2
 theme_override_font_sizes/font_size = 28
 text = "PAUSED
-Press Esc to Resume"
+Press Esc / Start to Resume"
 horizontal_alignment = 1
 vertical_alignment = 1
