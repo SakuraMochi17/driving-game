@@ -118,6 +118,7 @@ driving-game/
 ├── Tools/                      # 環境チェック・ヘッドレステスト・更新スクリプト
 ├── .github/                    # Issue / Pull Request テンプレート
 ├── AGENTS.md                   # AI エージェント向け開発ルール
+├── LICENSE                     # 本体ライセンス（All Rights Reserved）
 ├── THIRD_PARTY_LICENSES.md     # サードパーティ素材のライセンス管理方針
 └── README.md                   # 本ファイル
 ```
@@ -131,5 +132,5 @@ driving-game/
 
 ## ライセンス
 
-- **リポジトリ本体（コード・独自アセット・ドキュメント）**: 現時点で独自ライセンス方針は未決定のため、ルート `LICENSE` ファイルは未配置です（無断転載・再配布・商用利用の許諾は行っていません）。
-- **サードパーティ素材**: [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) を参照してください（`main` / `v0.0.4` 時点では外部サードパーティ素材は未使用です）。
+- **リポジトリ本体（コード・独自シーン・独自アセット・独自ドキュメント）**: **All Rights Reserved**（全著作権留保、`Copyright (c) 2026 SakuraMochi17`）。閲覧および個人的な実行検証のみ許可し、事前の書面許諾のない無断再配布・改変配布・商用利用は不可です。詳細は [`LICENSE`](LICENSE) を参照してください。
+- **サードパーティ素材**: 本体ライセンスとは分離され、各素材の原ライセンスに従います。詳細は [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) を参照してください（`main` / `v0.0.4` 時点では外部サードパーティ素材は未使用です）。

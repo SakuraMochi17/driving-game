@@ -4,11 +4,11 @@
 
 ## 1. 確定している開発体制・前提
 
-- **ソース・仕様の本拠地**: Linux 開発サーバー（Ubuntu 26.04.1 LTS）
-- **実行・3D 描画・プレイテスト環境**: Windows PC（Linux サーバー上でのリアルタイム 3D 描画は行わない）
-- **バージョン管理**: Git（`main` + 機能ブランチ、`SakuraMochi17/driving-game` Private）+ Git LFS
+- **ソース・仕様の本拠地**: Linux 開発環境（Ubuntu LTS 等）
+- **実行・3D 描画・プレイテスト環境**: Windows PC（Linux 側でのリアルタイム 3D 描画は行わない）
+- **バージョン管理**: Git（`main` / `develop` / `feature/*` / `fix/*`、`SakuraMochi17/driving-game`）+ Git LFS
 - **開発手法**: AI 支援（バイブコーディング）を中心に、仕様書ファースト・小単位・モジュール分割で進める
-- **ファイル同期**: 現時点では Git（GitHub プライベートリポジトリ + Git LFS）のみを使用（Syncthing は未導入）
+- **ファイル同期**: 現時点では Git（GitHub リポジトリ + Git LFS）のみを使用（Syncthing は未導入）
 - **空間スケール**: **1 Godot Unit = 1m** を基本とする
 
 ## 2. 正式採用したゲームエンジン・開発体制
@@ -19,11 +19,11 @@
 | :--- | :--- |
 | エンジン | **Godot Engine `4.7.2-stable`**（Standard 版・非 .NET 版） |
 | 開発言語 | **GDScript** |
-| 開発・自動テスト拠点 | Linux 開発サーバー（AI 開発 + ヘッドレス自動テスト） |
-| 同期・バージョン管理 | GitHub Private リポジトリ（`SakuraMochi17/driving-game`）+ Git LFS |
+| 開発・自動テスト拠点 | Linux 開発環境（AI 開発 + ヘッドレス自動テスト） |
+| 同期・バージョン管理 | GitHub リポジトリ（`SakuraMochi17/driving-game`）+ Git LFS |
 | 実行・プレイテスト | Windows PC 実機 |
-| レンダラー | **Compatibility Renderer (`gl_compatibility`)**（初期プロトタイプ〜v0.0.2 継続。将来必要に応じて `Forward+` を検討） |
-| 基準マイルストーン | `v0.0.1` タグ作成・`main` マージ完了。現在 `feature/driving-refinement` ブランチで `v0.0.2` 改善中 |
+| レンダラー | **Compatibility Renderer (`gl_compatibility`)**（初期プロトタイプ〜v0.0.4 継続。将来必要に応じて `Forward+` を検討） |
+| 基準マイルストーン | `main`: 安定版 `v0.0.4`（`v0.0.1` / `v0.0.3` / `v0.0.4` タグ付与済み）。最新開発版は `develop` ブランチで継続開発中 |
 
 ### 2.2 Godot 正式採用の理由
 
