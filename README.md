@@ -2,7 +2,7 @@
 
 日本に似た架空世界（福島県をモデルにした架空県）を舞台とした、3Dオープンワールド型のドライブ・ロードトリップゲームの開発リポジトリです。
 
-> **ステータス**: `v0.0.4` 実装・自動テスト通過済み（`feature/powertrain-and-audio`）— **Godot Engine `4.7.2-stable`（Standard / GDScript）正式採用**。ガソリンエンジン・4 速 AT・P/R/N/D シフト安全制御・プロシージャル車両サウンドを実装し、Linux ヘッドレス自動テスト全 33 項目通過済み（承認後に `develop` 統合・push 予定）
+> **ステータス**: `v0.0.5` 実装・自動テスト通過済み（`feature/fuel-and-refueling`）— **Godot Engine `4.7.2-stable`（Standard / GDScript）正式採用**。AT 変速制御改善・ガソリン燃料消費＆燃費/航続距離計測・簡易ガソリンスタンド＆給油システム・Xbox 基準ゲームパッド対応を実装し、Linux ヘッドレス自動テスト全 80 アサーション通過済み（承認後に `develop` 統合・push 予定）
 
 ## プロジェクト方針
 
@@ -14,7 +14,7 @@
 
 ```text
 driving-game/
-├── Game/                       # Godot 4 プロジェクト（プロトタイプ v0.0.1）
+├── Game/                       # Godot 4 プロジェクト（プロトタイプ v0.0.5）
 │   ├── project.godot           # Godot プロジェクト設定・InputMap
 │   ├── scenes/                 # ワールド・車両・UI シーン
 │   ├── scripts/                # 車両・ワールド・カメラ・UI スクリプト
@@ -29,7 +29,7 @@ driving-game/
 │   ├── DEVELOPMENT_ROADMAP.md  # 開発フェーズ案
 │   ├── ENVIRONMENT.md          # サーバー環境・ツール・同期方針の記録
 │   ├── WINDOWS_SETUP.md        # Windows PC 側の環境構築・プレイテスト手順
-│   └── PROTOTYPE_TEST.md       # プロトタイプ v0.0.1 検証結果・チェックリスト
+│   └── PROTOTYPE_TEST.md       # プロトタイプ v0.0.1〜v0.0.5 検証結果・チェックリスト
 ├── Tools/                      # 環境チェック・ヘッドレステスト実行スクリプト
 ├── Tests/                      # リポジトリ全体の検証用ディレクトリ
 ├── AGENTS.md                   # AI エージェント向け開発ルール

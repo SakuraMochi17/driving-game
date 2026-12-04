@@ -22,8 +22,8 @@
 | 開発・自動テスト拠点 | Linux 開発サーバー（AI 開発 + ヘッドレス自動テスト） |
 | 同期・バージョン管理 | GitHub Private リポジトリ（`SakuraMochi17/driving-game`）+ Git LFS |
 | 実行・プレイテスト | Windows PC 実機 |
-| レンダラー | **Compatibility Renderer (`gl_compatibility`)**（初期プロトタイプ〜v0.0.2 継続。将来必要に応じて `Forward+` を検討） |
-| 基準マイルストーン | `v0.0.1` タグ作成・`main` マージ完了。現在 `feature/driving-refinement` ブランチで `v0.0.2` 改善中 |
+| レンダラー | **Compatibility Renderer (`gl_compatibility`)**（初期プロトタイプ〜v0.0.5 継続。将来必要に応じて `Forward+` を検討） |
+| 基準マイルストーン | `v0.0.1` タグ・`main` マージ完了、`v0.0.4` Windows 実機確認済み。現在 `feature/fuel-and-refueling` ブランチで `v0.0.5` 実装・自動テスト通過済み |
 
 ### 2.2 Godot 正式採用の理由
 
@@ -39,29 +39,35 @@
 
 ## 3. アーキテクチャ設計の基本方針
 
-### 3.1 モジュール分離（v0.0.2 実装済み構造）
+### 3.1 モジュール分離（v0.0.2〜v0.0.5 実装済み構造）
 
 - **車両諸元（`Game/scripts/vehicle/vehicle_specs.gd`, `Game/resources/vehicles/*.tres`）**:
-  - 物理計算に使用する項目（重量、最大出力、最大トルク、駆動方式、最大操舵角、速度感応ステア減衰、アンチロール剛性・減衰など）と、将来用データ項目（パワートレイン種別 `GASOLINE / HEV / PHEV / BEV`、燃料タンク容量、基準燃費、バッテリー容量、基準電費）を明確に分離して保持する。将来的に車種ごとの加速性能差もリソース差し替えで表現できる。
+  - 物理計算に使用する項目（重量、最大出力、最大トルク、駆動方式、最大操舵角、速度感応ステア減衰、アンチロール剛性・減衰、転がり・空力抵抗係数、駆動力スケールなど）と、動力源・エネルギー項目（パワートレイン種別 `GASOLINE / HEV / PHEV / BEV`、燃料タンク容量、基準燃費、バッテリー容量、基準電費、サウンドプロファイル ID）を明確に分離して保持する。将来的に車種ごとの加速性能・燃費差もリソース差し替えで表現できる。
 - **入力処理（`Game/scripts/vehicle/vehicle_input_state.gd`, `vehicle_input_handler.gd`）**:
   - Godot の `InputMap` を一元管理しつつ、外部入力注入インターフェースを備えることで、ヘッドレス自動テストおよび将来の交通 AI 制御と共通化できるようにする。
+  - `v0.0.5` で Xbox 系ゲームパッド基準のアナログ入力（アクセル `0..1`・ブレーキ `0..1`・操舵 `-1..+1`）、デッドゾーン＋再スケーリング（トリガー `0.06` / 左スティック `0.12`）、キーボード⇔ゲームパッド自動切替（`get_active_input_device()`）、および `Input.joy_connection_changed` による切断時入力即時ゼロリセットを実装。`VehicleController.get_input_debug_state()` 経由でデバッグ HUD にリアルタイム出力できる。ステアリングコントローラー（ハンコン）の本格対応は将来拡張とする。
 - **車両物理制御（`Game/scripts/vehicle/vehicle_controller.gd`）**:
-  - v0.0.2 では Godot 標準の `VehicleBody3D` / `VehicleWheel3D` に加え、接地輪割合に応じたスタビライザー相当のアンチロール復元トルクおよびロール角速度ダンピングを実装（回転軸の強制固定は行わず自然なロールと衝突横転の可能性を維持）。
-  - カメラ・HUD・ワールド管理に対しては `get_speed_kmh()` / `get_shift_state()` / `get_trip_km()` / `get_driver_view_transform()` 等の公開メソッド経由でのみ接続し、**将来的に独自のレイキャスト車両物理へ置き換えやすい構造**にしている。
+  - Godot 標準の `VehicleBody3D` / `VehicleWheel3D` に加え、接地輪割合に応じたスタビライザー相当のアンチロール復元トルクおよびロール角速度ダンピングを実装（回転軸の強制固定は行わず自然なロールと衝突横転の可能性を維持）。
+  - カメラ・HUD・ワールド管理・施設に対しては `get_speed_kmh()` / `get_display_speed_kmh()` / `get_shift_state()` / `get_trip_km()` / `get_fuel_system()` / `set_refueling_locked()` / `get_input_debug_state()` / `get_driver_view_transform()` 等の公開メソッド経由でのみ接続し、**将来的に独自のレイキャスト車両物理へ置き換えやすい構造**にしている。
 - **表示処理（`Game/scripts/vehicle/vehicle_visuals.gd`）**:
   - 車体・車輪・ライト・簡易インテリア（ダッシュボード・メーターフード・操舵連動ステアリングホイール）の描画を物理制御から分離。
   - **表示レイヤー分離**: `Layer 1`（共通描画：ボディ、ボンネット、屋根、ピラー、簡易内装、車輪）と `Layer 2`（後方追従カメラ専用の半透明ガラス等）に分離し、運転席視点の視界遮蔽を防止している。
 - **カメラ（`Game/scripts/player/follow_camera.gd`, `compact_car.tscn` 内 `DriverSeatMarker/DriverCameraRig/DriverCamera`）**:
   - 後方追従カメラ（`Chase`）は車両と独立配置して滑らかに追従する。
   - 運転席カメラ（`Driver`）は車両ローカルの専用アンカー（`DriverSeatMarker/DriverCameraRig/DriverCamera`）に固定配置し、視点切替時にアクティブカメラを切り替えることで遅延追従・物理/描画フレーム差による振動を排除。将来の首振り・ミラー確認・頭部揺れは `DriverCameraRig` のローカルオフセットで拡張可能。
-- **パワートレイン・変速機・サウンドのモジュール分離（v0.0.4）**:
-  - `Game/scripts/vehicle/powertrain/`: `PowertrainBase` / `GasolineEngine`、`TransmissionBase` / `AutomaticTransmission` により、将来のディーゼル / HEV / シリーズ式ハイブリッド / PHEV / BEV および CVT / MT / 電動車減速機構へ差し替え可能な構造を採用。
-  - `Game/scripts/vehicle/audio/vehicle_audio_controller.gd`: `AudioStreamGenerator` による完全プロシージャル合成（外部音源不要・ライセンス問題なし）。`VehicleSpecs.sound_profile_id` により車種・動力源ごとのサウンド差し替えに対応可能。
+- **パワートレイン・変速機・燃料・サウンドのモジュール分離（v0.0.4〜v0.0.5）**:
+  - `Game/scripts/vehicle/powertrain/`: `PowertrainBase` / `GasolineEngine`、`TransmissionBase` / `AutomaticTransmission` に加え、`v0.0.5` で `FuelSystem`（`fuel_system.gd`、`FuelType { GASOLINE, DIESEL, HYBRID_GASOLINE, ELECTRIC }`）を独立モジュールとして追加。将来のディーゼル / HEV / シリーズ式ハイブリッド / PHEV / BEV および CVT / MT / 電動車減速機構へ差し替え可能な構造を維持。
+  - `AutomaticTransmission` はギア別車速・回転数マップ、アクセル開度平滑化、全開保持キックダウン判定、平坦巡航バイアス、停止時即 D1 復帰を備え、キーボード（0%/100%）とアナログペダル双方で自然に動作する。
+  - `Game/scripts/vehicle/audio/vehicle_audio_controller.gd`: 現段階は `AudioStreamGenerator` による完全プロシージャル合成（外部音源不要・ライセンス問題なし）を維持しつつ、将来の実車録音音源・車種固有音源への差し替えに対応できる `VehicleSpecs.sound_profile_id` 設計を維持している。
 - **速度表示・灯火類の分離（v0.0.3〜v0.0.4）**:
   - 物理速度（`get_speed_kmh()`）と HUD 表示補正速度（`get_display_speed_kmh()`：水平速度ベースのヒステリシス停止判定）を分離し、停車時のサスペンション微振動による `0↔1 km/h` ちらつきとトリップ誤加算を防止。
   - 物理制動力と灯火類制御を分離し、フットブレーキ・パーキングブレーキ単独・併用・後退を区別するとともに、将来の EV 回生ブレーキ / ACC 減速からの点灯要求フック（`set_assist_brake_light_request()`）を用意している。
-- **ワールド構造（`Game/scripts/world/test_world_builder.gd`, `world_manager.gd`）**:
-  - 道路・坂道・建物・障害物を再利用可能な生成関数で構成し、将来のチャンク分割読み込みを意識した `WorldChunk_0_0` 配下に配置する。
+- **ワールド構造・施設・経済/時間連携・ポーズ制御（v0.0.5）**:
+  - 道路・坂道・建物・障害物・簡易ガソリンスタンド（`TestWorldBuilder`）を再利用可能な生成関数で構成し、将来のチャンク分割読み込みを意識した `WorldChunk_0_0` 配下に配置する。
+  - `Game/scripts/world/fuel_station.gd`（`FuelStation`）は、給油エリア判定・給油 5 条件・シミュレーション時間ベース給油セッション・車両ロック制御を担うとともに、将来の所持金・時間システムを疎結合に接続するためのシグナル（`refuel_started`, `refuel_progress_updated`, `refuel_completed`, `refuel_cancelled`）およびオプションコールバックフック（`payment_validator`, `economy_settlement_hook`, `time_advance_hook`）を提供する。
+  - **ポーズ境界の明示**: `WorldManager` と `DrivingHud` のみ `PROCESS_MODE_ALWAYS` を維持し、`PlayerVehicle`・`TestWorldGeometry`（配下の `FuelStation` 含む）・`FollowCamera` へ `PROCESS_MODE_PAUSABLE` を明示設定することで、ポーズ中の物理演算・燃料消費・給油進行の完全停止を保証する。
+- **HUD・給油 UI・デバッグ表示（`Game/scripts/ui/driving_hud.gd`, `driving_hud.tscn`）**:
+  - 速度・RPM・シフト・ギア・エンジン状態に加え、`v0.0.5` で燃料計・瞬間燃費（停車時 `L/h`・燃料カット時 `FUEL CUT`）・平均燃費・推定航続距離・残量警告・給油エリア案内バナー・給油 UI パネル・デバッグ入力状態（開度 %・操舵・デバイス名）・開発用消費倍率表示を統合。1280×720 解像度でパネル同士が重ならないレイアウトへ調整済み。
 
 ## 4. 既知の制約と将来の技術課題
 
@@ -89,3 +95,5 @@
 - **車両物理モデルの最終方針**（`VehicleBody3D` 継続チューニング vs 独自レイキャスト車両物理）
 - **地形・道路アセット制作パイプライン**（ハイトマップ・スプライン道路生成・Blender 連携）
 - **セーブデータのフォーマット**（JSON / SQLite / Godot ConfigFile・Resource）
+- **ステアリングコントローラー（ハンコン）の本格対応方針**（FFB・900° 舵角・ペダル軸校正・対応機種範囲）
+- **車両サウンドの本格音源方式**（録音サンプル・クロスフェード合成・車種別プロファイルの制作パイプライン）
