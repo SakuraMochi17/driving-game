@@ -18,7 +18,11 @@ var _mat_building_roof: StandardMaterial3D
 var _mat_cone_orange: StandardMaterial3D
 var _mat_metal: StandardMaterial3D
 var _mat_guardrail: StandardMaterial3D
+var _mat_station_red: StandardMaterial3D
+var _mat_station_white: StandardMaterial3D
+var _mat_station_dark: StandardMaterial3D
 var _is_built: bool = false
+var _fuel_station: FuelStation
 
 
 func _ready() -> void:
@@ -42,6 +46,11 @@ func build_world() -> void:
 	_build_gentle_slope_course(chunk_root)
 	_build_obstacles_and_markers(chunk_root)
 	_build_simple_buildings(chunk_root)
+	_build_fuel_station(chunk_root)
+
+
+func get_fuel_station() -> FuelStation:
+	return _fuel_station
 
 
 func _init_materials() -> void:
@@ -56,6 +65,9 @@ func _init_materials() -> void:
 	_mat_cone_orange = _make_mat(Color(0.95, 0.36, 0.08), 0.55)
 	_mat_metal = _make_mat(Color(0.42, 0.45, 0.48), 0.45, 0.5)
 	_mat_guardrail = _make_mat(Color(0.76, 0.78, 0.80), 0.40, 0.4)
+	_mat_station_red = _make_mat(Color(0.84, 0.16, 0.14), 0.48, 0.1)
+	_mat_station_white = _make_mat(Color(0.94, 0.94, 0.92), 0.55)
+	_mat_station_dark = _make_mat(Color(0.16, 0.18, 0.22), 0.65)
 
 
 func _make_mat(color: Color, roughness: float = 0.8, metallic: float = 0.0) -> StandardMaterial3D:
@@ -239,6 +251,112 @@ func _build_simple_buildings(parent: Node3D) -> void:
 	# 5. 南側の住宅風ブロック
 	_add_building(buildings, "HouseSouth1", Vector3(-24.0, 0.0, -56.0), Vector3(10.0, 5.5, 9.0), _mat_building_a)
 	_add_building(buildings, "HouseSouth2", Vector3(-24.0, 0.0, -72.0), Vector3(10.0, 5.5, 9.0), _mat_building_b)
+
+
+func _build_fuel_station(parent: Node3D) -> void:
+	# 開発用ガソリンスタンド（メイン南北道路・東西幹線交差点手前の東側ロードサイド）
+	# 中心 (22.0, 0.0, 58.0): WarehouseEast(z<=41), LampEast_50(6.8,0,50), MainEastWest(z=75..85) と非干渉
+	var station := FuelStation.new()
+	station.name = "FuelStation"
+	station.position = Vector3(22.0, 0.0, 58.0)
+	station.station_id = "station_central_01"
+	station.station_name = "Kaze Central Gas Station"
+	parent.add_child(station)
+	_fuel_station = station
+
+	# 1. 舗装エプロン＆南北・東西道路への接続アプローチ（視覚レイヤー、段差なし）
+	_add_visual_box(station, "StationApron", Vector3(22.0, 0.02, 22.0), Vector3(0.0, 0.01, 0.0), _mat_concrete)
+	# MainNorthSouth (x = +5) からの接続アプローチ (x = 5..11, z = 52..68)
+	_add_visual_box(station, "ApproachWest", Vector3(6.2, 0.02, 16.0), Vector3(-14.0, 0.01, 2.0), _mat_asphalt)
+	# MainEastWest (z = 75) からの接続アプローチ (x = 14..26, z = 69..75)
+	_add_visual_box(station, "ApproachNorth", Vector3(12.0, 0.02, 6.2), Vector3(-2.0, 0.01, 14.0), _mat_asphalt)
+
+	# 2. 給油レーン路面マーカー（西レーン x=-2.7 / 東レーン x=+2.7）
+	for lane_idx in range(2):
+		var lx: float = -2.7 if lane_idx == 0 else 2.7
+		var tag: String = "West" if lane_idx == 0 else "East"
+		_add_visual_box(station, "LaneLineL_%s" % tag, Vector3(0.14, 0.01, 6.2), Vector3(lx - 1.4, 0.025, 0.0), _mat_line_yellow)
+		_add_visual_box(station, "LaneLineR_%s" % tag, Vector3(0.14, 0.01, 6.2), Vector3(lx + 1.4, 0.025, 0.0), _mat_line_yellow)
+		_add_visual_box(station, "LaneStopF_%s" % tag, Vector3(2.94, 0.01, 0.18), Vector3(lx, 0.025, 3.0), _mat_line_yellow)
+		_add_visual_box(station, "LaneStopB_%s" % tag, Vector3(2.94, 0.01, 0.18), Vector3(lx, 0.025, -3.0), _mat_line_yellow)
+
+	# 3. キャノピー（屋根）＋ 赤いアクセント帯（プリミティブ形状）
+	_add_visual_box(station, "CanopyMain", Vector3(12.2, 0.65, 11.2), Vector3(0.0, 4.75, 0.0), _mat_station_white)
+	_add_visual_box(station, "CanopyStripe", Vector3(12.4, 0.28, 11.4), Vector3(0.0, 4.92, 0.0), _mat_station_red)
+
+	# 4. キャノピー支柱 4 本（衝突あり・車両が余裕で通過できる間隔 9.6m x 8.8m）
+	var pillar_coords: Array[Vector3] = [
+		Vector3(-4.8, 2.25, -4.4),
+		Vector3(-4.8, 2.25, 4.4),
+		Vector3(4.8, 2.25, -4.4),
+		Vector3(4.8, 2.25, 4.4),
+	]
+	for i in range(pillar_coords.size()):
+		_add_static_box(station, "CanopyPillar_%d" % i, Vector3(0.45, 4.5, 0.45), pillar_coords[i], _mat_station_white)
+		_add_visual_box(station, "PillarBase_%d" % i, Vector3(0.56, 0.8, 0.56), Vector3(pillar_coords[i].x, 0.4, pillar_coords[i].z), _mat_station_red)
+
+	# 5. 中央給油アイランド＆給油機 2 台（衝突あり）
+	_add_static_box(station, "PumpIsland", Vector3(1.3, 0.22, 6.4), Vector3(0.0, 0.11, 0.0), _mat_concrete)
+	for pump_idx in range(2):
+		var pz: float = -1.75 if pump_idx == 0 else 1.75
+		var pump_body := _add_static_box(
+			station,
+			"FuelPump_%d" % (pump_idx + 1),
+			Vector3(0.82, 1.65, 0.72),
+			Vector3(0.0, 1.045, pz),
+			_mat_station_white
+		)
+		_add_visual_box(pump_body, "PumpTop", Vector3(0.86, 0.26, 0.76), Vector3(0.0, 0.72, 0.0), _mat_station_red)
+		_add_visual_box(pump_body, "PumpScreenW", Vector3(0.04, 0.36, 0.46), Vector3(-0.42, 0.22, 0.0), _mat_station_dark)
+		_add_visual_box(pump_body, "PumpScreenE", Vector3(0.04, 0.36, 0.46), Vector3(0.42, 0.22, 0.0), _mat_station_dark)
+
+	# 6. サービスオフィス小建物（東側奥・衝突あり）
+	_add_building(station, "StationOffice", Vector3(8.2, 0.0, 0.0), Vector3(4.2, 3.6, 8.4), _mat_station_white)
+	_add_visual_box(station, "OfficeAccent", Vector3(4.35, 0.32, 8.55), Vector3(8.2, 3.35, 0.0), _mat_station_red)
+
+	# 7. 価格看板サインポール（道路側から目立つ南西角・衝突あり）
+	var sign_pos := Vector3(-8.5, 0.0, -7.5)
+	_add_static_box(station, "SignPole", Vector3(0.32, 5.4, 0.32), sign_pos + Vector3(0.0, 2.7, 0.0), _mat_metal)
+	_add_static_box(station, "SignBoard", Vector3(2.2, 2.6, 0.36), sign_pos + Vector3(0.0, 4.4, 0.0), _mat_station_red)
+	_add_visual_box(station, "SignFaceS", Vector3(1.9, 1.8, 0.04), sign_pos + Vector3(0.0, 4.2, -0.19), _mat_station_white)
+	_add_visual_box(station, "SignFaceN", Vector3(1.9, 1.8, 0.04), sign_pos + Vector3(0.0, 4.2, 0.19), _mat_station_white)
+
+	var sign_label_s := Label3D.new()
+	sign_label_s.name = "SignLabelSouth"
+	sign_label_s.text = "GAS STATION\nREGULAR\n¥175 / L"
+	sign_label_s.pixel_size = 0.008
+	sign_label_s.font_size = 44
+	sign_label_s.modulate = Color(0.12, 0.14, 0.18)
+	sign_label_s.position = sign_pos + Vector3(0.0, 4.2, -0.23)
+	sign_label_s.rotation_degrees.y = 180.0
+	station.add_child(sign_label_s)
+
+	var sign_label_n := Label3D.new()
+	sign_label_n.name = "SignLabelNorth"
+	sign_label_n.text = "GAS STATION\nREGULAR\n¥175 / L"
+	sign_label_n.pixel_size = 0.008
+	sign_label_n.font_size = 44
+	sign_label_n.modulate = Color(0.12, 0.14, 0.18)
+	sign_label_n.position = sign_pos + Vector3(0.0, 4.2, 0.23)
+	station.add_child(sign_label_n)
+
+	# 8. 給油可能エリア Area3D（両レーンを覆う 11.0m x 4.0m x 10.6m）
+	var zone := Area3D.new()
+	zone.name = "RefuelZone"
+	zone.position = Vector3(0.0, 2.0, 0.0)
+	zone.monitoring = true
+	zone.monitorable = false
+
+	var zone_col := CollisionShape3D.new()
+	zone_col.name = "ZoneShape"
+	var zone_box := BoxShape3D.new()
+	var zone_half := Vector3(5.5, 2.0, 5.3)
+	zone_box.size = zone_half * 2.0
+	zone_col.shape = zone_box
+	zone.add_child(zone_col)
+
+	station.add_child(zone)
+	station.set_refuel_zone(zone, zone_half)
 
 
 ## -----------------------------------------------------------------------------
