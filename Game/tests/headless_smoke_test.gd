@@ -1,12 +1,13 @@
 extends SceneTree
-## Linux ヘッドレス環境向け 自動物理シミュレーション・全回帰＆v0.0.5検証テスト
-## v0.0.1〜v0.0.4 の全回帰観点（v0.0.3 の 38 アサーション観点 + v0.0.4 の 33 アサーション観点）を
-## すべて維持・復元したうえで、v0.0.5 の以下を網羅検証する:
-##   - AT 変速制御改善（25%/50%/75%/100% 比較、平坦 60〜70km/h 4速巡航、キーボード断続巡航、キックダウン、急停車後D1復帰）
-##   - 燃料消費・燃費・航続距離（停止/ポーズ/アイドル/負荷差/空ぶかし/エンブレ燃料カット/枯渇停止/始動拒否/リセット非回復/開発機能）
-##   - ガソリンスタンド・給油システム（エリア/5条件判定/指定量/上限クランプ/給油中ロック/途中キャンセル/満タン/経済時間フック/再始動）
-##   - ゲームパッド対応（Xbox 基準 InputMap バインド、アナログ/デッドゾーン、切断時リセット、デバイス切替、デバッグ入力 HUD）
-##   - 音声処理エラーなし＆パラメータ変化
+## Linux ヘッドレス環境向け 自動物理シミュレーション・全回帰＆v0.0.6統合検証テスト
+## v0.0.1〜v0.0.5 の全 80 アサーション相当の回帰範囲を完全維持したうえで、v0.0.6 の以下を網羅検証する:
+##   - タイトル画面起動・セーブ有無/破損時挙動・設定画面・日本語フォント・日英翻訳＆全キー欠落検査
+##   - 音量 0〜100% 即時反映（0% 完全無音）・ポーズ/メニュー中の運転入力遮断・詳細 HUD 切替 (F3)
+##   - ゲーム内時計 (4倍速・Engine.time_scale=1.0・物理/燃料分離・ポーズ停止・架空暦境界・時間スキップ・給油重複加算防止)
+##   - 昼夜サイクル (太陽仰角/強度/空色/月・星/ガソリンスタンド夜間照明)
+##   - エンジンブレーキ軽微改善 (60km/h→5.0s 実測・燃料カット維持) & ヘッドライト/テールランプ独立制御
+##   - 経済システム (初期 30,000円・収支・残高不足・重複 tx_id 拒否・給油決済整合・キャンセル決済・所持金上限・オートセーブ)
+##   - セーブ/ロード (一時ディレクトリ分離・安全復元・一時ファイル中断保護・破損 JSON 非上書き・未知 schema_version 拒否・給油/走行中拒否)
 
 var _failures: Array[String] = []
 var _pass_count: int = 0
@@ -238,9 +239,198 @@ func _has_key_binding(action_name: String, expected_physical_keycode: int) -> bo
 	return false
 
 
-func _run_all_tests() -> void:
-	print("=== Headless Full Regression & v0.0.5 Verification Start ===")
+func _collect_gd_files_recursive(dir_path: String, out_files: Array[String]) -> void:
+	var d: DirAccess = DirAccess.open(dir_path)
+	if d == null:
+		return
+	d.list_dir_begin()
+	var fname: String = d.get_next()
+	while fname != "":
+		if not fname.begins_with("."):
+			var full: String = dir_path.path_join(fname)
+			if d.current_is_dir():
+				_collect_gd_files_recursive(full, out_files)
+			elif fname.ends_with(".gd"):
+				out_files.append(full)
+		fname = d.get_next()
+	d.list_dir_end()
 
+
+func _audit_translations_csv() -> Dictionary:
+	var csv_path: String = "res://assets/i18n/translations.csv"
+	var keys_map: Dictionary = {}
+	var empty_entries: Array[String] = []
+	var duplicate_keys: Array[String] = []
+	var format_mismatches: Array[String] = []
+	var missing_referenced: Array[String] = []
+
+	var f: FileAccess = FileAccess.open(csv_path, FileAccess.READ)
+	if f == null:
+		return {"ok": false, "error": "cannot_open_csv"}
+
+	var fmt_regex := RegEx.new()
+	fmt_regex.compile("%(?:%|\\+?\\-?#?0? ?\\d*(?:\\.\\d+)?[sdifxXo])")
+
+	var header: PackedStringArray = f.get_csv_line()
+	var header_ok: bool = header.size() >= 3 and header[0].strip_edges() == "keys" and header[1].strip_edges() == "ja" and header[2].strip_edges() == "en"
+	while not f.eof_reached():
+		var row: PackedStringArray = f.get_csv_line()
+		if row.size() == 0 or (row.size() == 1 and row[0].strip_edges() == ""):
+			continue
+		var k: String = row[0].strip_edges()
+		if k == "":
+			continue
+		if keys_map.has(k):
+			duplicate_keys.append(k)
+		var ja_val: String = row[1].strip_edges() if row.size() > 1 else ""
+		var en_val: String = row[2].strip_edges() if row.size() > 2 else ""
+		if ja_val == "" or en_val == "":
+			empty_entries.append(k)
+		var ja_fmts: Array[String] = []
+		for fm in fmt_regex.search_all(ja_val):
+			ja_fmts.append(fm.get_string(0))
+		var en_fmts: Array[String] = []
+		for fm in fmt_regex.search_all(en_val):
+			en_fmts.append(fm.get_string(0))
+		if ja_fmts != en_fmts:
+			format_mismatches.append(k)
+		keys_map[k] = {"ja": ja_val, "en": en_val}
+	f.close()
+
+	# 全スクリプトの tr("LITERAL_KEY") および動的参照キー定数（WEEKDAY_/SEASON_/FEEDBACK_/REFUEL_ERR_/SAVE_ERR_/LOAD_ERR_）を検査
+	var gd_files: Array[String] = []
+	_collect_gd_files_recursive("res://scripts", gd_files)
+	var tr_regex := RegEx.new()
+	tr_regex.compile("tr\\(\"([A-Z0-9_]+)\"\\)")
+	var dyn_regex := RegEx.new()
+	dyn_regex.compile("\"((?:WEEKDAY|SEASON|FEEDBACK|REFUEL_ERR|SAVE_ERR|LOAD_ERR)_[A-Z0-9_]+)\"")
+	for gd_path in gd_files:
+		var sf: FileAccess = FileAccess.open(gd_path, FileAccess.READ)
+		if sf == null:
+			continue
+		var src: String = sf.get_as_text()
+		sf.close()
+		for m in tr_regex.search_all(src):
+			var ref_key: String = m.get_string(1)
+			if not keys_map.has(ref_key) and not missing_referenced.has(ref_key):
+				missing_referenced.append(ref_key)
+		for dm in dyn_regex.search_all(src):
+			var dyn_key: String = dm.get_string(1)
+			if not keys_map.has(dyn_key) and not missing_referenced.has(dyn_key):
+				missing_referenced.append(dyn_key)
+
+	return {
+		"ok": header_ok and empty_entries.is_empty() and duplicate_keys.is_empty() and format_mismatches.is_empty() and missing_referenced.is_empty() and keys_map.size() >= 100,
+		"header_ok": header_ok,
+		"key_count": keys_map.size(),
+		"empty_entries": empty_entries,
+		"duplicate_keys": duplicate_keys,
+		"format_mismatches": format_mismatches,
+		"missing_referenced": missing_referenced,
+	}
+
+
+func _cleanup_temp_dir(dir_path: String) -> void:
+	var abs_dir: String = ProjectSettings.globalize_path(dir_path) if dir_path.begins_with("user://") else dir_path
+	if not DirAccess.dir_exists_absolute(abs_dir):
+		return
+	var d: DirAccess = DirAccess.open(abs_dir)
+	if d != null:
+		d.list_dir_begin()
+		var fname: String = d.get_next()
+		while fname != "":
+			if not fname.begins_with("."):
+				var fp: String = abs_dir.path_join(fname)
+				if not d.current_is_dir():
+					DirAccess.remove_absolute(fp)
+			fname = d.get_next()
+		d.list_dir_end()
+	DirAccess.remove_absolute(abs_dir)
+
+
+func _run_all_tests() -> void:
+	print("=== Headless Full Regression & v0.0.6 Verification Start ===")
+
+	var tmp_test_dir: String = "user://tmp_headless_test_v006_%d" % Time.get_ticks_usec()
+	var tmp_save_dir: String = tmp_test_dir + "/saves"
+	var tmp_settings_path: String = tmp_test_dir + "/settings.cfg"
+
+	# =========================================================================
+	# Part H0: タイトル画面・日本語フォント・翻訳テーブル全キー欠落検査（v0.0.6）
+	# =========================================================================
+	var title_packed: PackedScene = load("res://scenes/ui/title_screen.tscn") as PackedScene
+	_assert(title_packed != null, "Load title_screen scene", "res://scenes/ui/title_screen.tscn")
+	if title_packed != null:
+		var title_node: TitleScreen = title_packed.instantiate() as TitleScreen
+		root.add_child(title_node)
+		await process_frame
+		await process_frame
+		var t_save: SaveManager = title_node.get_save_manager()
+		var t_set: SettingsManager = title_node.get_settings_manager()
+		t_save.set_save_dir_override(tmp_save_dir)
+		t_set.set_settings_path_override(tmp_settings_path)
+		title_node.refresh_texts()
+		var no_save_disabled: bool = not title_node.is_continue_enabled()
+
+		# 一時セーブ作成後: Continue 有効 & New Game 押下で確認ダイアログ表示
+		var dummy_payload: Dictionary = t_save.build_save_payload(
+			{"balance_yen": 25000, "transaction_history": [], "recorded_tx_ids": [], "next_tx_seq": 0},
+			{"year": 1, "month": 7, "day": 2, "hour": 10, "minute": 0, "second": 0, "time_of_day_sec": 36000.0, "total_elapsed_game_seconds": 7200.0, "time_scale": 4.0},
+			{"owned_vehicle_id": "owned_compact_01", "vehicle_id": "compact_gasoline_01", "position": {"x": 0.0, "y": 0.25, "z": 0.0}, "rotation_euler": {"x": 0.0, "y": 0.0, "z": 0.0}}
+		)
+		t_save.save_game(dummy_payload)
+		title_node.refresh_texts()
+		var with_save_enabled: bool = title_node.is_continue_enabled()
+		title_node.request_new_game()
+		var confirm_shown: bool = title_node.is_confirm_dialog_visible()
+
+		# 破損セーブ時は Continue がエラー案内を出し既存ファイルを上書きしない
+		var bad_content: String = "{corrupted_title_test"
+		var bf: FileAccess = FileAccess.open(t_save.get_save_path(), FileAccess.WRITE)
+		if bf != null:
+			bf.store_string(bad_content)
+			bf.close()
+		var cont_corrupt: bool = title_node.request_continue()
+		var corrupt_msg: String = title_node.get_status_message()
+		var rf: FileAccess = FileAccess.open(t_save.get_save_path(), FileAccess.READ)
+		var preserved_text: String = rf.get_as_text() if rf != null else ""
+		if rf != null:
+			rf.close()
+
+		_assert(
+			no_save_disabled and with_save_enabled and confirm_shown and not cont_corrupt and corrupt_msg != "" and preserved_text == bad_content,
+			"TitleScreen handles no-save, continue, new-game confirm dialog, and corrupted save protection",
+			"no_save_off=%s, with_save_on=%s, confirm=%s, corrupt_rejected=%s" % [str(no_save_disabled), str(with_save_enabled), str(confirm_shown), str(not cont_corrupt)]
+		)
+		t_save.delete_save()
+		title_node.queue_free()
+		await process_frame
+
+	# 日本語フォントロード＆グリフ確認 + translations.csv 全キー欠落監査
+	var jp_font: FontFile = load("res://assets/fonts/BIZUDGothic-Regular.ttf") as FontFile
+	var has_jp_glyphs: bool = jp_font != null and jp_font.has_char(ord("あ")) and jp_font.has_char(ord("燃")) and jp_font.has_char(ord("円"))
+	_assert(
+		jp_font != null and has_jp_glyphs,
+		"Bundled open-source Japanese font (BIZUDGothic-Regular.ttf) loads with JP glyphs",
+		"loaded=%s, jp_glyphs=%s" % [str(jp_font != null), str(has_jp_glyphs)]
+	)
+
+	var i18n_audit: Dictionary = _audit_translations_csv()
+	_assert(
+		bool(i18n_audit.get("ok", false)),
+		"translations.csv has zero missing/empty/duplicate/format-mismatch keys and covers all tr()/dynamic references",
+		"keys=%d, empty=%d, dup=%d, fmt_err=%s, missing_ref=%s" % [
+			int(i18n_audit.get("key_count", 0)),
+			(i18n_audit.get("empty_entries", []) as Array).size(),
+			(i18n_audit.get("duplicate_keys", []) as Array).size(),
+			str(i18n_audit.get("format_mismatches", [])),
+			str(i18n_audit.get("missing_referenced", [])),
+		]
+	)
+
+	# =========================================================================
+	# メインワールド起動 & 一時セーブ/設定ディレクトリへ分離（実 user:// 非汚染）
+	# =========================================================================
 	var main_packed: PackedScene = load("res://scenes/world/main_test_world.tscn") as PackedScene
 	_assert(main_packed != null, "Load main scene", "res://scenes/world/main_test_world.tscn")
 	if main_packed == null:
@@ -263,12 +453,27 @@ func _run_all_tests() -> void:
 	var audio: VehicleAudioController = vehicle.get_audio_controller() if vehicle != null else null
 	var fuel_sys: FuelSystem = vehicle.get_fuel_system() if vehicle != null else null
 	var station: FuelStation = world.get_fuel_station()
+	var clock: GameClock = world.get_game_clock()
+	var day_night: DayNightController = world.get_day_night_controller()
+	var economy: EconomySystem = world.get_economy_system()
+	var save_mgr: SaveManager = world.get_save_manager()
+	var settings_mgr: SettingsManager = world.get_settings_manager()
+
+	# 実セーブ・実設定の汚染を完全防止
+	save_mgr.set_save_dir_override(tmp_save_dir)
+	settings_mgr.set_settings_path_override(tmp_settings_path)
+	settings_mgr.reset_to_defaults()
+	settings_mgr.apply_to_audio(audio)
 
 	_assert(vehicle != null, "Vehicle node spawned")
 	_assert(camera != null, "FollowCamera node spawned")
 	_assert(hud != null, "DrivingHud node spawned")
 	_assert(audio != null and audio.get_debug_state()["initialized"], "VehicleAudioController initialized")
-	_assert(fuel_sys != null and station != null, "FuelSystem and FuelStation initialized", "station=%s" % (station.station_name if station != null else "null"))
+	_assert(
+		fuel_sys != null and station != null and clock != null and day_night != null and economy != null and save_mgr != null and settings_mgr != null,
+		"All v0.0.6 core managers (Fuel/Station/Clock/DayNight/Economy/Save/Settings) initialized",
+		"station=%s, balance=%d, time=%s" % [station.station_name, economy.get_balance_yen(), clock.get_formatted_time()]
+	)
 	if vehicle == null or fuel_sys == null or station == null:
 		_finish()
 		return
@@ -278,7 +483,7 @@ func _run_all_tests() -> void:
 	# =========================================================================
 	await _step_physics_frames(30)
 	var initial_pos: Vector3 = vehicle.global_position
-	_assert(Engine.physics_ticks_per_second == 60, "Physics tick rate remains 60Hz", "tps=%d" % Engine.physics_ticks_per_second)
+	_assert(Engine.physics_ticks_per_second == 60 and is_equal_approx(Engine.time_scale, 1.0), "Physics tick rate remains 60Hz and Engine.time_scale remains 1.0", "tps=%d, time_scale=%.2f" % [Engine.physics_ticks_per_second, Engine.time_scale])
 	_assert(
 		initial_pos.y > -0.2 and initial_pos.y < 2.0 and initial_pos.distance_to(Vector3(0, 0.2, 0)) < 2.0 and vehicle.get_grounded_wheel_count() == 4,
 		"Vehicle initial spawn & settle on ground (regression)",
@@ -329,9 +534,9 @@ func _run_all_tests() -> void:
 	await _step_physics_frames(2)
 	var illegal_leave_p: bool = vehicle.request_shift_towards_d()
 	_assert(
-		not illegal_leave_p and vehicle.get_shift_position_name() == "P" and vehicle.get_shift_feedback() != "",
-		"Shifting out of P without foot brake is rejected",
-		"shift=%s, feedback=%s" % [vehicle.get_shift_position_name(), vehicle.get_shift_feedback()]
+		not illegal_leave_p and vehicle.get_shift_position_name() == "P" and vehicle.get_shift_feedback() != "" and vehicle.get_shift_feedback_key() == "FEEDBACK_PRESS_BRAKE_FOR_P",
+		"Shifting out of P without foot brake is rejected with feedback key",
+		"shift=%s, key=%s" % [vehicle.get_shift_position_name(), vehicle.get_shift_feedback_key()]
 	)
 
 	# エンジン停止中に D へ入れてアクセルを踏んでも駆動力が遮断される
@@ -364,6 +569,7 @@ func _run_all_tests() -> void:
 	var fuel_idle_start: float = fuel_sys.get_fuel_l()
 	await _step_physics_frames(120)
 	await process_frame
+	await process_frame
 	var fuel_idle_consumed_ml: float = (fuel_idle_start - fuel_sys.get_fuel_l()) * 1000.0
 	var idle_l_per_h: float = fuel_sys.get_idle_consumption_l_per_h()
 	var hud_econ_idle: String = hud.get_displayed_economy_text()
@@ -373,7 +579,7 @@ func _run_all_tests() -> void:
 		"consumed_2s=%.3fmL, rate=%.3fL/h, hud=%s" % [fuel_idle_consumed_ml, idle_l_per_h, hud_econ_idle]
 	)
 
-	# P レンジでの空ぶかし & レブリミット検証 + 車両固定 + 空ぶかし燃料消費増加
+	# P レンジでの空ぶかし & レブリミット検証 + 車両固定 + 空ぶかし燃料消費増加 + オーディオ応答
 	var pos_p_rev: Vector3 = vehicle.global_position
 	var fuel_p_rev_start: float = fuel_sys.get_fuel_l()
 	vehicle.set_external_input(1.0, 0.0, 0.0, false)
@@ -414,7 +620,7 @@ func _run_all_tests() -> void:
 		"dist=%.4fm, p_lock=%s, rev_consumed=%.3fmL (%.2fL/h)" % [dist_n_test, str(vehicle.is_parking_locked()), n_rev_consumed_ml, n_rev_l_per_h]
 	)
 
-	# 停車時の無入力速度表示ちらつきゼロ（v0.0.3 #15 復元）
+	# 停車時の無入力速度表示ちらつきゼロ（v0.0.3 #15）
 	vehicle.set_external_input(0.0, 0.0, 0.0, false)
 	await _step_physics_frames(20)
 	var idle_nonzero_frames: int = 0
@@ -428,7 +634,7 @@ func _run_all_tests() -> void:
 		"nonzero=%d/60, phys_speed=%.3fkm/h" % [idle_nonzero_frames, vehicle.get_speed_kmh()]
 	)
 
-	# N レンジでパーキングブレーキ単独使用: 独立性・ドリフトなし・トリップ非増加・ランプ消灯・HUD警告灯ON（v0.0.3 #16 + v0.0.4）
+	# N レンジでパーキングブレーキ単独使用
 	var pos_pb_start: Vector3 = vehicle.global_position
 	var trip_pb_start: float = vehicle.get_trip_m()
 	vehicle.set_external_input(0.0, 0.0, 0.0, true)
@@ -437,6 +643,7 @@ func _run_all_tests() -> void:
 		await physics_frame
 		if int(roundf(vehicle.get_display_speed_kmh())) != 0:
 			pb_nonzero_frames += 1
+	await process_frame
 	await process_frame
 	var pb_drift_m: float = Vector2(vehicle.global_position.x - pos_pb_start.x, vehicle.global_position.z - pos_pb_start.z).length()
 	var trip_pb_delta_m: float = vehicle.get_trip_m() - trip_pb_start
@@ -467,7 +674,6 @@ func _run_all_tests() -> void:
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -140.0), 0.0)
 	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
 
-	# クリープ現象
 	var pos_creep_start: Vector3 = vehicle.global_position
 	var fwd_creep: Vector3 = vehicle.get_forward_direction()
 	vehicle.set_external_input(0.0, 0.0, 0.0, false)
@@ -480,7 +686,7 @@ func _run_all_tests() -> void:
 		"dist=%.2fm, speed=%.2fkm/h" % [creep_dist_m, creep_speed_kmh]
 	)
 
-	# 低速移動時の速度表示（v0.0.3 #18 復元）
+	# 低速移動時の速度表示（v0.0.3 #18）
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -150.0), 0.0)
 	vehicle.set_external_input(0.25, 0.0, 0.0, false)
 	await _step_physics_frames(60)
@@ -491,7 +697,7 @@ func _run_all_tests() -> void:
 		"display=%.2fkm/h, phys=%.2fkm/h" % [low_disp_kmh, vehicle.get_speed_kmh()]
 	)
 
-	# Dレンジ前進加速（2.0秒）— 従来加速感からの大幅逸脱がないことを確認
+	# Dレンジ前進加速（2.0秒）
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -180.0), 0.0)
 	var pos_d_start: Vector3 = vehicle.global_position
 	var fwd_d: Vector3 = vehicle.get_forward_direction()
@@ -519,7 +725,7 @@ func _run_all_tests() -> void:
 		"road_gain=%.3f, wind_gain=%.3f" % [audio_fast["road_gain"], audio_fast["wind_gain"]]
 	)
 
-	# 前進走行中の不正シフト拒否（P および R への切替を拒否）
+	# 前進走行中の不正シフト拒否
 	var illegal_p_moving: bool = vehicle.request_shift_position(TransmissionBase.ShiftPosition.P)
 	var illegal_r_moving: bool = vehicle.request_shift_position(TransmissionBase.ShiftPosition.R)
 	_assert(
@@ -528,14 +734,14 @@ func _run_all_tests() -> void:
 		"shift=%s" % vehicle.get_shift_position_name()
 	)
 
-	# エンジンブレーキ + 燃料カット検証（アクセルオフで減速＆燃料カット発動＆カット中消費0）
+	# エンジンブレーキ + 燃料カット検証（2.0秒回帰）
 	var speed_before_eb: float = vehicle.get_speed_kmh()
 	vehicle.set_external_input(0.0, 0.0, 0.0, false)
 	await _step_physics_frames(5)
 	await process_frame
+	await process_frame
 	var fuel_cut_active_eb: bool = fuel_sys.is_fuel_cut_active()
 	var hud_fuel_cut_str: String = hud.get_displayed_economy_text()
-	var fuel_cut_start_l: float = fuel_sys.get_fuel_l()
 	var fuel_cut_consumed_l: float = 0.0
 	var fuel_cut_frames: int = 0
 	for _i in range(115):
@@ -551,12 +757,12 @@ func _run_all_tests() -> void:
 		"before=%.1fkm/h -> after=%.1fkm/h" % [speed_before_eb, speed_after_eb]
 	)
 	_assert(
-		fuel_cut_active_eb and fuel_cut_frames >= 60 and fuel_cut_consumed_l < 0.000001 and hud_fuel_cut_str.contains("FUEL CUT"),
+		fuel_cut_active_eb and fuel_cut_frames >= 60 and fuel_cut_consumed_l < 0.000001 and hud_fuel_cut_str.contains(tr("HUD_FUEL_CUT")),
 		"Engine braking activates fuel cut with zero fuel consumption",
 		"active=%s, cut_frames=%d/115, consumed=%.6fL, hud=%s" % [str(fuel_cut_active_eb), fuel_cut_frames, fuel_cut_consumed_l, hud_fuel_cut_str]
 	)
 
-	# フットブレーキ減速 & ブレーキランプ点灯（バックランプ消灯）+ 急停車後の速やかな D1 復帰
+	# フットブレーキ減速 & ブレーキランプ点灯 + 急停車後の速やかな D1 復帰
 	var speed_before_fb: float = vehicle.get_speed_kmh()
 	vehicle.set_external_input(0.0, 1.0, 0.0, false)
 	await _step_physics_frames(10)
@@ -574,7 +780,7 @@ func _run_all_tests() -> void:
 		"speed=%.2fkm/h, gear=D%d" % [vehicle.get_speed_kmh(), gear_after_stop]
 	)
 
-	# 操舵入力による進行方向変化（v0.0.3 #4 復元）
+	# 操舵入力による進行方向変化（v0.0.3 #4）
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -140.0), 0.0)
 	var forward_before_steer: Vector3 = vehicle.get_forward_direction()
 	vehicle.set_external_input(0.75, 0.0, 1.0, false)
@@ -586,7 +792,7 @@ func _run_all_tests() -> void:
 		"heading_delta=%.1fdeg, roll=%.1fdeg" % [heading_change_deg, vehicle.get_roll_angle_deg()]
 	)
 
-	# R レンジでのアクセル後退 + バックランプ点灯（ブレーキランプ消灯）+ 後退中の D 切替拒否
+	# R レンジ後退 + バックランプ点灯 + 後退中の D 切替拒否
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, 0.0), 0.0)
 	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.R)
 	var pos_rev_start: Vector3 = vehicle.global_position
@@ -607,12 +813,11 @@ func _run_all_tests() -> void:
 	)
 
 	# =========================================================================
-	# Part C: 走行安定性（低/中/高速急旋回・スラローム・坂道）＋運転席カメラ全観点＋内装クリアランス（v0.0.3 完全復元）
+	# Part C: 走行安定性（低/中/高速急旋回・スラローム・坂道）＋運転席カメラ全観点＋内装クリアランス（v0.0.3 完全維持）
 	# =========================================================================
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -140.0), 0.0)
 	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
 
-	# 低速急旋回（約 22 km/h、v0.0.3 #7 復元）
 	var low_entry_kmh: float = await _accelerate_to_speed(vehicle, 22.0, 120)
 	vehicle.set_external_input(0.5, 0.0, 1.0, false)
 	var low_turn: Dictionary = await _monitor_physics_frames(vehicle, 90)
@@ -622,7 +827,6 @@ func _run_all_tests() -> void:
 		"entry=%.1fkm/h, end=%.1fkm/h, max_roll=%.1fdeg, grounded=%d" % [low_entry_kmh, low_turn["end_speed_kmh"], low_turn["max_abs_roll_deg"], low_turn["end_grounded_wheels"]]
 	)
 
-	# 中速急旋回（約 50 km/h）
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -160.0), 0.0)
 	var mid_entry_kmh: float = await _accelerate_to_speed(vehicle, 50.0, 240)
 	vehicle.set_external_input(0.6, 0.0, 1.0, false)
@@ -633,7 +837,6 @@ func _run_all_tests() -> void:
 		"entry=%.1fkm/h, max_roll=%.1fdeg, grounded=%d" % [mid_entry_kmh, mid_turn["max_abs_roll_deg"], mid_turn["end_grounded_wheels"]]
 	)
 
-	# 高速急旋回（約 78 km/h）
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -185.0), 0.0)
 	var high_entry_kmh: float = await _accelerate_to_speed(vehicle, 78.0, 420)
 	vehicle.set_external_input(0.7, 0.0, -1.0, false)
@@ -644,7 +847,6 @@ func _run_all_tests() -> void:
 		"entry=%.1fkm/h, max_roll=%.1fdeg, grounded=%d" % [high_entry_kmh, high_turn["max_abs_roll_deg"], high_turn["end_grounded_wheels"]]
 	)
 
-	# 左右連続操舵（スラローム、v0.0.3 #10 復元）
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -165.0), 0.0)
 	var slalom_entry_kmh: float = await _accelerate_to_speed(vehicle, 50.0, 240)
 	var slalom_max_roll: float = 0.0
@@ -661,7 +863,6 @@ func _run_all_tests() -> void:
 		"entry=%.1fkm/h, end=%.1fkm/h, max_roll=%.1fdeg, grounded=%d" % [slalom_entry_kmh, vehicle.get_speed_kmh(), slalom_max_roll, vehicle.get_grounded_wheel_count()]
 	)
 
-	# 運転席カメラ基本切替・レイヤー・RHD位置・Chase復帰（v0.0.3 #13 全4アサーション復元）
 	var expected_driver_local := Vector3(-0.36, 1.25, 0.08)
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -140.0), 0.0)
 	var mode_initial: String = camera.get_mode_name()
@@ -693,36 +894,21 @@ func _run_all_tests() -> void:
 		"mode=%s, layer2=%s" % [camera.get_mode_name(), str(camera.get_active_camera().get_cull_mask_value(2))]
 	)
 
-	# 運転席カメラ相対位置固定テスト: 加速 / 減速 / 急旋回 / 坂道 / 視点切替直後（v0.0.3 #21 全5アサーション復元）
 	camera.set_mode(FollowCamera.CameraMode.DRIVER)
 	await _step_physics_frames(2)
-
 	vehicle.set_external_input(1.0, 0.0, 0.0, false)
 	var cam_accel: Dictionary = await _monitor_driver_camera_drift(vehicle, camera, expected_driver_local, 90)
-	_assert(
-		cam_accel["max_pos_err_m"] < 0.001 and cam_accel["min_fwd_dot"] > 0.9999,
-		"Driver camera stays rigidly locked during acceleration (v0.0.3 regression)",
-		"max_pos_err=%.6fm, min_fwd_dot=%.6f" % [cam_accel["max_pos_err_m"], cam_accel["min_fwd_dot"]]
-	)
+	_assert(cam_accel["max_pos_err_m"] < 0.001 and cam_accel["min_fwd_dot"] > 0.9999, "Driver camera stays rigidly locked during acceleration (v0.0.3 regression)", "max_pos_err=%.6fm" % cam_accel["max_pos_err_m"])
 
 	vehicle.set_external_input(0.0, 1.0, 0.0, false)
 	var cam_brake: Dictionary = await _monitor_driver_camera_drift(vehicle, camera, expected_driver_local, 60)
-	_assert(
-		cam_brake["max_pos_err_m"] < 0.001 and cam_brake["min_fwd_dot"] > 0.9999,
-		"Driver camera stays rigidly locked during braking (v0.0.3 regression)",
-		"max_pos_err=%.6fm, min_fwd_dot=%.6f" % [cam_brake["max_pos_err_m"], cam_brake["min_fwd_dot"]]
-	)
+	_assert(cam_brake["max_pos_err_m"] < 0.001 and cam_brake["min_fwd_dot"] > 0.9999, "Driver camera stays rigidly locked during braking (v0.0.3 regression)", "max_pos_err=%.6fm" % cam_brake["max_pos_err_m"])
 
 	await _accelerate_to_speed(vehicle, 45.0, 180)
 	vehicle.set_external_input(0.6, 0.0, 1.0, false)
 	var cam_turn: Dictionary = await _monitor_driver_camera_drift(vehicle, camera, expected_driver_local, 60)
-	_assert(
-		cam_turn["max_pos_err_m"] < 0.001 and cam_turn["min_fwd_dot"] > 0.9999,
-		"Driver camera stays rigidly locked during sharp turn (v0.0.3 regression)",
-		"max_pos_err=%.6fm, min_fwd_dot=%.6f" % [cam_turn["max_pos_err_m"], cam_turn["min_fwd_dot"]]
-	)
+	_assert(cam_turn["max_pos_err_m"] < 0.001 and cam_turn["min_fwd_dot"] > 0.9999, "Driver camera stays rigidly locked during sharp turn (v0.0.3 regression)", "max_pos_err=%.6fm" % cam_turn["max_pos_err_m"])
 
-	# 坂道登坂安定性（v0.0.3 #11）+ 運転席カメラ坂道固定（v0.0.3 #21d）
 	await _place_vehicle(world, vehicle, Vector3(-68.0, 0.25, -34.0), 0.0)
 	vehicle.set_external_input(0.85, 0.0, 0.0, false)
 	var slope_max_err: float = 0.0
@@ -734,10 +920,8 @@ func _run_all_tests() -> void:
 	for _i in range(300):
 		await physics_frame
 		var acam: Camera3D = camera.get_active_camera()
-		var err: float = vehicle.to_local(acam.global_position).distance_to(expected_driver_local)
-		slope_max_err = maxf(slope_max_err, err)
-		var fdot: float = (-acam.global_transform.basis.z).normalized().dot(vehicle.get_forward_direction())
-		slope_min_dot = minf(slope_min_dot, fdot)
+		slope_max_err = maxf(slope_max_err, vehicle.to_local(acam.global_position).distance_to(expected_driver_local))
+		slope_min_dot = minf(slope_min_dot, (-acam.global_transform.basis.z).normalized().dot(vehicle.get_forward_direction()))
 		slope_max_y = maxf(slope_max_y, vehicle.global_position.y)
 		slope_max_roll = maxf(slope_max_roll, absf(vehicle.get_roll_angle_deg()))
 		if vehicle.is_rolled_over():
@@ -748,80 +932,49 @@ func _run_all_tests() -> void:
 		"Gentle slope climb stability (v0.0.3 regression)",
 		"max_y=%.2fm, peak=%.1fkm/h, max_roll=%.1fdeg, grounded=%d" % [slope_max_y, slope_peak_kmh, slope_max_roll, vehicle.get_grounded_wheel_count()]
 	)
-	_assert(
-		slope_max_err < 0.001 and slope_min_dot > 0.9999,
-		"Driver camera stays rigidly locked during slope driving (v0.0.3 regression)",
-		"max_pos_err=%.6fm, min_fwd_dot=%.6f" % [slope_max_err, slope_min_dot]
-	)
+	_assert(slope_max_err < 0.001 and slope_min_dot > 0.9999, "Driver camera stays rigidly locked during slope driving (v0.0.3 regression)", "max_pos_err=%.6fm" % slope_max_err)
 
-	# 視点切替直後の不自然な移動なし
-	camera.toggle_mode() # -> Chase
+	camera.toggle_mode()
 	await _step_physics_frames(2)
 	var chase_ok: bool = (camera.get_mode_name() == "Chase" and camera.current and not vehicle.get_driver_camera().current)
-	camera.toggle_mode() # -> Driver
+	camera.toggle_mode()
 	var immediate_err: float = vehicle.to_local(camera.get_active_camera().global_position).distance_to(expected_driver_local)
 	var driver_ok: bool = (camera.get_mode_name() == "Driver" and vehicle.get_driver_camera().current and not camera.current and immediate_err < 0.001)
-	camera.toggle_mode() # -> Chase
-	_assert(
-		chase_ok and driver_ok,
-		"Camera mode switch transitions cleanly without drift (v0.0.3 regression)",
-		"chase_ok=%s, driver_ok=%s, immediate_err=%.6fm" % [str(chase_ok), str(driver_ok), immediate_err]
-	)
+	camera.toggle_mode()
+	_assert(chase_ok and driver_ok, "Camera mode switch transitions cleanly without drift (v0.0.3 regression)", "immediate_err=%.6fm" % immediate_err)
 
-	# ステアリング非貫通幾何検証
 	var clearance: Dictionary = visuals.get_interior_clearance_info()
 	_assert(
 		clearance["z_clearance_m"] > 0.05 and clearance["wheel_top_y"] < expected_driver_local.y,
 		"Steering wheel clears dashboard without clipping and stays below eye level",
-		"z_clearance=%.3fm, wheel_y=[%.3f..%.3f], eye_y=%.3f" % [clearance["z_clearance_m"], clearance["wheel_bottom_y"], clearance["wheel_top_y"], expected_driver_local.y]
+		"z_clearance=%.3fm" % clearance["z_clearance_m"]
 	)
 
 	# =========================================================================
-	# Part D: v0.0.5 AT 変速改善・アクセル開度 25%/50%/75%/100% 比較・平坦 60〜70km/h 4速巡航・キックダウン
+	# Part D: v0.0.5 AT 変速・25/50/75/100% 比較・4速巡航・キックダウン（回帰）
 	# =========================================================================
 	var r25: Dictionary = await _measure_throttle_run(world, vehicle, fuel_sys, 0.25, 480)
 	var r50: Dictionary = await _measure_throttle_run(world, vehicle, fuel_sys, 0.50, 540)
 	var r75: Dictionary = await _measure_throttle_run(world, vehicle, fuel_sys, 0.75, 600)
 	var r100: Dictionary = await _measure_throttle_run(world, vehicle, fuel_sys, 1.00, 480)
 
-	print("[METRIC] Throttle 25%%: 2s=%.1fkm/h, end=%.1fkm/h, max=D%d, 1->2=%.1fkm/h@%.0frpm, fuel=%.2fmL, hunt=%d" % [
-		r25["speed_2s"], r25["speed_end"], r25["max_gear"], r25["shift_12_speed"], r25["shift_12_rpm"], r25["consumed_ml"], r25["downshift_count"]
-	])
-	print("[METRIC] Throttle 50%%: 2s=%.1fkm/h, end=%.1fkm/h, max=D%d, 1->2=%.1fkm/h@%.0frpm, 2->3=%.1fkm/h@%.0frpm, fuel=%.2fmL, hunt=%d" % [
-		r50["speed_2s"], r50["speed_end"], r50["max_gear"], r50["shift_12_speed"], r50["shift_12_rpm"], r50["shift_23_speed"], r50["shift_23_rpm"], r50["consumed_ml"], r50["downshift_count"]
-	])
-	print("[METRIC] Throttle 75%%: 2s=%.1fkm/h, end=%.1fkm/h, max=D%d, 1->2=%.1fkm/h@%.0frpm, 2->3=%.1fkm/h@%.0frpm, @70=D%d(%.0frpm), fuel=%.2fmL, hunt=%d" % [
-		r75["speed_2s"], r75["speed_end"], r75["max_gear"], r75["shift_12_speed"], r75["shift_12_rpm"], r75["shift_23_speed"], r75["shift_23_rpm"], r75["gear_at_70"], r75["rpm_at_70"], r75["consumed_ml"], r75["downshift_count"]
-	])
-	print("[METRIC] Throttle 100%%: 2s=%.1fkm/h, end=%.1fkm/h, max=D%d, 1->2=%.1fkm/h@%.0frpm, 2->3=%.1fkm/h@%.0frpm, @70=D%d(%.0frpm), fuel=%.2fmL, hunt=%d" % [
-		r100["speed_2s"], r100["speed_end"], r100["max_gear"], r100["shift_12_speed"], r100["shift_12_rpm"], r100["shift_23_speed"], r100["shift_23_rpm"], r100["gear_at_70"], r100["rpm_at_70"], r100["consumed_ml"], r100["downshift_count"]
-	])
-
-	# 通常走行（25%/50%）は早めにシフトアップし、ハンチングなし
 	_assert(
 		r25["max_gear"] >= 2 and r25["shift_12_speed"] > 15.0 and r25["shift_12_speed"] < 26.0 and r25["shift_12_rpm"] < 3200.0
 		and r50["max_gear"] >= 3 and r50["shift_23_speed"] > 35.0 and r50["shift_23_speed"] < 52.0 and r25["downshift_count"] == 0 and r50["downshift_count"] == 0,
 		"AT shifts up early under light/normal load (25% / 50%) without hunting",
-		"25%% 1->2=%.1fkm/h@%.0frpm, 50%% 2->3=%.1fkm/h@%.0frpm" % [r25["shift_12_speed"], r25["shift_12_rpm"], r50["shift_23_speed"], r50["shift_23_rpm"]]
+		"25%% 1->2=%.1f@%.0frpm, 50%% 2->3=%.1f@%.0frpm" % [r25["shift_12_speed"], r25["shift_12_rpm"], r50["shift_23_speed"], r50["shift_23_rpm"]]
 	)
-
-	# 全開加速（100%）は高回転維持しつつ D3 以上へ到達（70km/h で D3 以上、ハンチングなし）
 	_assert(
 		r100["max_gear"] >= 3 and r100["shift_12_rpm"] > 4400.0 and r100["shift_23_rpm"] > 4200.0 and r100["gear_at_70"] >= 3 and r100["downshift_count"] == 0,
 		"AT holds higher RPM under WOT (100%), reaches D3 by 70km/h without hunting",
 		"1->2=%.1f@%.0frpm, 2->3=%.1f@%.0frpm, @70=D%d(%.0frpm)" % [r100["shift_12_speed"], r100["shift_12_rpm"], r100["shift_23_speed"], r100["shift_23_rpm"], r100["gear_at_70"], r100["rpm_at_70"]]
 	)
-
-	# 25% / 50% / 75% / 100% で加速度・変速速度・変速回転数・燃料消費が単調増加すること
 	_assert(
 		r25["speed_2s"] < r50["speed_2s"] and r50["speed_2s"] < r75["speed_2s"] and r75["speed_2s"] < r100["speed_2s"]
 		and r25["shift_12_speed"] < r50["shift_12_speed"] and r50["shift_12_speed"] < r75["shift_12_speed"] and r75["shift_12_speed"] < r100["shift_12_speed"]
 		and r25["shift_12_rpm"] < r50["shift_12_rpm"] and r50["shift_12_rpm"] < r75["shift_12_rpm"] and r75["shift_12_rpm"] < r100["shift_12_rpm"],
 		"Throttle 25/50/75/100% monotonically scales acceleration, shift speed, and shift RPM",
-		"2s=[%.1f, %.1f, %.1f, %.1f]km/h, 1->2=[%.1f, %.1f, %.1f, %.1f]km/h" % [
-			r25["speed_2s"], r50["speed_2s"], r75["speed_2s"], r100["speed_2s"],
-			r25["shift_12_speed"], r50["shift_12_speed"], r75["shift_12_speed"], r100["shift_12_speed"]
-		]
+		"2s=[%.1f, %.1f, %.1f, %.1f]km/h" % [r25["speed_2s"], r50["speed_2s"], r75["speed_2s"], r100["speed_2s"]]
 	)
 	_assert(
 		r25["consumed_ml"] < r50["consumed_ml"] and r50["consumed_ml"] < r75["consumed_ml"] and r75["consumed_ml"] < r100["consumed_ml"] and r100["consumed_ml"] > r25["consumed_ml"] * 3.0,
@@ -829,19 +982,16 @@ func _run_all_tests() -> void:
 		"fuel=[%.2f, %.2f, %.2f, %.2f]mL" % [r25["consumed_ml"], r50["consumed_ml"], r75["consumed_ml"], r100["consumed_ml"]]
 	)
 
-	# 平坦路 60〜70 km/h 定速巡航時の 4 速シフトアップ + 航続距離平滑化 + 燃費計測 + キックダウン
+	# 平坦路 60〜70 km/h 4速巡航 + 航続距離平滑化 + 燃費計測 + キックダウン
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -220.0), 0.0)
 	await _accelerate_to_speed(vehicle, 64.0, 360)
 	var cruise_reached_d4: bool = false
 	var cruise_d4_speed: float = 0.0
 	var cruise_d4_rpm: float = 0.0
-	var cruise_d4_econ: float = 0.0
-	var range_before_cruise: float = fuel_sys.get_estimated_range_km()
 	var max_range_step_jump: float = 0.0
-	var prev_range: float = range_before_cruise
+	var prev_range: float = fuel_sys.get_estimated_range_km()
 	var cruise_d4_drops: int = 0
 
-	# アナログ開度 0.36 相当で 60〜70 km/h 巡航を 4.0 秒維持
 	vehicle.set_external_input(0.36, 0.0, 0.0, false)
 	for _i in range(240):
 		await physics_frame
@@ -855,50 +1005,38 @@ func _run_all_tests() -> void:
 				cruise_d4_rpm = vehicle.get_engine_rpm()
 		elif cruise_reached_d4:
 			cruise_d4_drops += 1
-	cruise_d4_econ = fuel_sys.get_instant_economy_km_per_l()
+	var cruise_d4_econ: float = fuel_sys.get_instant_economy_km_per_l()
 	var cruise_end_speed: float = vehicle.get_speed_kmh()
-	var cruise_end_gear: int = vehicle.get_current_gear()
-	var cruise_end_rpm: float = vehicle.get_engine_rpm()
 	var avg_econ_after_drive: float = fuel_sys.get_average_economy_km_per_l()
 	_assert(
-		cruise_reached_d4 and cruise_end_gear == 4 and cruise_end_speed >= 58.0 and cruise_end_speed <= 75.0 and cruise_d4_drops == 0,
+		cruise_reached_d4 and vehicle.get_current_gear() == 4 and cruise_end_speed >= 58.0 and cruise_end_speed <= 75.0 and cruise_d4_drops == 0,
 		"Flat 60-70 km/h steady cruise upshifts into 4th gear (D4) and holds stably",
-		"d4_entry=%.1fkm/h@%.0frpm, end=%.1fkm/h D%d@%.0frpm, inst=%.1fkm/L, drops=%d" % [
-			cruise_d4_speed, cruise_d4_rpm, cruise_end_speed, cruise_end_gear, cruise_end_rpm, cruise_d4_econ, cruise_d4_drops
-		]
+		"d4_entry=%.1f@%.0frpm, end=%.1f D4@%.0frpm, inst=%.1fkm/L" % [cruise_d4_speed, cruise_d4_rpm, cruise_end_speed, vehicle.get_engine_rpm(), cruise_d4_econ]
 	)
 	_assert(
 		cruise_d4_econ > 10.0 and cruise_d4_econ < 40.0 and avg_econ_after_drive > 3.0 and avg_econ_after_drive < 40.0
 		and not is_nan(avg_econ_after_drive) and max_range_step_jump < 5.0 and fuel_sys.get_estimated_range_km() > 100.0,
 		"Instant/average fuel economy and smoothed range stay realistic without abrupt jumps",
-		"inst=%.1fkm/L, avg=%.1fkm/L, range=%.1fkm, max_frame_jump=%.3fkm" % [cruise_d4_econ, avg_econ_after_drive, fuel_sys.get_estimated_range_km(), max_range_step_jump]
+		"inst=%.1fkm/L, avg=%.1fkm/L, range=%.1fkm, max_jump=%.3fkm" % [cruise_d4_econ, avg_econ_after_drive, fuel_sys.get_estimated_range_km(), max_range_step_jump]
 	)
 
-	# 巡航 D4 からアクセル全開保持（>= 0.35s）でキックダウン（D4 -> D3）が発生すること
 	vehicle.set_external_input(1.0, 0.0, 0.0, false)
 	var kickdown_occurred: bool = false
 	var kickdown_gear: int = 4
-	var kickdown_rpm: float = 0.0
 	for _i in range(75):
 		await physics_frame
 		if vehicle.get_current_gear() <= 3:
 			kickdown_occurred = true
 			kickdown_gear = vehicle.get_current_gear()
-			kickdown_rpm = vehicle.get_engine_rpm()
 			break
-	_assert(
-		kickdown_occurred and kickdown_gear == 3,
-		"Full-throttle kickdown shifts down from D4 to D3 during cruise",
-		"kickdown=%s, gear=D%d, rpm=%.0f, speed=%.1fkm/h" % [str(kickdown_occurred), kickdown_gear, kickdown_rpm, vehicle.get_speed_kmh()]
-	)
+	_assert(kickdown_occurred and kickdown_gear == 3, "Full-throttle kickdown shifts down from D4 to D3 during cruise", "gear=D%d, speed=%.1fkm/h" % [kickdown_gear, vehicle.get_speed_kmh()])
 
-	# キーボード操作（W 断続オン/オフ）による 60〜70 km/h 巡航でも自然に D4 へ入ること
+	# キーボード断続 W 巡航
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -220.0), 0.0)
 	await _accelerate_to_speed(vehicle, 63.0, 360)
 	var kb_d4_reached: bool = false
 	var kb_d4_drops: int = 0
-	for cycle in range(7):
-		# 0.25s ON (15 frames) / 0.35s OFF (21 frames) — キーボード巡航の W 断続操作
+	for _c in range(7):
 		vehicle.set_external_input(1.0, 0.0, 0.0, false)
 		for _i in range(15):
 			await physics_frame
@@ -913,33 +1051,270 @@ func _run_all_tests() -> void:
 				kb_d4_reached = true
 			elif kb_d4_reached and vehicle.get_current_gear() < 4:
 				kb_d4_drops += 1
+	_assert(kb_d4_reached and kb_d4_drops == 0, "Keyboard-style pulsed W cruise enters D4 without unwanted kickdown hunting", "end=%s@%.1fkm/h" % [vehicle.get_gear_display(), vehicle.get_speed_kmh()])
+
+	# =========================================================================
+	# Part J: v0.0.6 エンジンブレーキ軽微改善（修正前後 60km/h→5.0s 実測比較）& ヘッドライト/テールランプ独立制御
+	# =========================================================================
+	var orig_eb_scale: float = vehicle.specs.engine_brake_force_scale
+	# 1) 修正後（v0.0.6: engine_brake_force_scale = 0.17）実測
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -220.0), 0.0)
+	await _accelerate_to_speed(vehicle, 60.0, 300)
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	var eb60_start_spd: float = vehicle.get_speed_kmh()
+	var eb60_start_gear: String = vehicle.get_gear_display()
+	var eb60_fuel_start: float = fuel_sys.get_fuel_l()
+	var eb60_cut_frames: int = 0
+	for _i in range(300):
+		await physics_frame
+		if fuel_sys.is_fuel_cut_active():
+			eb60_cut_frames += 1
+	var eb60_end_spd: float = vehicle.get_speed_kmh()
+	var eb60_decel: float = eb60_start_spd - eb60_end_spd
+	var eb60_consumed: float = eb60_fuel_start - fuel_sys.get_fuel_l()
+
+	# 2) 修正前相当（v0.0.5: engine_brake_force_scale = 0.34）との同一条件比較後、即座に元の値へ復帰
+	vehicle.specs.engine_brake_force_scale = 0.34
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -220.0), 0.0)
+	await _accelerate_to_speed(vehicle, 60.0, 300)
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	var eb60_pre_start_spd: float = vehicle.get_speed_kmh()
+	await _step_physics_frames(300)
+	var eb60_pre_end_spd: float = vehicle.get_speed_kmh()
+	var eb60_pre_decel: float = eb60_pre_start_spd - eb60_pre_end_spd
+	vehicle.specs.engine_brake_force_scale = orig_eb_scale
+
 	_assert(
-		kb_d4_reached and kb_d4_drops == 0,
-		"Keyboard-style pulsed W cruise enters D4 without unwanted kickdown hunting",
-		"d4_reached=%s, end_gear=%s, end_speed=%.1fkm/h, end_rpm=%.0f, drops=%d" % [
-			str(kb_d4_reached), vehicle.get_gear_display(), vehicle.get_speed_kmh(), vehicle.get_engine_rpm(), kb_d4_drops
+		is_equal_approx(orig_eb_scale, 0.17)
+		and eb60_end_spd >= 47.0 and eb60_end_spd <= 51.5 and eb60_decel > 8.0 and eb60_decel < 13.5
+		and eb60_cut_frames >= 290 and eb60_consumed < 0.00001,
+		"v0.0.6 tuned engine braking (60km/h -> 5.0s) decelerates gently to 48-50km/h with full fuel cut",
+		"%.2f(%s) -> %.2f(%s) km/h (decel=-%.2fkm/h), fuel_cut=%d/300, consumed=%.6fL" % [
+			eb60_start_spd, eb60_start_gear, eb60_end_spd, vehicle.get_gear_display(), eb60_decel, eb60_cut_frames, eb60_consumed
+		]
+	)
+	_assert(
+		eb60_end_spd > eb60_pre_end_spd + 2.0 and eb60_decel < eb60_pre_decel - 2.0,
+		"Engine braking tuning noticeably reduces abrupt deceleration compared to v0.0.5 baseline (scale 0.34 -> 0.17)",
+		"v0.0.5(0.34): %.2f->%.2f (-%.2fkm/h) vs v0.0.6(0.17): %.2f->%.2f (-%.2fkm/h)" % [
+			eb60_pre_start_spd, eb60_pre_end_spd, eb60_pre_decel, eb60_start_spd, eb60_end_spd, eb60_decel
 		]
 	)
 
+	# ヘッドライト / テールランプ独立制御（ブレーキランプ・バックランプ非干渉）
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, 0.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	await _step_physics_frames(3)
+	var spots: Array[SpotLight3D] = visuals.get_headlight_spot_lights()
+	var hl_init_off: bool = not vehicle.is_headlights_on() and not vehicle.is_tail_lights_on() and not visuals.is_headlights_lit() and not visuals.is_tail_lights_lit() and spots.size() == 2 and not spots[0].visible and not spots[1].visible
+	vehicle.toggle_headlights()
+	await _step_physics_frames(3)
+	var spot_fwd: Vector3 = (-spots[0].global_transform.basis.z).normalized() if spots.size() > 0 else Vector3.ZERO
+	var spot_aim_ok: bool = spot_fwd.dot(vehicle.get_forward_direction()) > 0.95 and spot_fwd.y < 0.0
+	var hl_on_ok: bool = vehicle.is_headlights_on() and vehicle.is_tail_lights_on() and visuals.is_headlights_lit() and visuals.is_tail_lights_lit() and spots[0].visible and spots[1].visible and not vehicle.is_brake_light_on() and not vehicle.is_reverse_light_on() and spot_aim_ok
+	# フットブレーキ同時点灯
+	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	await _step_physics_frames(3)
+	var hl_plus_brake_ok: bool = visuals.is_headlights_lit() and visuals.is_tail_lights_lit() and visuals.is_brake_light_lit()
+	# ヘッドライト OFF でもブレーキランプ独立維持
+	vehicle.set_headlights_on(false)
+	await _step_physics_frames(3)
+	var hl_off_brake_on: bool = not visuals.is_headlights_lit() and not visuals.is_tail_lights_lit() and visuals.is_brake_light_lit() and not spots[0].visible
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	_assert(
+		hl_init_off and hl_on_ok and hl_plus_brake_ok and hl_off_brake_on,
+		"Headlights (2 SpotLight3D aimed forward-down) and tail lights operate independently of brake/reverse lamps",
+		"init_off=%s, on=%s, spot_aim=%s, hl+brk=%s, off+brk=%s" % [str(hl_init_off), str(hl_on_ok), str(spot_aim_ok), str(hl_plus_brake_ok), str(hl_off_brake_on)]
+	)
+
 	# =========================================================================
-	# Part E: ポーズ時燃料非消費・燃料切れ停止・始動拒否・リセット非回復・開発用機能（F6〜F9）
+	# Part I: v0.0.6 ゲーム内時計・架空カレンダー・物理/燃料分離・ポーズ停止・時間スキップ・昼夜サイクル
+	# =========================================================================
+	clock.reset_to_initial()
+	day_night.force_update()
+	_assert(
+		clock.get_year() == 1 and clock.get_month() == 7 and clock.get_day() == 1
+		and clock.get_weekday_index() == 0 and clock.get_weekday_key() == "WEEKDAY_MON"
+		and clock.get_season() == GameClock.Season.SUMMER and clock.get_season_key() == "SEASON_SUMMER"
+		and clock.get_formatted_time() == "08:00" and is_equal_approx(clock.get_time_scale(), 4.0),
+		"GameClock initializes to Year 1 Month 7 Day 1 (Mon, Summer) 08:00 at 4x scale",
+		"date=Y%d M%d D%d (%s, %s) %s, scale=%.1fx" % [clock.get_year(), clock.get_month(), clock.get_day(), clock.get_weekday_key(), clock.get_season_key(), clock.get_formatted_time(), clock.get_time_scale()]
+	)
+
+	# 4倍速進行 & 60km/h 走行時の物理距離/燃料消費との完全分離（現実 2.0s で距離 ~33m, 燃料は実時間分, 時計は +8s）
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -220.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	await _accelerate_to_speed(vehicle, 60.0, 300)
+	fuel_sys.set_consumption_multiplier(1.0)
+	fuel_sys.set_fuel_l(30.0)
+	var sep_pos_start: Vector3 = vehicle.global_position
+	var sep_fwd: Vector3 = vehicle.get_forward_direction()
+	var sep_fuel_start: float = fuel_sys.get_fuel_l()
+	var sep_clock_start: float = clock.get_total_elapsed_game_seconds()
+	var sep_wall_start: int = Time.get_ticks_usec()
+	vehicle.set_external_input(0.35, 0.0, 0.0, false)
+	await _step_physics_frames(120) # 現実 2.0 秒
+	var sep_wall_sec: float = float(Time.get_ticks_usec() - sep_wall_start) / 1000000.0
+	var sep_dist_m: float = (vehicle.global_position - sep_pos_start).dot(sep_fwd)
+	var sep_fuel_ml: float = (sep_fuel_start - fuel_sys.get_fuel_l()) * 1000.0
+	var sep_game_sec: float = clock.get_total_elapsed_game_seconds() - sep_clock_start
+	var clock_ratio: float = sep_game_sec / maxf(sep_wall_sec, 0.05)
+	_assert(
+		clock_ratio >= 3.2 and clock_ratio <= 4.8 and is_equal_approx(Engine.time_scale, 1.0)
+		and sep_dist_m > 25.0 and sep_dist_m < 45.0 and sep_fuel_ml > 0.5 and sep_fuel_ml < 4.5,
+		"GameClock runs at 4x independently of vehicle physics distance and fuel consumption",
+		"wall=%.2fs, game=+%.2fs (ratio=%.2fx), dist=%.1fm, fuel=%.2fmL" % [sep_wall_sec, sep_game_sec, clock_ratio, sep_dist_m, sep_fuel_ml]
+	)
+
+	# カレンダー境界（月末 7日→翌月1日、年末 12月7日→翌年1月1日、季節遷移 2月7日→3月1日）+ シグナル
+	var day_sig_count := [0]
+	var season_sig_count := [0]
+	var skip_sig_count := [0]
+	clock.day_changed.connect(func(_y: int, _m: int, _d: int) -> void: day_sig_count[0] += 1)
+	clock.season_changed.connect(func(_s: int) -> void: season_sig_count[0] += 1)
+	clock.time_skipped.connect(func(_sec: float, _r: String) -> void: skip_sig_count[0] += 1)
+
+	clock.set_date_time(1, 7, 7, 23, 30)
+	var mon_end_wd: int = clock.get_weekday_index() # 6=日
+	clock.skip_game_hours(1.0, "test_month_rollover")
+	var month_roll_ok: bool = (mon_end_wd == 6 and clock.get_year() == 1 and clock.get_month() == 8 and clock.get_day() == 1 and clock.get_weekday_index() == 0 and clock.get_formatted_time() == "00:30")
+
+	clock.set_date_time(1, 12, 7, 23, 30)
+	var yr_end_season: GameClock.Season = clock.get_season()
+	clock.skip_game_hours(1.0, "test_year_rollover")
+	var year_roll_ok: bool = (yr_end_season == GameClock.Season.WINTER and clock.get_year() == 2 and clock.get_month() == 1 and clock.get_day() == 1 and clock.get_weekday_index() == 0 and clock.get_season() == GameClock.Season.WINTER)
+
+	clock.set_date_time(2, 2, 7, 22, 0)
+	var before_spring_sig: int = season_sig_count[0]
+	clock.skip_to_time_of_day(6, 0, "test_sleep_to_morning")
+	var spring_roll_ok: bool = (clock.get_year() == 2 and clock.get_month() == 3 and clock.get_day() == 1 and clock.get_season() == GameClock.Season.SPRING and clock.get_formatted_time() == "06:00" and season_sig_count[0] > before_spring_sig)
+
+	# 残りの季節境界（春→夏 5/7→6/1、夏→秋 8/7→9/1、秋→冬 11/7→12/1）
+	clock.set_date_time(2, 5, 7, 23, 30)
+	clock.skip_game_hours(1.0, "test_summer_rollover")
+	var summer_roll_ok: bool = (clock.get_month() == 6 and clock.get_day() == 1 and clock.get_season() == GameClock.Season.SUMMER)
+	clock.set_date_time(2, 8, 7, 23, 30)
+	clock.skip_game_hours(1.0, "test_autumn_rollover")
+	var autumn_roll_ok: bool = (clock.get_month() == 9 and clock.get_day() == 1 and clock.get_season() == GameClock.Season.AUTUMN)
+	clock.set_date_time(2, 11, 7, 23, 30)
+	clock.skip_game_hours(1.0, "test_winter_rollover")
+	var winter_roll_ok: bool = (clock.get_month() == 12 and clock.get_day() == 1 and clock.get_season() == GameClock.Season.WINTER)
+
+	# 時間スキップで燃料・車両位置が進まないこと
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, 0.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	var fuel_before_skip: float = fuel_sys.get_fuel_l()
+	var pos_before_skip: Vector3 = vehicle.global_position
+	clock.skip_game_minutes(45.0, "test_skip_min")
+	clock.skip_game_hours(3.0, "test_skip_hr")
+	var skip_no_physics: bool = is_equal_approx(fuel_sys.get_fuel_l(), fuel_before_skip) and vehicle.global_position.distance_to(pos_before_skip) < 0.001 and skip_sig_count[0] >= 8
+	_assert(
+		month_roll_ok and year_roll_ok and spring_roll_ok and summer_roll_ok and autumn_roll_ok and winter_roll_ok and skip_no_physics and day_sig_count[0] >= 6,
+		"Fictional calendar boundaries (7d/mo, 12mo/yr, weekday, all 4 seasons) & time skip API (no physics/fuel advance) work accurately",
+		"month=%s, year=%s, seasons=[%s,%s,%s,%s], no_phys=%s, day_sig=%d, season_sig=%d, skip_sig=%d" % [
+			str(month_roll_ok), str(year_roll_ok), str(spring_roll_ok), str(summer_roll_ok), str(autumn_roll_ok), str(winter_roll_ok), str(skip_no_physics), day_sig_count[0], season_sig_count[0], skip_sig_count[0]
+		]
+	)
+
+	# 昼夜サイクル環境パラメータ検証（正午 12:00 / 夕方 18:00 / 深夜 00:00）
+	clock.set_date_time(1, 7, 1, 12, 0)
+	day_night.force_update()
+	var env_noon: Dictionary = day_night.get_environment_debug_state()
+
+	clock.set_date_time(1, 7, 1, 18, 0)
+	day_night.force_update()
+	var env_dusk: Dictionary = day_night.get_environment_debug_state()
+
+	clock.set_date_time(1, 7, 1, 0, 0)
+	day_night.force_update()
+	var env_midnight: Dictionary = day_night.get_environment_debug_state()
+
+	var noon_sky: Color = env_noon["sky_top_color"]
+	var night_sky: Color = env_midnight["sky_top_color"]
+	_assert(
+		float(env_noon["sun_elevation_deg"]) > 60.0 and float(env_noon["sun_energy"]) > 1.0 and not bool(env_noon["is_night"]) and not bool(env_noon["station_lights_on"])
+		and bool(env_dusk["station_lights_on"]) and float(env_dusk["sun_energy"]) < float(env_noon["sun_energy"])
+		and float(env_midnight["sun_elevation_deg"]) < -50.0 and float(env_midnight["sun_energy"]) == 0.0 and float(env_midnight["ambient_energy"]) < float(env_noon["ambient_energy"])
+		and night_sky.v < noon_sky.v * 0.35 and bool(env_midnight["is_night"]) and bool(env_midnight["station_lights_on"]) and bool(env_midnight["moon_visible"]) and float(env_midnight["star_alpha"]) > 0.5,
+		"DayNightController updates sun elevation/energy, sky color, moon/stars, and gas station night lights across 12:00 / 18:00 / 00:00",
+		"noon(elev=%.1f,E=%.2f,st=%s) dusk(E=%.2f,st=%s) night(elev=%.1f,E=%.2f,amb=%.2f,st=%s,moon=%s)" % [
+			float(env_noon["sun_elevation_deg"]), float(env_noon["sun_energy"]), str(env_noon["station_lights_on"]),
+			float(env_dusk["sun_energy"]), str(env_dusk["station_lights_on"]),
+			float(env_midnight["sun_elevation_deg"]), float(env_midnight["sun_energy"]), float(env_midnight["ambient_energy"]),
+			str(env_midnight["station_lights_on"]), str(env_midnight["moon_visible"])
+		]
+	)
+	# 開発用時間操作（F11 / Shift+F11 / F12）
+	clock.set_date_time(1, 7, 1, 8, 0)
+	world.dev_advance_time_hours() # +2h -> 10:00
+	var f11_hr_ok: bool = (clock.get_hour() == 10)
+	world.dev_advance_time_day() # +1d -> Day 2
+	var f11_day_ok: bool = (clock.get_day() == 2)
+	world.dev_cycle_time_scale() # 60x
+	var f12_60: float = clock.get_time_scale()
+	world.dev_cycle_time_scale() # 300x
+	var f12_300: float = clock.get_time_scale()
+	world.dev_cycle_time_scale() # 4x
+	var f12_4: float = clock.get_time_scale()
+	_assert(
+		f11_hr_ok and f11_day_ok and is_equal_approx(f12_60, 60.0) and is_equal_approx(f12_300, 300.0) and is_equal_approx(f12_4, 4.0),
+		"Dev time helpers (F11 +2h, Shift+F11 +1d, F12 4x/60x/300x) work accurately",
+		"hr=%s, day=%s, scales=[%.0f,%.0f,%.0f]" % [str(f11_hr_ok), str(f11_day_ok), f12_60, f12_300, f12_4]
+	)
+
+	# =========================================================================
+	# Part E: ポーズ時（燃料＆時計）停止・メニュー中入力遮断・燃料切れ停止・始動拒否・リセット非回復・F6〜F9
 	# =========================================================================
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, 0.0), 0.0)
 	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
 	vehicle.set_external_input(0.0, 0.0, 0.0, false)
 
-	# ポーズ中（get_tree().paused = true）の燃料非消費
+	# ポーズ中（get_tree().paused = true）: 燃料消費 0 かつ ゲーム内時計停止
 	fuel_sys.set_consumption_multiplier(100.0)
 	fuel_sys.set_fuel_l(20.0)
 	var fuel_before_pause: float = fuel_sys.get_fuel_l()
-	paused = true
+	var clock_before_pause: float = clock.get_total_elapsed_game_seconds()
+	world.toggle_pause()
+	var blocked_on_pause: bool = vehicle.is_input_blocked()
+	# ポーズ中の運転入力遮断検証（シフト/始動/ヘッドライトすべて無効）
+	var hl_before_pause: bool = vehicle.is_headlights_on()
+	var shift_on_pause: bool = vehicle.request_shift_position(TransmissionBase.ShiftPosition.D)
+	vehicle.toggle_headlights()
 	await _step_physics_frames(30)
 	var fuel_after_pause: float = fuel_sys.get_fuel_l()
-	paused = false
+	var clock_after_pause: float = clock.get_total_elapsed_game_seconds()
+	var hl_after_pause: bool = vehicle.is_headlights_on()
+	world.toggle_pause()
+	var unblocked_after_pause: bool = not vehicle.is_input_blocked()
+
+	# メニュー開放中（給油メニュー）の運転入力（アクセル/操舵/シフト/ライト）実遮断検証
+	world.toggle_refuel_menu()
+	var blocked_on_refuel_menu: bool = hud.is_refuel_menu_visible() and vehicle.is_input_blocked()
+	vehicle.set_external_input(1.0, 0.0, 1.0, false)
+	await _step_physics_frames(15)
+	var dbg_blocked_menu: Dictionary = vehicle.get_input_debug_state()
+	var menu_inputs_zeroed: bool = (
+		float(dbg_blocked_menu["throttle"]) == 0.0
+		and float(dbg_blocked_menu["steer"]) == 0.0
+		and not vehicle.request_shift_position(TransmissionBase.ShiftPosition.D)
+	)
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	world.toggle_refuel_menu()
+	var unblocked_after_refuel_menu: bool = not hud.is_refuel_menu_visible() and not vehicle.is_input_blocked()
+
 	_assert(
-		is_equal_approx(fuel_before_pause, fuel_after_pause),
-		"Paused tree (get_tree().paused = true) consumes zero fuel even at x100 rate",
-		"before=%.6fL, after=%.6fL" % [fuel_before_pause, fuel_after_pause]
+		is_equal_approx(fuel_before_pause, fuel_after_pause) and is_equal_approx(clock_before_pause, clock_after_pause),
+		"Paused tree stops both fuel consumption (even at x100) and GameClock",
+		"fuel=%.6f->%.6f, clock=%.3f->%.3f" % [fuel_before_pause, fuel_after_pause, clock_before_pause, clock_after_pause]
+	)
+	_assert(
+		blocked_on_pause and not shift_on_pause and hl_after_pause == hl_before_pause and unblocked_after_pause
+		and blocked_on_refuel_menu and menu_inputs_zeroed and unblocked_after_refuel_menu,
+		"Pause and refuel menu states block all vehicle driving inputs and restore cleanly on close",
+		"pause_blk=%s, shift=%s, menu_blk=%s, zeroed=%s, unblk=%s" % [
+			str(blocked_on_pause), str(shift_on_pause), str(blocked_on_refuel_menu), str(menu_inputs_zeroed), str(unblocked_after_pause and unblocked_after_refuel_menu)
+		]
 	)
 
 	# 燃料切れによる自動エンジン停止 & fuel_emptied シグナル & HUD EMPTY FUEL 警告
@@ -950,28 +1325,28 @@ func _run_all_tests() -> void:
 	vehicle.set_external_input(1.0, 0.0, 0.0, false)
 	await _step_physics_frames(90)
 	await process_frame
+	await process_frame
 	vehicle.set_external_input(0.0, 0.0, 0.0, false)
 	_assert(
 		fuel_sys.is_empty() and not vehicle.is_engine_running() and vehicle.get_engine_state_name() == "OFF"
 		and emptied_signal_count[0] >= 1 and fuel_sys.get_estimated_range_km() == 0.0 and hud.is_empty_fuel_warning_visible(),
 		"Running out of fuel stops engine automatically, emits signal, and shows EMPTY warning",
-		"fuel=%.4fL, engine=%s, signal=%d, range=%.1f, hud_empty=%s" % [
-			fuel_sys.get_fuel_l(), vehicle.get_engine_state_name(), emptied_signal_count[0], fuel_sys.get_estimated_range_km(), str(hud.is_empty_fuel_warning_visible())
-		]
+		"fuel=%.4fL, engine=%s, signal=%d, hud_empty=%s" % [fuel_sys.get_fuel_l(), vehicle.get_engine_state_name(), emptied_signal_count[0], str(hud.is_empty_fuel_warning_visible())]
 	)
 
 	# 燃料切れ状態での始動拒否
 	vehicle.start_engine()
 	await _step_physics_frames(15)
 	_assert(
-		not vehicle.is_engine_running() and vehicle.get_engine_state_name() == "OFF" and vehicle.get_shift_feedback().contains("Fuel empty"),
-		"Starting engine while fuel is empty is rejected with feedback",
-		"state=%s, feedback=%s" % [vehicle.get_engine_state_name(), vehicle.get_shift_feedback()]
+		not vehicle.is_engine_running() and vehicle.get_engine_state_name() == "OFF" and vehicle.get_shift_feedback_key() == "FEEDBACK_CANNOT_START_EMPTY",
+		"Starting engine while fuel is empty is rejected with feedback key",
+		"state=%s, key=%s" % [vehicle.get_engine_state_name(), vehicle.get_shift_feedback_key()]
 	)
 
-	# 車両リセットで燃料が回復しないこと + 4輪安定着地（v0.0.3 #12 復元）
+	# 車両リセットで燃料も所持金も回復しないこと + 4輪安定着地
 	fuel_sys.set_consumption_multiplier(1.0)
 	fuel_sys.set_fuel_l(12.34)
+	economy.dev_set_balance_yen(18500)
 	await _place_vehicle(world, vehicle, Vector3(10.0, 0.25, 25.0), 45.0)
 	vehicle.clear_external_input()
 	world.reset_player_vehicle()
@@ -980,21 +1355,21 @@ func _run_all_tests() -> void:
 		vehicle.global_position.distance_to(Vector3(0.0, 0.15, 0.0)) < 1.0
 		and reset_res["end_speed_kmh"] < 1.0 and not reset_res["rolled_over"]
 		and reset_res["max_abs_roll_deg"] < 5.0 and reset_res["end_grounded_wheels"] == 4
-		and is_equal_approx(fuel_sys.get_fuel_l(), 12.34),
-		"Vehicle reset restores spawn & 4-wheel stability without restoring fuel",
-		"pos=%s, grounded=%d, fuel=%.2fL" % [str(vehicle.global_position), reset_res["end_grounded_wheels"], fuel_sys.get_fuel_l()]
+		and is_equal_approx(fuel_sys.get_fuel_l(), 12.34) and economy.get_balance_yen() == 18500,
+		"Vehicle reset restores spawn & 4-wheel stability without restoring fuel or balance",
+		"grounded=%d, fuel=%.2fL, balance=%d" % [reset_res["end_grounded_wheels"], fuel_sys.get_fuel_l(), economy.get_balance_yen()]
 	)
 
-	# 開発用テスト機能（F6: 5L & LOW FUEL, F7: 倍率切替 1->20->100->1, F8: 0L, F9: +10L）
+	# 開発用テスト機能（F6〜F9）
 	world.dev_set_low_fuel()
 	await process_frame
 	await process_frame
 	var f6_ok: bool = is_equal_approx(fuel_sys.get_fuel_l(), 5.0) and fuel_sys.is_low_fuel() and hud.is_low_fuel_warning_visible()
-	world.dev_cycle_fuel_multiplier() # -> 20x
+	world.dev_cycle_fuel_multiplier()
 	var f7_20: float = fuel_sys.get_consumption_multiplier()
-	world.dev_cycle_fuel_multiplier() # -> 100x
+	world.dev_cycle_fuel_multiplier()
 	var f7_100: float = fuel_sys.get_consumption_multiplier()
-	world.dev_cycle_fuel_multiplier() # -> 1x
+	world.dev_cycle_fuel_multiplier()
 	var f7_1: float = fuel_sys.get_consumption_multiplier()
 	world.dev_set_fuel_empty()
 	var f8_ok: bool = fuel_sys.is_empty()
@@ -1007,36 +1382,61 @@ func _run_all_tests() -> void:
 	)
 
 	# =========================================================================
-	# Part F: ガソリンスタンド・給油条件5項目・指定量/上限クランプ・ロック・キャンセル・満タン・再始動
+	# Part K & F: 経済システム + ガソリンスタンド・給油決済整合・キャンセル・所持金上限・二重決済防止
 	# =========================================================================
-	var lane_pos: Vector3 = station.get_refuel_lane_world_position(0)
+	economy.reset_to_initial()
+	var init_bal_ok: bool = (economy.get_balance_yen() == 30000 and economy.get_transaction_history().is_empty())
+	var inc_res: Dictionary = economy.record_income(5000, "job_reward", "test_hub", "delivery", "tx_test_inc_1", clock.get_datetime_dict())
+	var exp_res: Dictionary = economy.record_expense(2000, "service", "test_hub", "wash", "tx_test_exp_1", clock.get_datetime_dict())
+	var dup_res: Dictionary = economy.record_expense(2000, "service", "test_hub", "wash_dup", "tx_test_exp_1", clock.get_datetime_dict())
+	var insuf_res: Dictionary = economy.record_expense(999999, "purchase", "test_hub", "too_expensive")
+	var zero_res: Dictionary = economy.record_expense(0, "zero", "test_hub")
+	var neg_res: Dictionary = economy.record_income(-100, "neg", "test_hub")
+	_assert(
+		init_bal_ok and bool(inc_res["ok"]) and bool(exp_res["ok"]) and economy.get_balance_yen() == 33000
+		and not bool(dup_res["ok"]) and str(dup_res["reason"]) == "DUPLICATE_TRANSACTION"
+		and not bool(insuf_res["ok"]) and str(insuf_res["reason"]) == "INSUFFICIENT_FUNDS"
+		and not bool(zero_res["ok"]) and not bool(neg_res["ok"])
+		and economy.get_transaction_history().size() == 2,
+		"EconomySystem handles initial 30,000 JPY, income/expense, duplicate tx_id, insufficient funds, and history",
+		"balance=%d, history=%d, dup=%s, insuf=%s" % [economy.get_balance_yen(), economy.get_transaction_history().size(), str(dup_res["reason"]), str(insuf_res["reason"])]
+	)
+	# 開発用所持金操作（F10 / Shift+F10）が通常取引履歴へ混入しないこと
+	var hist_before_dev_money: int = economy.get_transaction_history().size()
+	world.dev_add_money() # +10,000 -> 43,000
+	var bal_after_f10: int = economy.get_balance_yen()
+	world.dev_set_low_money() # -> 500
+	var bal_after_sf10: int = economy.get_balance_yen()
+	_assert(
+		bal_after_f10 == 43000 and bal_after_sf10 == 500 and economy.get_transaction_history().size() == hist_before_dev_money,
+		"Dev money helpers (F10 +10,000 / Shift+F10 500) update balance cleanly without polluting tx history",
+		"f10=%d, shift+f10=%d, history=%d" % [bal_after_f10, bal_after_sf10, economy.get_transaction_history().size()]
+	)
+	economy.reset_to_initial()
 
-	# 1) エリア外判定
+	var lane_pos: Vector3 = station.get_refuel_lane_world_position(0)
 	var cond_outside: Dictionary = station.check_refuel_conditions(vehicle)
 	_assert(
-		not station.is_vehicle_in_zone(vehicle) and not bool(cond_outside["can_refuel"]) and not hud.is_station_prompt_visible(),
+		not station.is_vehicle_in_zone(vehicle) and not bool(cond_outside["can_refuel"]) and str(cond_outside["reason_key"]) == "REFUEL_ERR_OUT_OF_ZONE" and not hud.is_station_prompt_visible(),
 		"Gas station rejects refueling outside zone",
-		"in_zone=%s, reason=%s" % [str(cond_outside["in_zone"]), str(cond_outside["reason"])]
+		"in_zone=%s, key=%s" % [str(cond_outside["in_zone"]), str(cond_outside["reason_key"])]
 	)
 
-	# 車両を給油レーンへ配置して条件判定テスト
 	await _place_vehicle(world, vehicle, lane_pos, 0.0)
+	await process_frame
 	await process_frame
 	var in_zone_ok: bool = station.is_vehicle_in_zone(vehicle) and hud.is_station_prompt_visible()
 
-	# 2) エンジン稼働中は拒否
 	vehicle.start_engine()
 	await _step_physics_frames(35)
 	var cond_eng_on: Dictionary = station.check_refuel_conditions(vehicle)
 
-	# 3) 非 P レンジ（D レンジ）は拒否 + 4) 移動中（非停車）は拒否
 	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
 	var cond_not_p: Dictionary = station.check_refuel_conditions(vehicle)
 	vehicle.set_external_input(0.3, 0.0, 0.0, false)
 	await _step_physics_frames(25)
 	var cond_moving: Dictionary = station.check_refuel_conditions(vehicle)
 
-	# 停止・P レンジ・エンジン停止・満タン時は拒否
 	await _place_vehicle(world, vehicle, lane_pos, 0.0)
 	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
 	vehicle.stop_engine()
@@ -1044,40 +1444,44 @@ func _run_all_tests() -> void:
 	fuel_sys.set_fuel_l(40.0)
 	var cond_full: Dictionary = station.check_refuel_conditions(vehicle)
 
-	# 残量不足 + エリア内 + 停車 + P + エンジンOFF -> 給油可能!
 	fuel_sys.set_fuel_l(20.0)
+	economy.dev_set_balance_yen(0)
+	var cond_no_money: Dictionary = station.check_refuel_conditions(vehicle)
+	economy.reset_to_initial()
 	var cond_ready: Dictionary = station.check_refuel_conditions(vehicle)
 	_assert(
 		in_zone_ok and not bool(cond_eng_on["can_refuel"]) and not bool(cond_not_p["can_refuel"])
-		and not bool(cond_moving["can_refuel"]) and not bool(cond_full["can_refuel"]) and bool(cond_ready["can_refuel"]),
-		"All 5 gas station refuel conditions (zone/stationary/P/engine OFF/not full) enforced accurately",
-		"in_zone=%s, eng_on=%s, not_p=%s, moving=%s, full=%s, ready=%s" % [
-			str(in_zone_ok), str(cond_eng_on["can_refuel"]), str(cond_not_p["can_refuel"]),
-			str(cond_moving["can_refuel"]), str(cond_full["can_refuel"]), str(cond_ready["can_refuel"])
-		]
+		and not bool(cond_moving["can_refuel"]) and not bool(cond_full["can_refuel"])
+		and not bool(cond_no_money["can_refuel"]) and str(cond_no_money["reason_key"]) == "REFUEL_ERR_INSUFFICIENT_FUNDS"
+		and bool(cond_ready["can_refuel"]),
+		"All 6 gas station refuel conditions (zone/stationary/P/engine OFF/not full/sufficient funds) enforced accurately",
+		"in_zone=%s, no_money_key=%s, ready=%s" % [str(in_zone_ok), str(cond_no_money["reason_key"]), str(cond_ready["can_refuel"])]
 	)
 
-	# 給油メニュー開閉（F / A）＆ 給油中ロック（始動・P解除・発進防止）＆ 指定量給油（+3.0L）
+	# 給油メニュー開閉・給油中ロック・指定量給油 (+3.0L = 525円)・決済整合・時間重複加算防止・オートセーブ
 	var completed_events: Array[Dictionary] = []
 	var cancelled_events: Array[Dictionary] = []
-	var hook_calls := {"settlement": 0, "time": 0}
+	var ext_time_hook_calls := [0]
 	station.refuel_completed.connect(func(sid: String, ftype: String, added: float, cost: float, elapsed: float) -> void:
 		completed_events.append({"station_id": sid, "fuel_type": ftype, "added_l": added, "cost_yen": cost, "elapsed_sec": elapsed})
 	)
 	station.refuel_cancelled.connect(func(sid: String, ftype: String, added: float, cost: float, elapsed: float) -> void:
 		cancelled_events.append({"station_id": sid, "fuel_type": ftype, "added_l": added, "cost_yen": cost, "elapsed_sec": elapsed})
 	)
-	station.economy_settlement_hook = func(_sid: String, _ft: String, _add: float, _cost: float, _canc: bool) -> void:
-		hook_calls["settlement"] += 1
 	station.time_advance_hook = func(_sid: String, _sec: float) -> void:
-		hook_calls["time"] += 1
+		ext_time_hook_calls[0] += 1
+
+	var bal_before_3l: int = economy.get_balance_yen()
+	var clock_before_refuel: float = clock.get_total_elapsed_game_seconds()
+	var wall_before_refuel: int = Time.get_ticks_usec()
+	save_mgr.delete_save()
 
 	world.toggle_refuel_menu()
 	var menu_opened: bool = hud.is_refuel_menu_visible()
 	var started_3l: bool = station.start_refuel_amount(vehicle, 3.0)
 	await _step_physics_frames(20)
-	# 給油中の始動・シフト・発進防止チェック
 	var locked_during: bool = vehicle.is_refueling_locked()
+	var save_during_refuel: Dictionary = save_mgr.can_manual_save(vehicle, station)
 	var pos_during_refuel: Vector3 = vehicle.global_position
 	vehicle.start_engine()
 	var shift_while_refuel: bool = await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
@@ -1087,39 +1491,72 @@ func _run_all_tests() -> void:
 	var eng_off_during_refuel: bool = not vehicle.is_engine_running() and vehicle.get_engine_state_name() == "OFF"
 	vehicle.set_external_input(0.0, 0.0, 0.0, false)
 
-	# 3.0L 給油完了まで待機（1.8 L/s -> 約 1.67 秒 = 100 フレーム）
 	for _i in range(120):
 		await physics_frame
 		if not station.is_refueling():
 			break
 
+	var wall_refuel_sec: float = float(Time.get_ticks_usec() - wall_before_refuel) / 1000000.0
+	var game_refuel_sec: float = clock.get_total_elapsed_game_seconds() - clock_before_refuel
+	var paid_3l: int = bal_before_3l - economy.get_balance_yen()
+	var expected_3l_cost: int = FuelStation.calculate_cost_yen(float(completed_events[0]["added_l"]), 175.0) if not completed_events.is_empty() else -1
+	var autosaved_after_refuel: bool = save_mgr.has_save()
+
 	_assert(
-		started_3l and locked_during and eng_off_during_refuel and not shift_while_refuel and dist_while_refuel < 0.05 and not vehicle.is_refueling_locked(),
-		"Refueling locks engine start, gear shift, and driving, then unlocks on completion",
-		"locked=%s, eng_off=%s, shift=%s, dist=%.4fm, unlocked=%s" % [str(locked_during), str(eng_off_during_refuel), str(shift_while_refuel), dist_while_refuel, str(not vehicle.is_refueling_locked())]
+		started_3l and locked_during and eng_off_during_refuel and not shift_while_refuel and dist_while_refuel < 0.05
+		and not vehicle.is_refueling_locked() and not bool(save_during_refuel["allowed"]) and str(save_during_refuel["reason_key"]) == "SAVE_ERR_REFUELING",
+		"Refueling locks engine start/shift/drive and blocks manual save, then unlocks on completion",
+		"locked=%s, save_key=%s, dist=%.4fm" % [str(locked_during), str(save_during_refuel["reason_key"]), dist_while_refuel]
 	)
 	_assert(
 		menu_opened and absf(fuel_sys.get_fuel_l() - 23.0) < 0.08 and completed_events.size() == 1
-		and absf(float(completed_events[0]["cost_yen"]) - 3.0 * 175.0) < 15.0 and hook_calls["settlement"] == 1 and hook_calls["time"] == 1,
-		"Specified amount refueling (+3.0L) completes with provisional cost & economy/time hooks",
-		"fuel=%.2fL, cost=¥%.0f, elapsed=%.2fs" % [fuel_sys.get_fuel_l(), float(completed_events[0]["cost_yen"]), float(completed_events[0]["elapsed_sec"])]
+		and paid_3l == expected_3l_cost and paid_3l == 525 and autosaved_after_refuel
+		and not station.enable_external_time_advance and ext_time_hook_calls[0] == 0 and (game_refuel_sec / maxf(wall_refuel_sec, 0.1)) < 5.0,
+		"Specified refuel (+3.0L) settles exact 525 JPY once, triggers autosave, and avoids double clock advance",
+		"fuel=%.2fL, paid=%dJPY (exp=%d), autosave=%s, ext_time_calls=%d, clk_ratio=%.2fx" % [
+			fuel_sys.get_fuel_l(), paid_3l, expected_3l_cost, str(autosaved_after_refuel), ext_time_hook_calls[0], game_refuel_sec / maxf(wall_refuel_sec, 0.1)
+		]
 	)
 
-	# 給油途中のキャンセル（+10L 要求して途中でキャンセル → 途中分保持・ロック解除・シグナル発火）
+	# 途中キャンセル時の決済額整合（実給油量分のみ 1 回決済）
 	var fuel_before_cancel: float = fuel_sys.get_fuel_l()
+	var bal_before_cancel: int = economy.get_balance_yen()
+	var tx_before_cancel: int = economy.get_transaction_history().size()
 	var started_cancel: bool = station.start_refuel_amount(vehicle, 10.0)
-	await _step_physics_frames(45) # 約 0.75s -> ~1.35L 給油
+	await _step_physics_frames(45)
 	world.handle_cancel_action()
 	await _step_physics_frames(2)
 	var added_before_cancel: float = fuel_sys.get_fuel_l() - fuel_before_cancel
+	var paid_cancel: int = bal_before_cancel - economy.get_balance_yen()
+	var exp_cancel_cost: int = FuelStation.calculate_cost_yen(added_before_cancel, 175.0)
 	_assert(
 		started_cancel and not station.is_refueling() and not vehicle.is_refueling_locked()
-		and added_before_cancel > 0.8 and added_before_cancel < 5.0 and cancelled_events.size() == 1,
-		"Mid-refuel cancellation keeps partial fuel, unlocks vehicle, and emits cancel signal",
-		"added=%.2fL, fuel=%.2fL, cancelled_events=%d" % [added_before_cancel, fuel_sys.get_fuel_l(), cancelled_events.size()]
+		and added_before_cancel > 0.8 and added_before_cancel < 5.0 and cancelled_events.size() == 1
+		and paid_cancel == exp_cancel_cost and economy.get_transaction_history().size() == tx_before_cancel + 1,
+		"Mid-refuel cancellation settles exact partial amount once, keeps fuel, and unlocks vehicle",
+		"added=%.2fL, paid=%dJPY (exp=%d)" % [added_before_cancel, paid_cancel, exp_cancel_cost]
 	)
 
-	# タンク容量上限制御（残量 37.5L から +20L 要求 → 40.0L 上限クランプ）
+	# 所持金不足時の給油可能量制限（残高 500円 → 最大 2.85L = 499円、残高 1円、負残高なし）
+	fuel_sys.set_fuel_l(10.0)
+	economy.dev_set_balance_yen(500)
+	var max_aff_500: float = station.get_max_affordable_liters(vehicle)
+	var started_low_funds: bool = station.start_refuel_full(vehicle)
+	for _i in range(180):
+		await physics_frame
+		if not station.is_refueling():
+			break
+	var added_low_funds: float = fuel_sys.get_fuel_l() - 10.0
+	var rem_bal_low_funds: int = economy.get_balance_yen()
+	_assert(
+		absf(max_aff_500 - 2.85) < 0.02 and started_low_funds and absf(added_low_funds - 2.85) < 0.05
+		and rem_bal_low_funds == 1 and rem_bal_low_funds >= 0,
+		"Insufficient funds caps refueling to max affordable liters (500 JPY -> 2.85L / 499 JPY, 1 JPY left)",
+		"max_aff=%.2fL, added=%.2fL, remaining_bal=%dJPY" % [max_aff_500, added_low_funds, rem_bal_low_funds]
+	)
+
+	# タンク容量上限制御 & 満タン給油 & 空からの給油後再始動
+	economy.reset_to_initial()
 	fuel_sys.set_fuel_l(37.5)
 	var started_clamp: bool = station.start_refuel_amount(vehicle, 20.0)
 	for _i in range(150):
@@ -1132,16 +1569,14 @@ func _run_all_tests() -> void:
 		"fuel=%.3fL, missing=%.4fL" % [fuel_sys.get_fuel_l(), fuel_sys.get_missing_fuel_l()]
 	)
 
-	# 燃料切れ状態から満タン給油（残量 0 -> 37.0L 経由で満タン完了）& 給油後のエンジン再始動
 	fuel_sys.debug_set_empty()
-	var started_empty_full: bool = station.start_refuel_amount(vehicle, 2.0) # まず 2.0L 給油して再始動確認用に残量確保
+	var started_empty_refuel: bool = station.start_refuel_amount(vehicle, 2.0)
 	for _i in range(120):
 		await physics_frame
 		if not station.is_refueling():
 			break
 	var fuel_after_empty_refuel: float = fuel_sys.get_fuel_l()
 
-	# さらに満タン給油（37.5L -> 40.0L を start_refuel_full で検証）
 	fuel_sys.set_fuel_l(37.5)
 	var started_full: bool = station.start_refuel_full(vehicle)
 	for _i in range(150):
@@ -1150,19 +1585,181 @@ func _run_all_tests() -> void:
 			break
 	var full_tank_ok: bool = started_full and absf(fuel_sys.get_fuel_l() - 40.0) < 0.02 and fuel_sys.get_missing_fuel_l() < 0.02
 
-	# 給油メニューを B 相当で閉じて、給油後のエンジン再始動が成功すること
-	world.handle_cancel_action()
-	var menu_closed: bool = not hud.is_refuel_menu_visible()
+	world.handle_cancel_action() # メニュー閉じる（入力ブロック解除）
+	var menu_closed: bool = not hud.is_refuel_menu_visible() and not vehicle.is_input_blocked()
 	vehicle.start_engine()
 	await _step_physics_frames(40)
 	_assert(
-		started_empty_full and fuel_after_empty_refuel >= 1.9 and full_tank_ok and menu_closed and vehicle.is_engine_running(),
+		started_empty_refuel and fuel_after_empty_refuel >= 1.9 and full_tank_ok and menu_closed and vehicle.is_engine_running(),
 		"Full tank refueling succeeds and engine restarts cleanly after refueling from empty",
 		"after_empty=%.2fL, final_fuel=%.2fL, menu_closed=%s, engine=%s" % [fuel_after_empty_refuel, fuel_sys.get_fuel_l(), str(menu_closed), vehicle.get_engine_state_name()]
 	)
 
 	# =========================================================================
-	# Part G: ゲームパッド対応（Xbox 基準 InputMap・アナログ/デッドゾーン・切断リセット・デバイス切替・デバッグHUD）
+	# Part L: セーブ・ロード完全検証（走行中拒否・保存/復元一致・中断保護・破損/未知バージョン非上書き）
+	# =========================================================================
+	save_mgr.delete_save()
+	# 1) 走行中は手動セーブ拒否
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -140.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	vehicle.set_external_input(0.8, 0.0, 0.0, false)
+	await _step_physics_frames(45)
+	var save_while_moving: Dictionary = world.perform_manual_save()
+	_assert(
+		not bool(save_while_moving["ok"]) and str(save_while_moving["reason_key"]) == "SAVE_ERR_MOVING",
+		"Manual save is rejected while vehicle is moving",
+		"reason=%s" % str(save_while_moving["reason_key"])
+	)
+
+	# 2) 停車中の手動セーブ → 状態改変 → ロードで完全復元＋安全状態（速度0・エンジンOFF・Pレンジ）
+	await _place_vehicle(world, vehicle, Vector3(12.0, 0.25, -35.0), 90.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	economy.reset_to_initial()
+	economy.record_expense(1234, "save_test", "hub_01", "test_tx", "tx_persist_01", clock.get_datetime_dict())
+	var saved_balance: int = economy.get_balance_yen() # 28766
+	fuel_sys.set_fuel_l(27.5)
+	clock.set_date_time(2, 9, 4, 21, 15)
+	vehicle.set_headlights_on(true)
+	var saved_pos: Vector3 = vehicle.global_position
+	var saved_odo: float = vehicle.get_odometer_m()
+
+	var save_res1: Dictionary = world.perform_manual_save()
+	# 一時ファイル書き込み中断シミュレーション → 既存本体保護
+	var interrupt_res: Dictionary = save_mgr.save_game(
+		save_mgr.build_save_payload({"balance_yen": 1}, {"year": 9}, {"position": {"x": 0, "y": 1, "z": 0}}),
+		false,
+		true
+	)
+
+	# 状態を大きく改変してからロード
+	economy.dev_set_balance_yen(100)
+	fuel_sys.set_fuel_l(3.0)
+	clock.set_date_time(1, 1, 1, 5, 0)
+	vehicle.set_headlights_on(false)
+	await _place_vehicle(world, vehicle, Vector3(-40.0, 0.25, 40.0), 0.0)
+
+	var load_res: Dictionary = world.perform_load_game()
+	var immediate_zero_vel: bool = vehicle.get_speed_kmh() < 0.01 and vehicle.get_shift_position_name() == "P" and not vehicle.is_engine_running()
+	await _step_physics_frames(45)
+	var pos_err_after_load: float = vehicle.global_position.distance_to(saved_pos)
+	var horiz_kmh_after_load: float = vehicle.get_horizontal_speed_mps() * 3.6
+	var restored_ok: bool = (
+		bool(save_res1["ok"]) and not bool(interrupt_res["ok"]) and bool(interrupt_res["interrupted"]) and bool(load_res["ok"])
+		and immediate_zero_vel
+		and economy.get_balance_yen() == saved_balance and economy.has_transaction_id("tx_persist_01")
+		and absf(fuel_sys.get_fuel_l() - 27.5) < 0.05
+		and clock.get_year() == 2 and clock.get_month() == 9 and clock.get_day() == 4 and clock.get_hour() == 21 and clock.get_minute() == 15
+		and vehicle.is_headlights_on() and absf(vehicle.get_odometer_m() - saved_odo) < 1.0
+		and pos_err_after_load < 0.8
+		and vehicle.get_shift_position_name() == "P" and not vehicle.is_engine_running()
+		and vehicle.is_stationary() and vehicle.get_display_speed_kmh() < 0.01 and horiz_kmh_after_load < 1.0 and vehicle.get_speed_kmh() < 1.2
+		and vehicle.get_grounded_wheel_count() == 4 and day_night.is_night()
+	)
+	_assert(
+		restored_ok,
+		"Manual save, simulated write-interrupt protection, and full safe-state load restore all states accurately",
+		"bal=%d, fuel=%.2fL, date=Y%dM%dD%d %s, hl=%s, pos_err=%.3fm, horiz=%.2fkm/h, disp=%.2fkm/h, gnd=%d, night=%s" % [
+			economy.get_balance_yen(), fuel_sys.get_fuel_l(), clock.get_year(), clock.get_month(), clock.get_day(),
+			clock.get_formatted_time(), str(vehicle.is_headlights_on()), pos_err_after_load, horiz_kmh_after_load,
+			vehicle.get_display_speed_kmh(), vehicle.get_grounded_wheel_count(), str(day_night.is_night())
+		]
+	)
+
+	# 3) 2回目セーブで .bak バックアップ作成確認 + 破損 JSON・未知 schema_version での非上書き保護
+	var save_res2: Dictionary = world.perform_manual_save()
+	var bak_ok: bool = bool(save_res2["ok"]) and bool(save_res2["backup_created"]) and save_mgr.has_backup()
+
+	var corrupt_str: String = "{not valid json!!!"
+	var cf: FileAccess = FileAccess.open(save_mgr.get_save_path(), FileAccess.WRITE)
+	cf.store_string(corrupt_str)
+	cf.close()
+	var corrupt_load: Dictionary = save_mgr.load_game()
+	var cf_r: FileAccess = FileAccess.open(save_mgr.get_save_path(), FileAccess.READ)
+	var corrupt_intact: bool = (cf_r.get_as_text() == corrupt_str)
+	cf_r.close()
+
+	var future_json: String = JSON.stringify({"schema_version": 999, "game_version": "9.9.9", "saved_at_unix": 1, "economy": {}, "clock": {}, "vehicle": {}})
+	var ff: FileAccess = FileAccess.open(save_mgr.get_save_path(), FileAccess.WRITE)
+	ff.store_string(future_json)
+	ff.close()
+	var future_load: Dictionary = save_mgr.load_game()
+	var ff_r: FileAccess = FileAccess.open(save_mgr.get_save_path(), FileAccess.READ)
+	var future_intact: bool = (ff_r.get_as_text() == future_json)
+	ff_r.close()
+
+	_assert(
+		bak_ok and not bool(corrupt_load["ok"]) and str(corrupt_load["error_code"]) == "CORRUPTED_JSON" and corrupt_intact
+		and not bool(future_load["ok"]) and str(future_load["error_code"]) == "UNSUPPORTED_SCHEMA_VERSION" and future_intact,
+		"SaveManager creates .bak backup and rejects corrupted JSON & unknown schema_version without overwriting files",
+		"bak=%s, corrupt=%s(intact=%s), future=%s(intact=%s)" % [str(bak_ok), str(corrupt_load["error_code"]), str(corrupt_intact), str(future_load["error_code"]), str(future_intact)]
+	)
+
+	# =========================================================================
+	# Part H2: 多言語切替 (JA↔EN)・設定永続化・音量 0〜100% (0% 完全無音)・詳細 HUD 切替 (F3)
+	# =========================================================================
+	settings_mgr.set_language("ja")
+	hud.refresh_localized_texts()
+	await process_frame
+	await process_frame
+	var ja_bal_text: String = hud.get_displayed_balance_text()
+	var ja_locale: String = TranslationServer.get_locale()
+
+	settings_mgr.set_language("en")
+	hud.refresh_localized_texts()
+	await process_frame
+	await process_frame
+	var en_bal_text: String = hud.get_displayed_balance_text()
+	var en_locale: String = TranslationServer.get_locale()
+
+	# 設定保存＆別インスタンスからの復元確認
+	settings_mgr.set_volume("master", 65)
+	settings_mgr.set_volume("engine", 40)
+	settings_mgr.set_volume("road", 25)
+	settings_mgr.set_volume("wind", 0)
+	var settings_saved: bool = settings_mgr.save_settings()
+	var settings_loader := SettingsManager.new()
+	settings_loader.set_settings_path_override(tmp_settings_path)
+	var loaded_settings: Dictionary = settings_loader.load_settings()
+
+	# 音量 0% 完全無音検証（チャンネル別 0% & マスター 0%）
+	vehicle.start_engine()
+	await _step_physics_frames(40)
+	audio.apply_volume_settings(100, 100, 100, 100)
+	await _step_physics_frames(15)
+	var gain_100: float = float(audio.get_debug_state()["engine_gain"])
+	audio.apply_volume_settings(100, 0, 100, 100)
+	await _step_physics_frames(3)
+	var gain_eng0: float = float(audio.get_debug_state()["engine_gain"])
+	audio.apply_volume_settings(0, 100, 100, 100)
+	await _step_physics_frames(3)
+	var dbg_master0: Dictionary = audio.get_debug_state()
+	audio.apply_volume_settings(80, 80, 80, 80)
+
+	# F3 詳細 HUD 切替
+	var dbg_hud_init: bool = hud.is_debug_hud_visible()
+	world.toggle_debug_hud()
+	var dbg_hud_off: bool = not hud.is_debug_hud_visible()
+	world.toggle_debug_hud()
+	var dbg_hud_on: bool = hud.is_debug_hud_visible()
+
+	_assert(
+		ja_locale.begins_with("ja") and en_locale.begins_with("en") and ja_bal_text != en_bal_text
+		and settings_saved and str(loaded_settings["language"]) == "en"
+		and int(loaded_settings["master_volume"]) == 65 and int(loaded_settings["engine_volume"]) == 40
+		and int(loaded_settings["road_volume"]) == 25 and int(loaded_settings["wind_volume"]) == 0,
+		"JA/EN language switching and SettingsManager persistence (separate from progress save) work accurately",
+		"ja='%s', en='%s', loaded=%s" % [ja_bal_text, en_bal_text, str(loaded_settings)]
+	)
+	_assert(
+		gain_100 > 0.12 and gain_eng0 == 0.0 and float(dbg_master0["engine_gain"]) == 0.0
+		and float(dbg_master0["road_gain"]) == 0.0 and float(dbg_master0["wind_gain"]) == 0.0 and bool(dbg_master0["is_muted"])
+		and dbg_hud_init and dbg_hud_off and dbg_hud_on,
+		"Volume settings immediately mute 0% channels/master to exact 0.0 gain and F3 toggles debug HUD",
+		"gain100=%.3f, eng0=%.3f, master0_muted=%s, f3_toggle=%s" % [gain_100, gain_eng0, str(dbg_master0["is_muted"]), str(dbg_hud_off and dbg_hud_on)]
+	)
+
+	# =========================================================================
+	# Part G: ゲームパッド対応（Xbox 基準 InputMap 全15アクション・デッドゾーン・切断・デバイス切替・デバッグHUD）
 	# =========================================================================
 	var bindings_ok: bool = (
 		_has_joy_axis_binding("drive_throttle", JOY_AXIS_TRIGGER_RIGHT, 1.0)
@@ -1178,12 +1775,11 @@ func _run_all_tests() -> void:
 		and _has_joy_button_binding("ui_cancel_action", JOY_BUTTON_B)
 		and _has_joy_button_binding("camera_toggle", JOY_BUTTON_RIGHT_STICK)
 		and _has_joy_button_binding("game_pause", JOY_BUTTON_START)
+		and _has_key_binding("headlight_toggle", KEY_L)
+		and _has_joy_button_binding("headlight_toggle", JOY_BUTTON_DPAD_UP)
+		and _has_key_binding("hud_debug_toggle", KEY_F3)
 	)
-	_assert(
-		bindings_ok,
-		"Xbox-baseline gamepad & keyboard InputMap bindings are all configured",
-		"all_13_bindings=%s" % str(bindings_ok)
-	)
+	_assert(bindings_ok, "All 16 Xbox-baseline gamepad & keyboard InputMap bindings (including L/D-Pad Up & F3) are configured", "all_16=%s" % str(bindings_ok))
 
 	var inp_handler: VehicleInputHandler = vehicle.get_input_handler()
 	var dz_trig_below: float = inp_handler.apply_trigger_deadzone(0.05)
@@ -1200,7 +1796,6 @@ func _run_all_tests() -> void:
 		"trig=[%.3f, %.3f, %.3f], stick=[%.3f, %.3f, %.3f]" % [dz_trig_below, dz_trig_mid, dz_trig_full, dz_stick_below, dz_stick_mid, dz_stick_neg_full]
 	)
 
-	# キーボード ⇔ ゲームパッド シームレス切替 & デバッグ入力 HUD 表示
 	var ev_joy_btn := InputEventJoypadButton.new()
 	ev_joy_btn.button_index = JOY_BUTTON_A
 	ev_joy_btn.pressed = true
@@ -1209,6 +1804,7 @@ func _run_all_tests() -> void:
 
 	vehicle.set_external_input(0.50, 0.25, -0.40, true)
 	await _step_physics_frames(2)
+	await process_frame
 	await process_frame
 	var dbg_state: Dictionary = vehicle.get_input_debug_state()
 	var hud_dbg_text: String = hud.get_displayed_input_debug_text()
@@ -1219,7 +1815,6 @@ func _run_all_tests() -> void:
 	inp_handler._input(ev_key)
 	var dev_after_key: String = inp_handler.get_active_input_device()
 
-	# 切断時の入力ゼロリセット（残留防止）
 	inp_handler._input(ev_joy_btn)
 	vehicle.set_external_input(0.85, 0.40, 0.75, true)
 	inp_handler.on_joy_connection_changed(0, false)
@@ -1242,7 +1837,7 @@ func _run_all_tests() -> void:
 		str(dbg_after_disconnect)
 	)
 
-	# 最終: エンジン停止クリーンアップ確認
+	# 最終: エンジン停止クリーンアップ & テスト用一時ディレクトリ削除
 	vehicle.clear_external_input()
 	vehicle.stop_engine()
 	await _step_physics_frames(75)
@@ -1252,13 +1847,15 @@ func _run_all_tests() -> void:
 		"state=%s, rpm=%.1f" % [vehicle.get_engine_state_name(), vehicle.get_engine_rpm()]
 	)
 
+	_cleanup_temp_dir(tmp_save_dir)
+	_cleanup_temp_dir(tmp_test_dir)
 	world.queue_free()
 	await process_frame
 	_finish()
 
 
 func _finish() -> void:
-	print("=== Headless Full Regression & v0.0.5 Verification Finished (passed=%d, failures=%d) ===" % [_pass_count, _failures.size()])
+	print("=== Headless Full Regression & v0.0.6 Verification Finished (passed=%d, failures=%d) ===" % [_pass_count, _failures.size()])
 	if _failures.is_empty():
 		quit(0)
 	else:
