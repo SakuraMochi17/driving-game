@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Tools/check-environment.sh
-# 開発サーバー環境チェック用（読み取り専用・機密情報非出力）
+# 開発環境チェック用（読み取り専用・ホスト名/IP/接続情報/個人情報非出力）
 # ==============================================================================
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+REPO_NAME="$(basename "${PROJECT_DIR}")"
 
-# Node.js / Codex CLI がデフォルト PATH 外にある場合の一時参照用
+# Node.js / CLI がデフォルト PATH 外にある場合の一時参照用
 LOCAL_NODE_BIN="${HOME}/.local/node/bin"
 NODE_IN_DEFAULT_PATH="no"
 if command -v node >/dev/null 2>&1; then
@@ -76,7 +77,7 @@ check_cmd "git-lfs" git-lfs git lfs version
 section "6. Node.js & npm"
 check_cmd "node" node node -v
 check_cmd "npm" npm npm -v
-printf "  Default PATH  : %s (fallback checked: %s)\n" "${NODE_IN_DEFAULT_PATH}" "${LOCAL_NODE_BIN}"
+printf "  Default PATH  : %s (fallback: \$HOME/.local/node/bin)\n" "${NODE_IN_DEFAULT_PATH}"
 
 section "7. Python"
 check_cmd "python3" python3 python3 --version
@@ -86,28 +87,13 @@ else
   printf "  %-14s: NOT FOUND\n" "python3-venv"
 fi
 
-section "8. Codex CLI & Utilities"
-check_cmd "codex" codex codex --version
+section "8. Utilities"
 check_cmd "tmux" tmux tmux -V
 check_cmd "unzip" unzip unzip -v
 check_cmd "zip" zip bash -c 'zip -v | sed -n "2p"'
 check_cmd "tree" tree tree --version
 
-section "9. Tailscale Status (No Personal Info)"
-if command -v tailscale >/dev/null 2>&1; then
-  TS_SVC="$(systemctl is-active tailscaled 2>/dev/null || echo 'unknown')"
-  printf "  tailscaled    : %s\n" "${TS_SVC}"
-  if command -v jq >/dev/null 2>&1; then
-    TS_SUMMARY="$(tailscale status --json 2>/dev/null | jq -r '"backend=\(.BackendState // "unknown"), online=\(.Self.Online // false), host=\(.Self.HostName // "unknown")"' 2>/dev/null || echo 'unavailable')"
-    printf "  Node Status   : %s\n" "${TS_SUMMARY}"
-  else
-    printf "  Node Status   : (jq not found; skipped JSON parse)\n"
-  fi
-else
-  printf "  tailscale     : NOT FOUND\n"
-fi
-
-section "10. Git Repository Status"
+section "9. Git Repository Status"
 if git -C "${PROJECT_DIR}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   BRANCH="$(git -C "${PROJECT_DIR}" symbolic-ref --short HEAD 2>/dev/null || git -C "${PROJECT_DIR}" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"
   COMMIT_COUNT="$(git -C "${PROJECT_DIR}" rev-list --count HEAD 2>/dev/null || echo '0')"
@@ -115,7 +101,7 @@ if git -C "${PROJECT_DIR}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   LFS_LOCAL="$(git -C "${PROJECT_DIR}" config --local --get filter.lfs.process >/dev/null 2>&1 && echo 'enabled (local)' || echo 'not configured locally')"
   GIT_NAME_SET="$(git -C "${PROJECT_DIR}" config --get user.name >/dev/null 2>&1 && echo 'set' || echo 'NOT SET')"
   GIT_EMAIL_SET="$(git -C "${PROJECT_DIR}" config --get user.email >/dev/null 2>&1 && echo 'set' || echo 'NOT SET')"
-  printf "  Project Dir   : %s\n" "${PROJECT_DIR}"
+  printf "  Repository    : %s\n" "${REPO_NAME}"
   printf "  Branch        : %s\n" "${BRANCH}"
   printf "  Commits       : %s\n" "${COMMIT_COUNT}"
   printf "  Uncommitted   : %s file(s)\n" "${DIRTY_COUNT}"
@@ -125,21 +111,24 @@ else
   printf "  Repository    : NOT A GIT REPOSITORY\n"
 fi
 
-section "11. Game Engines & Related SDKs"
-if command -v unity-editor >/dev/null 2>&1 || command -v Unity >/dev/null 2>&1; then
-  printf "  Unity         : INSTALLED\n"
+section "10. Game Engines & Related SDKs"
+GODOT_CANDIDATE="${GODOT_BIN:-$HOME/.local/opt/godot/godot}"
+if [ -x "${GODOT_CANDIDATE}" ]; then
+  GODOT_VER="$("${GODOT_CANDIDATE}" --version 2>&1 | head -n 1)"
+  printf "  Godot         : OK (%s)\n" "${GODOT_VER}"
+elif command -v godot >/dev/null 2>&1; then
+  GODOT_VER="$(godot --version 2>&1 | head -n 1)"
+  printf "  Godot         : OK (%s)\n" "${GODOT_VER}"
+elif command -v godot4 >/dev/null 2>&1; then
+  GODOT_VER="$(godot4 --version 2>&1 | head -n 1)"
+  printf "  Godot         : OK (%s)\n" "${GODOT_VER}"
 else
-  printf "  Unity         : Not installed (expected at current phase)\n"
-fi
-if command -v godot >/dev/null 2>&1 || command -v godot4 >/dev/null 2>&1; then
-  printf "  Godot         : INSTALLED\n"
-else
-  printf "  Godot         : Not installed (expected at current phase)\n"
+  printf "  Godot         : NOT FOUND (checked \$GODOT_BIN, \$HOME/.local/opt/godot/godot, PATH)\n"
 fi
 if command -v dotnet >/dev/null 2>&1; then
   printf "  .NET SDK      : OK (%s)\n" "$(dotnet --version 2>&1 | head -n 1)"
 else
-  printf "  .NET SDK      : Not installed (optional until engine selection)\n"
+  printf "  .NET SDK      : Not installed (not required for Godot Standard / GDScript)\n"
 fi
 
 echo ""
