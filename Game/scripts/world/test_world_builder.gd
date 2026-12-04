@@ -21,8 +21,11 @@ var _mat_guardrail: StandardMaterial3D
 var _mat_station_red: StandardMaterial3D
 var _mat_station_white: StandardMaterial3D
 var _mat_station_dark: StandardMaterial3D
+var _mat_station_light_panel: StandardMaterial3D
+var _mat_station_sign_face: StandardMaterial3D
 var _is_built: bool = false
 var _fuel_station: FuelStation
+var _station_night_lights: Array[Node] = []
 
 
 func _ready() -> void:
@@ -53,6 +56,10 @@ func get_fuel_station() -> FuelStation:
 	return _fuel_station
 
 
+func get_station_night_lights() -> Array[Node]:
+	return _station_night_lights.duplicate()
+
+
 func _init_materials() -> void:
 	_mat_grass = _make_mat(Color(0.28, 0.44, 0.24), 0.95)
 	_mat_asphalt = _make_mat(Color(0.20, 0.21, 0.23), 0.90)
@@ -68,6 +75,8 @@ func _init_materials() -> void:
 	_mat_station_red = _make_mat(Color(0.84, 0.16, 0.14), 0.48, 0.1)
 	_mat_station_white = _make_mat(Color(0.94, 0.94, 0.92), 0.55)
 	_mat_station_dark = _make_mat(Color(0.16, 0.18, 0.22), 0.65)
+	_mat_station_light_panel = _make_emissive_mat(Color(0.96, 0.95, 0.90), Color(1.0, 0.96, 0.86), 0.35)
+	_mat_station_sign_face = _make_emissive_mat(Color(0.95, 0.95, 0.92), Color(1.0, 0.96, 0.86), 0.45)
 
 
 func _make_mat(color: Color, roughness: float = 0.8, metallic: float = 0.0) -> StandardMaterial3D:
@@ -75,6 +84,16 @@ func _make_mat(color: Color, roughness: float = 0.8, metallic: float = 0.0) -> S
 	mat.albedo_color = color
 	mat.roughness = roughness
 	mat.metallic = metallic
+	return mat
+
+
+func _make_emissive_mat(albedo: Color, emission_color: Color, roughness: float = 0.45) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = albedo
+	mat.roughness = roughness
+	mat.emission_enabled = true
+	mat.emission = emission_color
+	mat.emission_energy_multiplier = 0.0
 	return mat
 
 
@@ -315,11 +334,14 @@ func _build_fuel_station(parent: Node3D) -> void:
 	_add_visual_box(station, "OfficeAccent", Vector3(4.35, 0.32, 8.55), Vector3(8.2, 3.35, 0.0), _mat_station_red)
 
 	# 7. 価格看板サインポール（道路側から目立つ南西角・衝突あり）
+	_station_night_lights.clear()
 	var sign_pos := Vector3(-8.5, 0.0, -7.5)
 	_add_static_box(station, "SignPole", Vector3(0.32, 5.4, 0.32), sign_pos + Vector3(0.0, 2.7, 0.0), _mat_metal)
 	_add_static_box(station, "SignBoard", Vector3(2.2, 2.6, 0.36), sign_pos + Vector3(0.0, 4.4, 0.0), _mat_station_red)
-	_add_visual_box(station, "SignFaceS", Vector3(1.9, 1.8, 0.04), sign_pos + Vector3(0.0, 4.2, -0.19), _mat_station_white)
-	_add_visual_box(station, "SignFaceN", Vector3(1.9, 1.8, 0.04), sign_pos + Vector3(0.0, 4.2, 0.19), _mat_station_white)
+	var sign_face_s := _add_visual_box(station, "SignFaceS", Vector3(1.9, 1.8, 0.04), sign_pos + Vector3(0.0, 4.2, -0.19), _mat_station_sign_face)
+	var sign_face_n := _add_visual_box(station, "SignFaceN", Vector3(1.9, 1.8, 0.04), sign_pos + Vector3(0.0, 4.2, 0.19), _mat_station_sign_face)
+	sign_face_s.set_meta("base_emission_energy", 1.6)
+	sign_face_n.set_meta("base_emission_energy", 1.6)
 
 	var sign_label_s := Label3D.new()
 	sign_label_s.name = "SignLabelSouth"
@@ -357,6 +379,78 @@ func _build_fuel_station(parent: Node3D) -> void:
 
 	station.add_child(zone)
 	station.set_refuel_zone(zone, zone_half)
+
+	# 9. 簡易夜間照明（キャノピー下 OmniLight3D + 発光パネル + 看板照明、DayNightController が自動制御）
+	var night_lights_root := Node3D.new()
+	night_lights_root.name = "StationNightLighting"
+	station.add_child(night_lights_root)
+
+	var canopy_light_w := _add_station_omni_light(
+		night_lights_root,
+		"CanopyLightWest",
+		Vector3(-2.7, 4.30, 0.0),
+		Color(1.0, 0.96, 0.88),
+		2.6,
+		15.0
+	)
+	var canopy_light_e := _add_station_omni_light(
+		night_lights_root,
+		"CanopyLightEast",
+		Vector3(2.7, 4.30, 0.0),
+		Color(1.0, 0.96, 0.88),
+		2.6,
+		15.0
+	)
+	var sign_light := _add_station_omni_light(
+		night_lights_root,
+		"SignLight",
+		sign_pos + Vector3(0.0, 3.2, -0.9),
+		Color(1.0, 0.94, 0.80),
+		1.1,
+		9.0
+	)
+
+	var canopy_fixture_w := _add_visual_box(
+		night_lights_root,
+		"CanopyFixtureWest",
+		Vector3(1.4, 0.06, 4.6),
+		Vector3(-2.7, 4.41, 0.0),
+		_mat_station_light_panel
+	)
+	var canopy_fixture_e := _add_visual_box(
+		night_lights_root,
+		"CanopyFixtureEast",
+		Vector3(1.4, 0.06, 4.6),
+		Vector3(2.7, 4.41, 0.0),
+		_mat_station_light_panel
+	)
+	canopy_fixture_w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	canopy_fixture_e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	canopy_fixture_w.set_meta("base_emission_energy", 2.2)
+	canopy_fixture_e.set_meta("base_emission_energy", 2.2)
+
+	_station_night_lights.append(canopy_light_w)
+	_station_night_lights.append(canopy_light_e)
+	_station_night_lights.append(sign_light)
+	_station_night_lights.append(canopy_fixture_w)
+	_station_night_lights.append(canopy_fixture_e)
+	_station_night_lights.append(sign_face_s)
+	_station_night_lights.append(sign_face_n)
+
+
+func _add_station_omni_light(parent: Node3D, node_name: String, pos: Vector3, color: Color, base_energy: float, light_range: float) -> OmniLight3D:
+	var light := OmniLight3D.new()
+	light.name = node_name
+	light.position = pos
+	light.light_color = color
+	light.light_energy = 0.0
+	light.omni_range = light_range
+	light.omni_attenuation = 1.25
+	light.shadow_enabled = false
+	light.visible = false
+	light.set_meta("base_energy", base_energy)
+	parent.add_child(light)
+	return light
 
 
 ## -----------------------------------------------------------------------------

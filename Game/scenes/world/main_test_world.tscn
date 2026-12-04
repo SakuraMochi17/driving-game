@@ -1,10 +1,11 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/world_manager.gd" id="1_world_mgr"]
 [ext_resource type="Script" path="res://scripts/world/test_world_builder.gd" id="2_builder"]
 [ext_resource type="PackedScene" path="res://scenes/vehicles/compact_car.tscn" id="3_car"]
 [ext_resource type="Script" path="res://scripts/player/follow_camera.gd" id="4_camera"]
 [ext_resource type="PackedScene" path="res://scenes/ui/driving_hud.tscn" id="5_hud"]
+[ext_resource type="Script" path="res://scripts/world/day_night_controller.gd" id="6_day_night"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
 sky_top_color = Color(0.24, 0.48, 0.82, 1)
@@ -37,6 +38,12 @@ shadow_enabled = true
 
 [node name="TestWorldGeometry" type="Node3D" parent="."]
 script = ExtResource("2_builder")
+
+[node name="DayNightController" type="Node" parent="."]
+script = ExtResource("6_day_night")
+world_environment_path = NodePath("../WorldEnvironment")
+sun_light_path = NodePath("../SunLight")
+world_builder_path = NodePath("../TestWorldGeometry")
 
 [node name="PlayerVehicle" parent="." instance=ExtResource("3_car")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.25, 0)
