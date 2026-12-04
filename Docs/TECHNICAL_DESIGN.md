@@ -95,6 +95,19 @@
 ### 4.4 レンダラーの将来選択
 - 初期プロトタイプは Windows PC 環境の互換性を優先し `Compatibility Renderer` を採用している。Windows 実機での性能・描画確認後、必要に応じて `Forward+` への移行を検討する。
 
+### 4.5 ヘッドレス終了時の ObjectDB リーク警告（既知・要将来調査）
+- Linux ヘッドレス自動テスト（Dummy AudioDriver 環境）終了時に、`WARNING: 1 ObjectDB instance was leaked (AudioStreamGeneratorPlayback)` が 1 件出力される（v0.0.4 以降の既知挙動・実行時エラーは 0 件）。終了時フックでの明示停止・解放により解消できるか将来的に調査・改善する。
+
+### 4.6 記録中の未解決事項（今後の改善課題 7 項目）
+以下は現時点で未解決・将来改善対象として維持している項目（詳細は `Docs/DEVELOPMENT_ROADMAP.md`・`Docs/VEHICLE_SYSTEM.md` も参照）：
+1. 実ゲームパッドによる操作検証（Windows 実機未検証）
+2. エンジン音の品質改善（録音・車種固有音源への差し替え検討）
+3. 車体の重量感
+4. コーナリング時のサスペンション沈み込み
+5. 旋回時の減速
+6. ステアリングコントローラー（ハンコン）対応
+7. ヘッドレス終了時の ObjectDB リーク警告（`AudioStreamGeneratorPlayback`）
+
 ## 5. 未決定事項（今後検討・合意が必要）
 
 - **広域座標対策の方式**（Floating Origin vs ダブル精度ビルド）
