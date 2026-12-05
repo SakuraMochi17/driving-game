@@ -1,6 +1,6 @@
 class_name WorldManager
 extends Node3D
-## メインテストワールドの統括コントローラ（v0.0.6）
+## メインテストワールドの統括コントローラ（v0.0.7）
 ## GameClock / DayNightController / EconomySystem / SaveManager / SettingsManager / FuelStation を
 ## 統合し、ポーズ・設定・給油メニュー・セーブ/ロード・オートセーブ・開発用キーを制御する。
 
@@ -77,6 +77,8 @@ func _ready() -> void:
 	if vehicle != null:
 		vehicle.process_mode = Node.PROCESS_MODE_PAUSABLE
 		vehicle.set_spawn_transform(vehicle.global_transform)
+		if world_builder != null and vehicle.has_method("bind_world_builder"):
+			vehicle.call("bind_world_builder", world_builder)
 		_apply_audio_settings_to_vehicle(_settings_manager.get_all())
 		if follow_camera != null:
 			follow_camera.set_target_vehicle(vehicle)

@@ -19,8 +19,8 @@ mouse_filter = 2
 layout_mode = 0
 offset_left = 16.0
 offset_top = 16.0
-offset_right = 356.0
-offset_bottom = 104.0
+offset_right = 330.0
+offset_bottom = 128.0
 
 [node name="VBox" type="VBoxContainer" parent="RootControl/TopInfoPanel"]
 layout_mode = 2
@@ -43,6 +43,12 @@ theme_override_colors/font_color = Color(0.75, 0.88, 1, 1)
 theme_override_font_sizes/font_size = 13
 text = "ヘッドライト: OFF"
 
+[node name="BlinkerLabel" type="Label" parent="RootControl/TopInfoPanel/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.68, 0.74, 1)
+theme_override_font_sizes/font_size = 13
+text = "ウインカー: OFF"
+
 [node name="DebugPanel" type="PanelContainer" parent="RootControl"]
 layout_mode = 1
 anchors_preset = 1
@@ -61,7 +67,7 @@ theme_override_constants/separation = 2
 [node name="StatusLabel" type="Label" parent="RootControl/DebugPanel/VBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 13
-text = "v0.0.6 (Godot 4.7.2) | FPS: 0 | 視点: 後方追従"
+text = "v0.0.7 (Godot 4.7.2) | FPS: 0 | 視点: 後方追従"
 horizontal_alignment = 2
 
 [node name="InputDebugLabel" type="Label" parent="RootControl/DebugPanel/VBox"]
@@ -113,9 +119,9 @@ anchors_preset = 5
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -300.0
-offset_top = 124.0
+offset_top = 132.0
 offset_right = 300.0
-offset_bottom = 164.0
+offset_bottom = 172.0
 grow_horizontal = 2
 
 [node name="StationPromptLabel" type="Label" parent="RootControl/StationPromptPanel"]
@@ -133,7 +139,7 @@ anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
 offset_top = -152.0
-offset_right = 560.0
+offset_right = 610.0
 offset_bottom = -16.0
 grow_vertical = 0
 
@@ -225,11 +231,10 @@ text = "(!) 燃料残量低下"
 horizontal_alignment = 2
 
 [node name="ParkingBrakeLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]
-visible = false
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 0.28, 0.24, 1)
-theme_override_font_sizes/font_size = 15
-text = "(!) パーキングブレーキ"
+theme_override_colors/font_color = Color(0.62, 0.68, 0.74, 1)
+theme_override_font_sizes/font_size = 14
+text = "パーキングブレーキ: OFF"
 horizontal_alignment = 2
 
 [node name="FeedbackLabel" type="Label" parent="RootControl/SpeedPanel/VBox"]

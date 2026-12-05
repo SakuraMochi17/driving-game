@@ -1,7 +1,7 @@
 class_name DrivingHud
 extends CanvasLayer
-## 運転用 HUD（v0.0.6: 通常走行HUDと詳細HUD分離、ゲーム内時計/季節/所持金/ヘッドライト表示、
-## ポーズメニュー・設定画面連携、経済連携給油UI、日英多言語対応）
+## 運転用 HUD（v0.0.7: 通常走行HUDと詳細HUD分離、ゲーム内時計/季節/所持金/ヘッドライト/ウインカー表示、
+## パーキングブレーキON/OFF表示、ポーズメニュー・設定画面連携、経済連携給油UI、日英多言語対応）
 
 signal pause_resume_requested
 signal pause_save_requested
@@ -11,10 +11,11 @@ signal pause_quit_requested
 signal settings_updated(settings: Dictionary)
 signal menu_state_changed
 
-# 通常走行 HUD（左上: 日時・所持金・ライト）
+# 通常走行 HUD（左上: 日時・所持金・ライト・ウインカー）
 @onready var _date_time_label: Label = get_node_or_null("RootControl/TopInfoPanel/VBox/DateTimeLabel") as Label
 @onready var _balance_label: Label = get_node_or_null("RootControl/TopInfoPanel/VBox/BalanceLabel") as Label
 @onready var _headlights_label: Label = get_node_or_null("RootControl/TopInfoPanel/VBox/HeadlightsLabel") as Label
+@onready var _blinker_label: Label = get_node_or_null("RootControl/TopInfoPanel/VBox/BlinkerLabel") as Label
 
 # 開発用詳細 HUD（右上、F3 で切替）
 @onready var _debug_panel: Control = get_node_or_null("RootControl/DebugPanel") as Control
@@ -101,7 +102,7 @@ func _ready() -> void:
 	set_debug_hud_visible(true)
 
 	if _parking_brake_label != null:
-		_parking_brake_label.visible = false
+		_parking_brake_label.visible = true
 	if _feedback_label != null:
 		_feedback_label.visible = false
 	if _fuel_warning_label != null:
@@ -342,7 +343,10 @@ func refresh_localized_texts() -> void:
 	if _btn_close != null:
 		_btn_close.text = tr("REFUEL_BTN_CLOSE")
 	if _parking_brake_label != null:
-		_parking_brake_label.text = tr("HUD_PARKING_BRAKE")
+		var pb_on: bool = _vehicle != null and _vehicle.is_parking_brake_indicator_on()
+		_parking_brake_label.text = tr("HUD_PARKING_BRAKE_ON") if pb_on else tr("HUD_PARKING_BRAKE_OFF")
+	if _blinker_label != null:
+		_blinker_label.text = tr("HUD_BLINKER_OFF")
 
 	if _settings_panel != null:
 		_settings_panel.refresh_texts()
@@ -353,7 +357,15 @@ func get_displayed_speed_text() -> String:
 
 
 func is_parking_brake_indicator_visible() -> bool:
-	return _parking_brake_label != null and _parking_brake_label.visible
+	return _parking_brake_label != null and _parking_brake_label.visible and (_vehicle != null and _vehicle.is_parking_brake_indicator_on())
+
+
+func get_displayed_parking_brake_text() -> String:
+	return _parking_brake_label.text if _parking_brake_label != null else ""
+
+
+func get_displayed_blinker_text() -> String:
+	return _blinker_label.text if _blinker_label != null else ""
 
 
 func get_displayed_fuel_text() -> String:
@@ -645,6 +657,29 @@ func _update_world_info() -> void:
 		var hl_col: Color = Color(1.0, 0.96, 0.62, 1.0) if hl_on else Color(0.68, 0.76, 0.84, 1.0)
 		_headlights_label.add_theme_color_override("font_color", hl_col)
 
+	if _blinker_label != null and _vehicle != null:
+		var light_state: Dictionary = _vehicle.call("get_light_state") if _vehicle.has_method("get_light_state") else {}
+		var hazard_active: bool = bool(light_state.get("hazard_active", false))
+		var left_active: bool = bool(light_state.get("left_blinker_active", false))
+		var right_active: bool = bool(light_state.get("right_blinker_active", false))
+		var left_lit: bool = bool(light_state.get("left_blinker_lit", false))
+		var right_lit: bool = bool(light_state.get("right_blinker_lit", false))
+		if hazard_active:
+			_blinker_label.text = tr("HUD_BLINKER_HAZARD")
+			var h_col: Color = Color(1.0, 0.68, 0.12, 1.0) if (left_lit or right_lit) else Color(0.55, 0.38, 0.14, 1.0)
+			_blinker_label.add_theme_color_override("font_color", h_col)
+		elif left_active:
+			_blinker_label.text = tr("HUD_BLINKER_LEFT")
+			var l_col: Color = Color(0.42, 0.96, 0.45, 1.0) if left_lit else Color(0.30, 0.52, 0.32, 1.0)
+			_blinker_label.add_theme_color_override("font_color", l_col)
+		elif right_active:
+			_blinker_label.text = tr("HUD_BLINKER_RIGHT")
+			var r_col: Color = Color(0.42, 0.96, 0.45, 1.0) if right_lit else Color(0.30, 0.52, 0.32, 1.0)
+			_blinker_label.add_theme_color_override("font_color", r_col)
+		else:
+			_blinker_label.text = tr("HUD_BLINKER_OFF")
+			_blinker_label.add_theme_color_override("font_color", Color(0.62, 0.68, 0.74, 1.0))
+
 
 func _update_debug_panel() -> void:
 	if _status_label != null:
@@ -715,7 +750,11 @@ func _update_driving_gauges() -> void:
 		_engine_label.text = tr("HUD_ENGINE_FORMAT") % eng_loc
 
 	if _parking_brake_label != null:
-		_parking_brake_label.visible = _vehicle.is_parking_brake_indicator_on()
+		var pb_on: bool = _vehicle.is_parking_brake_indicator_on()
+		_parking_brake_label.visible = true
+		_parking_brake_label.text = tr("HUD_PARKING_BRAKE_ON") if pb_on else tr("HUD_PARKING_BRAKE_OFF")
+		var pb_col: Color = Color(1.0, 0.28, 0.24, 1.0) if pb_on else Color(0.62, 0.68, 0.74, 1.0)
+		_parking_brake_label.add_theme_color_override("font_color", pb_col)
 
 	if _feedback_label != null:
 		var fb: String = _vehicle.get_shift_feedback()
