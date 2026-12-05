@@ -1,23 +1,32 @@
 class_name VehicleController
 extends VehicleBody3D
-## 車両物理制御（v0.0.6: エンブレ調整・ヘッドライト/テールランプ・音量連携・入力遮断・セーブ連携）
+## 車両物理制御（v0.0.7: パーキングブレーキトグル・エンジン始動/停止インターロック・道路復帰リセット・灯火類統合・キーボードアクセル改善）
 ## 車両諸元(VehicleSpecs)・パワートレイン(PowertrainBase)・変速機(TransmissionBase)・
-## 燃料系(FuelSystem)・入力処理(VehicleInputHandler)・表示処理(VehicleVisuals)・音声(VehicleAudioController)を分離する。
+## 燃料系(FuelSystem)・入力処理(VehicleInputHandler)・灯火制御(VehicleLightController)・
+## 表示処理(VehicleVisuals)・音声(VehicleAudioController)を分離する。
 
 signal vehicle_reset_completed
 signal shift_feedback_changed(message: String)
 signal headlights_changed(on: bool)
+signal parking_brake_changed(engaged: bool)
 
 ## 停車判定用ヒステリシスしきい値（水平速度 m/s）
 const STATIONARY_ENTER_SPEED_MPS: float = 0.18
 const STATIONARY_EXIT_SPEED_MPS: float = 0.32
 const TRIP_MIN_HORIZONTAL_STEP_M: float = 0.004
+## エンジン始動・停止インターロックしきい値
+const ENGINE_INTERLOCK_MAX_SPEED_MPS: float = 0.3
+const ENGINE_START_MIN_BRAKE_INPUT: float = 0.05
+## 道路復帰チェックポイント判定・安全クリアランス定数
+const ROAD_CHECKPOINT_MAX_TILT_DEG: float = 18.0
+const ROAD_RECOVERY_CLEARANCE_Y: float = 0.08
 ## セーブ復元時の安全位置クランプ範囲（テストワールド 440x440m 基準）
 const SAFE_WORLD_HALF_EXTENT_M: float = 210.0
 const SAFE_MIN_Y_M: float = 0.25
 const SAFE_MAX_Y_M: float = 12.0
 
 @export var specs: VehicleSpecs
+@export var light_profile: VehicleLightProfile
 @export var owned_vehicle_id: String = "owned_compact_01"
 @export var input_handler_path: NodePath = NodePath("InputHandler")
 @export var visuals_path: NodePath = NodePath("Visuals")
@@ -39,8 +48,12 @@ const SAFE_MAX_Y_M: float = 12.0
 var powertrain: PowertrainBase
 var transmission: TransmissionBase
 var fuel_system: FuelSystem
+var _light_controller: VehicleLightController
+var _world_builder: TestWorldBuilder
 
 var _spawn_transform: Transform3D
+var _has_safe_road_checkpoint: bool = false
+var _last_safe_road_transform: Transform3D = Transform3D.IDENTITY
 var _current_steer_rad: float = 0.0
 var _last_input_state: VehicleInputState = VehicleInputState.new()
 
@@ -50,6 +63,7 @@ var _is_assist_brake_light_requested: bool = false
 var _is_reversing: bool = false
 var _is_handbrake_active: bool = false
 var _brake_light_on: bool = false
+var _high_mount_stop_on: bool = false
 var _reverse_light_on: bool = false
 var _headlights_on: bool = false
 
@@ -69,6 +83,14 @@ func _ready() -> void:
 	if specs == null:
 		specs = VehicleSpecs.new()
 
+	if light_profile == null and _visuals != null and _visuals.get("light_profile") is VehicleLightProfile:
+		light_profile = _visuals.get("light_profile") as VehicleLightProfile
+	if light_profile == null:
+		light_profile = VehicleLightProfile.new()
+
+	_light_controller = VehicleLightController.new()
+	_light_controller.configure(light_profile)
+
 	_spawn_transform = global_transform
 	_last_position = global_position
 	_init_powertrain_and_transmission()
@@ -78,10 +100,14 @@ func _ready() -> void:
 		_visuals.setup_visuals(
 			self,
 			[_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr],
-			specs.wheel_radius_m
+			specs.wheel_radius_m,
+			light_profile
 		)
 	if _audio_controller != null:
 		_audio_controller.setup_audio(specs)
+
+	_update_lights(0.0)
+	_sync_visuals()
 
 
 func _init_powertrain_and_transmission() -> void:
@@ -133,30 +159,39 @@ func _apply_specs_to_body() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused or _is_input_blocked:
 		return
-	if event.is_action_pressed("engine_toggle"):
+	if InputMap.has_action("drive_handbrake") and event.is_action_pressed("drive_handbrake", false):
+		toggle_parking_brake()
+	elif InputMap.has_action("engine_toggle") and event.is_action_pressed("engine_toggle", false):
 		toggle_engine()
-	elif event.is_action_pressed("shift_towards_p"):
+	elif InputMap.has_action("shift_towards_p") and event.is_action_pressed("shift_towards_p"):
 		request_shift_towards_p()
-	elif event.is_action_pressed("shift_towards_d"):
+	elif InputMap.has_action("shift_towards_d") and event.is_action_pressed("shift_towards_d"):
 		request_shift_towards_d()
-	elif InputMap.has_action("headlight_toggle") and event.is_action_pressed("headlight_toggle"):
+	elif InputMap.has_action("headlight_toggle") and event.is_action_pressed("headlight_toggle", false):
 		toggle_headlights()
+	elif InputMap.has_action("blinker_left") and event.is_action_pressed("blinker_left", false):
+		toggle_left_blinker()
+	elif InputMap.has_action("blinker_right") and event.is_action_pressed("blinker_right", false):
+		toggle_right_blinker()
+	elif InputMap.has_action("hazard_toggle") and event.is_action_pressed("hazard_toggle", false):
+		toggle_hazard()
 
 
 func _physics_process(delta: float) -> void:
 	if delta <= 0.0:
 		return
 
-	var input_state: VehicleInputState = _sample_input()
+	var input_state: VehicleInputState = _sample_input(delta)
 	_copy_last_input_state(input_state)
 
 	_update_steering(input_state.steer, delta)
 	_update_powertrain_and_drivetrain(input_state, delta)
 	_apply_anti_roll_stabilizer()
 	_update_stationary_state(input_state)
+	_update_safe_road_checkpoint()
 	var step_distance_m: float = _update_trip_meter()
 	_update_fuel_system(input_state, delta, step_distance_m)
-	_update_lights()
+	_update_lights(delta)
 
 	if _shift_feedback_timer > 0.0:
 		_shift_feedback_timer = maxf(_shift_feedback_timer - delta, 0.0)
@@ -164,8 +199,7 @@ func _physics_process(delta: float) -> void:
 			_shift_feedback_message = ""
 			_shift_feedback_key = ""
 
-	if _visuals != null:
-		_visuals.update_visuals(_brake_light_on, _reverse_light_on, _current_steer_rad, _headlights_on, is_tail_lights_on())
+	_sync_visuals()
 
 	if _audio_controller != null and powertrain != null:
 		_audio_controller.update_audio(
@@ -178,22 +212,36 @@ func _physics_process(delta: float) -> void:
 		)
 
 
-func _sample_input() -> VehicleInputState:
+func _sample_input(delta: float = 0.0) -> VehicleInputState:
 	if _is_input_blocked:
 		var blocked_state := VehicleInputState.new()
+		blocked_state.handbrake = _is_handbrake_active
 		blocked_state.input_device = _input_handler.get_active_input_device() if _input_handler != null else _last_input_state.input_device
 		return blocked_state
 	if _input_handler != null:
-		return _input_handler.sample_input()
-	return VehicleInputState.new()
+		var pending_hb: Variant = _input_handler.consume_pending_handbrake_override()
+		if pending_hb != null:
+			set_parking_brake_engaged(bool(pending_hb))
+		var sampled: VehicleInputState = _input_handler.sample_input(
+			delta,
+			get_speed_kmh(),
+			get_engine_rpm(),
+			get_current_gear()
+		)
+		sampled.handbrake = _is_handbrake_active
+		return sampled
+	var fallback := VehicleInputState.new()
+	fallback.handbrake = _is_handbrake_active
+	return fallback
 
 
 func _copy_last_input_state(src: VehicleInputState) -> void:
 	_last_input_state.throttle = src.throttle
 	_last_input_state.foot_brake = src.foot_brake
 	_last_input_state.steer = src.steer
-	_last_input_state.handbrake = src.handbrake
+	_last_input_state.handbrake = _is_handbrake_active
 	_last_input_state.input_device = src.input_device
+	_last_input_state.keyboard_throttle_active = src.keyboard_throttle_active
 
 
 func _update_steering(steer_input: float, delta: float) -> void:
@@ -235,7 +283,6 @@ func _update_powertrain_and_drivetrain(input_state: VehicleInputState, delta: fl
 	var wheel_circumference: float = maxf(TAU * specs.wheel_radius_m, 0.1)
 	var wheel_rpm: float = (abs_speed_mps / wheel_circumference) * 60.0
 
-	_is_handbrake_active = input_state.handbrake
 	_is_foot_braking = input_state.foot_brake > 0.01
 	_is_reversing = transmission.is_reverse()
 
@@ -359,10 +406,74 @@ func _update_stationary_state(input_state: VehicleInputState) -> void:
 			_is_stationary = true
 
 
-func _update_lights() -> void:
+func _update_lights(delta: float = 0.0) -> void:
 	# 物理制動力と灯火制御を分離（パーキングブレーキ単独・Pレンジロックでは点灯しない）
-	_brake_light_on = _is_foot_braking or _is_assist_brake_light_requested
-	_reverse_light_on = _is_reversing
+	if _light_controller != null:
+		_light_controller.step(
+			delta,
+			_headlights_on,
+			_is_foot_braking,
+			_is_assist_brake_light_requested,
+			_is_reversing
+		)
+		var state: Dictionary = _light_controller.get_light_state()
+		_brake_light_on = bool(state.get("brake_lights_on", false))
+		_high_mount_stop_on = bool(state.get("high_mount_stop_on", false))
+		_reverse_light_on = bool(state.get("reverse_lights_on", false))
+	else:
+		_brake_light_on = _is_foot_braking or _is_assist_brake_light_requested
+		_high_mount_stop_on = _brake_light_on
+		_reverse_light_on = _is_reversing
+
+
+func _sync_visuals() -> void:
+	if _visuals == null:
+		return
+	if _visuals.has_method("apply_light_state"):
+		_visuals.call("apply_light_state", get_light_state(), _current_steer_rad)
+	else:
+		_visuals.update_visuals(_brake_light_on, _reverse_light_on, _current_steer_rad, _headlights_on, is_tail_lights_on())
+
+
+func _update_safe_road_checkpoint() -> void:
+	if _world_builder == null:
+		return
+	# 走行中かつ 4 輪接地・非横転・傾き 18 度未満・道路上のときのみ最新安全復帰地点を記録
+	if _is_stationary:
+		return
+	if get_grounded_wheel_count() < 4:
+		return
+	if is_rolled_over():
+		return
+	var tilt_deg: float = rad_to_deg(acos(clampf(get_up_alignment(), -1.0, 1.0)))
+	if tilt_deg >= ROAD_CHECKPOINT_MAX_TILT_DEG:
+		return
+
+	var surface: Dictionary = _world_builder.query_road_surface(global_position)
+	if not bool(surface.get("on_road", false)):
+		return
+
+	var road_center: Vector3 = surface.get("road_center", global_position)
+	var road_forward: Vector3 = surface.get("road_forward", Vector3(0.0, 0.0, 1.0))
+	var road_y: float = float(surface.get("road_y", 0.0))
+
+	var horiz_road_fwd := Vector3(road_forward.x, 0.0, road_forward.z)
+	if horiz_road_fwd.length_squared() < 0.0001:
+		horiz_road_fwd = Vector3(0.0, 0.0, 1.0)
+	else:
+		horiz_road_fwd = horiz_road_fwd.normalized()
+
+	# 道路進行方向ベクトルを車両の走行向きに合わせて正負整合させる
+	var veh_fwd: Vector3 = get_forward_direction()
+	var horiz_veh_fwd := Vector3(veh_fwd.x, 0.0, veh_fwd.z)
+	if horiz_veh_fwd.length_squared() > 0.0001 and horiz_veh_fwd.normalized().dot(horiz_road_fwd) < 0.0:
+		horiz_road_fwd = -horiz_road_fwd
+
+	var target_yaw: float = atan2(horiz_road_fwd.x, horiz_road_fwd.z)
+	var level_basis: Basis = Basis.from_euler(Vector3(0.0, target_yaw, 0.0)).orthonormalized()
+	var target_pos := Vector3(road_center.x, road_y + ROAD_RECOVERY_CLEARANCE_Y, road_center.z)
+	_last_safe_road_transform = Transform3D(level_basis, target_pos)
+	_has_safe_road_checkpoint = true
 
 
 func _update_trip_meter() -> float:
@@ -381,33 +492,97 @@ func _update_trip_meter() -> float:
 
 
 ## -----------------------------------------------------------------------------
-## エンジン・シフト・ヘッドライト・入力遮断・給油ロック操作インターフェース
+## エンジン・パーキングブレーキ・シフト・灯火類・入力遮断・給油ロック操作インターフェース
 ## -----------------------------------------------------------------------------
+
+func toggle_parking_brake() -> bool:
+	if _is_input_blocked:
+		return _is_handbrake_active
+	set_parking_brake_engaged(not _is_handbrake_active)
+	return _is_handbrake_active
+
+
+func set_parking_brake_engaged(engaged: bool) -> void:
+	var changed: bool = _is_handbrake_active != engaged
+	_is_handbrake_active = engaged
+	_last_input_state.handbrake = engaged
+	if _input_handler != null:
+		_input_handler.clear_pending_handbrake_override()
+	if changed:
+		parking_brake_changed.emit(_is_handbrake_active)
+
+
+func is_parking_brake_engaged() -> bool:
+	return _is_handbrake_active
+
+
+func _is_engine_interlock_stopped() -> bool:
+	return _is_stationary and get_horizontal_speed_mps() < ENGINE_INTERLOCK_MAX_SPEED_MPS
+
 
 func toggle_engine() -> void:
 	if powertrain == null or _is_input_blocked:
 		return
 	if powertrain.ignition_state == PowertrainBase.IgnitionState.OFF:
-		start_engine()
+		try_start_engine()
 	else:
-		stop_engine()
+		try_stop_engine()
+
+
+func try_start_engine() -> Dictionary:
+	if powertrain == null or _is_input_blocked:
+		return {"ok": false, "reason_key": ""}
+	if powertrain.is_running() or powertrain.is_starting():
+		return {"ok": true, "reason_key": ""}
+	if _is_refueling_locked:
+		_set_feedback_message("Cannot start engine while refueling", 2.2, "FEEDBACK_CANNOT_START_REFUELING")
+		return {"ok": false, "reason_key": "FEEDBACK_CANNOT_START_REFUELING"}
+	if fuel_system != null and fuel_system.is_empty():
+		_set_feedback_message("Cannot start engine: Fuel empty", 2.5, "FEEDBACK_CANNOT_START_EMPTY")
+		return {"ok": false, "reason_key": "FEEDBACK_CANNOT_START_EMPTY"}
+	if not _is_engine_interlock_stopped():
+		_set_feedback_message("Stop vehicle before starting engine", 2.4, "FEEDBACK_ENGINE_START_NEED_STOP")
+		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_START_NEED_STOP"}
+	if transmission != null and transmission.get_shift_position() != TransmissionBase.ShiftPosition.P:
+		_set_feedback_message("Shift to P to start engine", 2.4, "FEEDBACK_ENGINE_START_NEED_P")
+		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_START_NEED_P"}
+	var input_state: VehicleInputState = _sample_input(0.0)
+	if input_state.foot_brake <= ENGINE_START_MIN_BRAKE_INPUT:
+		_set_feedback_message("Press Brake (S) to start engine", 2.4, "FEEDBACK_ENGINE_START_NEED_BRAKE")
+		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_START_NEED_BRAKE"}
+
+	powertrain.start_engine()
+	_shift_feedback_message = ""
+	_shift_feedback_key = ""
+	_shift_feedback_timer = 0.0
+	return {"ok": true, "reason_key": ""}
+
+
+func try_stop_engine() -> Dictionary:
+	if powertrain == null or _is_input_blocked:
+		return {"ok": false, "reason_key": ""}
+	if powertrain.ignition_state == PowertrainBase.IgnitionState.OFF:
+		return {"ok": true, "reason_key": ""}
+	if not _is_engine_interlock_stopped():
+		_set_feedback_message("Stop vehicle before stopping engine", 2.4, "FEEDBACK_ENGINE_STOP_NEED_STOP")
+		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_STOP_NEED_STOP"}
+	if transmission != null and transmission.get_shift_position() != TransmissionBase.ShiftPosition.P:
+		_set_feedback_message("Shift to P to stop engine", 2.4, "FEEDBACK_ENGINE_STOP_NEED_P")
+		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_STOP_NEED_P"}
+
+	powertrain.stop_engine()
+	_shift_feedback_message = ""
+	_shift_feedback_key = ""
+	_shift_feedback_timer = 0.0
+	return {"ok": true, "reason_key": ""}
 
 
 func start_engine() -> void:
-	if powertrain == null or _is_input_blocked:
-		return
-	if _is_refueling_locked:
-		_set_feedback_message("Cannot start engine while refueling", 2.2, "FEEDBACK_CANNOT_START_REFUELING")
-		return
-	if fuel_system != null and fuel_system.is_empty():
-		_set_feedback_message("Cannot start engine: Fuel empty", 2.5, "FEEDBACK_CANNOT_START_EMPTY")
-		return
-	powertrain.start_engine()
+	try_start_engine()
 
 
 func stop_engine() -> void:
-	if powertrain != null:
-		powertrain.stop_engine()
+	try_stop_engine()
 
 
 func toggle_headlights() -> void:
@@ -418,9 +593,71 @@ func toggle_headlights() -> void:
 
 func set_headlights_on(on: bool) -> void:
 	_headlights_on = on
-	if _visuals != null:
-		_visuals.update_visuals(_brake_light_on, _reverse_light_on, _current_steer_rad, _headlights_on, is_tail_lights_on())
+	_update_lights(0.0)
+	_sync_visuals()
 	headlights_changed.emit(_headlights_on)
+
+
+func toggle_left_blinker() -> void:
+	if _is_input_blocked or _light_controller == null:
+		return
+	_light_controller.toggle_left_blinker()
+	_update_lights(0.0)
+	_sync_visuals()
+
+
+func toggle_right_blinker() -> void:
+	if _is_input_blocked or _light_controller == null:
+		return
+	_light_controller.toggle_right_blinker()
+	_update_lights(0.0)
+	_sync_visuals()
+
+
+func toggle_hazard() -> void:
+	if _is_input_blocked or _light_controller == null:
+		return
+	_light_controller.toggle_hazard()
+	_update_lights(0.0)
+	_sync_visuals()
+
+
+func clear_blinkers() -> void:
+	if _light_controller == null:
+		return
+	_light_controller.clear_blinkers()
+	_update_lights(0.0)
+	_sync_visuals()
+
+
+func get_light_state() -> Dictionary:
+	if _light_controller != null:
+		return _light_controller.get_light_state()
+	return {
+		"headlights_on": _headlights_on,
+		"tail_lights_on": _headlights_on,
+		"brake_lights_on": _brake_light_on,
+		"high_mount_stop_on": _high_mount_stop_on,
+		"reverse_lights_on": _reverse_light_on,
+		"left_blinker_active": false,
+		"right_blinker_active": false,
+		"hazard_active": false,
+		"left_blinker_lit": false,
+		"right_blinker_lit": false,
+		"blink_phase_on": false,
+	}
+
+
+func get_light_controller() -> VehicleLightController:
+	return _light_controller
+
+
+func set_light_profile(profile: VehicleLightProfile) -> void:
+	light_profile = profile if profile != null else VehicleLightProfile.new()
+	if _light_controller != null:
+		_light_controller.configure(light_profile)
+	_update_lights(0.0)
+	_sync_visuals()
 
 
 func is_headlights_on() -> bool:
@@ -428,13 +665,40 @@ func is_headlights_on() -> bool:
 
 
 func is_tail_lights_on() -> bool:
-	return _headlights_on
+	return bool(get_light_state().get("tail_lights_on", _headlights_on))
+
+
+func is_high_mount_stop_on() -> bool:
+	return bool(get_light_state().get("high_mount_stop_on", _high_mount_stop_on))
+
+
+func is_left_blinker_active() -> bool:
+	return bool(get_light_state().get("left_blinker_active", false))
+
+
+func is_right_blinker_active() -> bool:
+	return bool(get_light_state().get("right_blinker_active", false))
+
+
+func is_hazard_active() -> bool:
+	return bool(get_light_state().get("hazard_active", false))
+
+
+func is_left_blinker_lit() -> bool:
+	return bool(get_light_state().get("left_blinker_lit", false))
+
+
+func is_right_blinker_lit() -> bool:
+	return bool(get_light_state().get("right_blinker_lit", false))
 
 
 func set_input_blocked(blocked: bool) -> void:
 	_is_input_blocked = blocked
 	if blocked:
 		_last_input_state.reset()
+		_last_input_state.handbrake = _is_handbrake_active
+		if _input_handler != null:
+			_input_handler.reset_keyboard_throttle()
 
 
 func is_input_blocked() -> bool:
@@ -527,32 +791,126 @@ func _set_feedback_message(message: String, duration_sec: float = 2.2, feedback_
 ## 公開インターフェース（カメラ・HUD・ワールド・テストから利用）
 ## -----------------------------------------------------------------------------
 
+func bind_world_builder(builder: TestWorldBuilder) -> void:
+	_world_builder = builder
+
+
+func get_world_builder() -> TestWorldBuilder:
+	return _world_builder
+
+
+func has_safe_road_checkpoint() -> bool:
+	return _has_safe_road_checkpoint
+
+
+func get_last_safe_road_transform() -> Transform3D:
+	return _last_safe_road_transform
+
+
+func clear_safe_road_checkpoint() -> void:
+	_has_safe_road_checkpoint = false
+	_last_safe_road_transform = Transform3D.IDENTITY
+
+
 func set_spawn_transform(new_spawn: Transform3D) -> void:
 	_spawn_transform = new_spawn
 
 
 func reset_vehicle() -> void:
-	# 注意: 車両リセットでは原則として燃料残量を回復させない
+	# 注意: 道路復帰リセットでは燃料残量・所持金は一切回復させない
+	var used_road_checkpoint: bool = _has_safe_road_checkpoint
+	var base_xform: Transform3D = _last_safe_road_transform if used_road_checkpoint else _spawn_transform
+	var recovery_xform: Transform3D = _compute_safe_recovery_transform(base_xform)
+
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	engine_force = 0.0
-	brake = 0.0
 	steering = 0.0
 	_current_steer_rad = 0.0
 	_is_foot_braking = false
 	_is_assist_brake_light_requested = false
-	_is_handbrake_active = false
+	_is_reversing = false
 	_is_stationary = true
-	global_transform = _spawn_transform
+
+	if transmission != null:
+		transmission.shift_position = TransmissionBase.ShiftPosition.P
+		transmission.current_gear = 0
+		transmission.last_shift_feedback = ""
+		var at := transmission as AutomaticTransmission
+		if at != null:
+			at.reset_shift_memory()
+
+	set_parking_brake_engaged(true)
+	var lock_force: float = specs.parking_lock_force if specs != null else 115.0
+	var pb_force: float = specs.handbrake_force if specs != null else 95.0
+	brake = maxf(lock_force, pb_force)
+
+	if _input_handler != null and not _input_handler.use_external_input:
+		_input_handler.reset_keyboard_throttle()
+
+	global_transform = recovery_xform
 	_last_position = global_position
 	sleeping = false
-	var at := transmission as AutomaticTransmission
-	if at != null:
-		at.reset_shift_memory()
-	_update_lights()
-	if _visuals != null:
-		_visuals.update_visuals(_brake_light_on, _reverse_light_on, 0.0, _headlights_on, is_tail_lights_on())
+
+	_update_lights(0.0)
+	_sync_visuals()
+
+	if used_road_checkpoint:
+		_set_feedback_message("Recovered to safe road", 2.8, "FEEDBACK_ROAD_RECOVERY_DONE")
+	else:
+		_set_feedback_message("Reset to initial spawn", 2.8, "FEEDBACK_SPAWN_RESET_DONE")
 	vehicle_reset_completed.emit()
+
+
+func _compute_safe_recovery_transform(base_xform: Transform3D) -> Transform3D:
+	# 水平化・道路進行方向へ整合
+	var raw_fwd: Vector3 = base_xform.basis.z
+	var horiz_fwd := Vector3(raw_fwd.x, 0.0, raw_fwd.z)
+	if horiz_fwd.length_squared() < 0.0001:
+		horiz_fwd = Vector3(0.0, 0.0, 1.0)
+	else:
+		horiz_fwd = horiz_fwd.normalized()
+	var level_basis: Basis = Basis.from_euler(Vector3(0.0, atan2(horiz_fwd.x, horiz_fwd.z), 0.0)).orthonormalized()
+
+	var px: float = clampf(base_xform.origin.x, -SAFE_WORLD_HALF_EXTENT_M, SAFE_WORLD_HALF_EXTENT_M)
+	var pz: float = clampf(base_xform.origin.z, -SAFE_WORLD_HALF_EXTENT_M, SAFE_WORLD_HALF_EXTENT_M)
+	var base_y: float = clampf(base_xform.origin.y, SAFE_MIN_Y_M, SAFE_MAX_Y_M)
+	var safe_y: float = maxf(base_y, ROAD_RECOVERY_CLEARANCE_Y)
+
+	# 車両接地面 5 点で下向きレイキャストを行い、路面・坂道・障害物への埋没を防止する
+	if is_inside_tree() and get_world_3d() != null:
+		var space_state: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+		if space_state != null:
+			var sample_offsets: Array[Vector3] = [
+				Vector3.ZERO,
+				Vector3(0.0, 0.0, 1.5),
+				Vector3(0.0, 0.0, -1.5),
+				Vector3(0.7, 0.0, 0.0),
+				Vector3(-0.7, 0.0, 0.0),
+			]
+			var found_hit: bool = false
+			var max_hit_y: float = -INF
+			var ray_top_y: float = base_y + 2.5
+			var ray_bottom_y: float = -2.0
+			for local_off in sample_offsets:
+				var world_off: Vector3 = level_basis * local_off
+				var sx: float = px + world_off.x
+				var sz: float = pz + world_off.z
+				var query := PhysicsRayQueryParameters3D.create(
+					Vector3(sx, ray_top_y, sz),
+					Vector3(sx, ray_bottom_y, sz)
+				)
+				query.exclude = [get_rid()]
+				var hit: Dictionary = space_state.intersect_ray(query)
+				if not hit.is_empty():
+					var hy: float = (hit["position"] as Vector3).y
+					if hy <= base_y + 2.0:
+						found_hit = true
+						max_hit_y = maxf(max_hit_y, hy)
+			if found_hit:
+				safe_y = clampf(max_hit_y + ROAD_RECOVERY_CLEARANCE_Y, -0.5, SAFE_MAX_Y_M)
+
+	return Transform3D(level_basis, Vector3(px, safe_y, pz))
 
 
 ## -----------------------------------------------------------------------------
@@ -604,7 +962,10 @@ func apply_save_state(data: Dictionary) -> void:
 			fuel_system.set_fuel_l(float(data.get("fuel_l", fuel_system.get_tank_capacity_l())))
 
 	_headlights_on = bool(data.get("headlights_on", false))
-	_is_handbrake_active = bool(data.get("handbrake_active", false))
+	set_parking_brake_engaged(bool(data.get("handbrake_active", false)))
+	clear_safe_road_checkpoint()
+	if _light_controller != null:
+		_light_controller.clear_blinkers()
 
 	# 安全な位置・姿勢を算出（ワールド範囲クランプ・埋没/空中防止・極端な傾き補正）
 	var safe_pos: Vector3 = _compute_safe_restore_position(data.get("position", {}))
@@ -641,9 +1002,8 @@ func apply_save_state(data: Dictionary) -> void:
 	global_transform = Transform3D(safe_basis, safe_pos)
 	_last_position = global_position
 	sleeping = false
-	_update_lights()
-	if _visuals != null:
-		_visuals.update_visuals(_brake_light_on, _reverse_light_on, 0.0, _headlights_on, is_tail_lights_on())
+	_update_lights(0.0)
+	_sync_visuals()
 	headlights_changed.emit(_headlights_on)
 
 
@@ -710,8 +1070,9 @@ func get_input_debug_state() -> Dictionary:
 		"throttle": _last_input_state.throttle,
 		"foot_brake": _last_input_state.foot_brake,
 		"steer": _last_input_state.steer,
-		"handbrake": _last_input_state.handbrake,
+		"handbrake": _is_handbrake_active,
 		"device": device,
+		"keyboard_throttle_active": _last_input_state.keyboard_throttle_active,
 	}
 
 
@@ -893,11 +1254,18 @@ func get_audio_controller() -> VehicleAudioController:
 	return _audio_controller
 
 
-func set_external_input(throttle: float, foot_brake: float, steer: float, handbrake: bool = false) -> void:
+func set_external_input(throttle: float, foot_brake: float, steer: float, handbrake: Variant = null) -> void:
 	if _input_handler != null:
 		_input_handler.set_external_input(throttle, foot_brake, steer, handbrake)
+	if handbrake != null:
+		set_parking_brake_engaged(bool(handbrake))
 
 
 func clear_external_input() -> void:
 	if _input_handler != null:
 		_input_handler.clear_external_input()
+
+
+func set_keyboard_throttle_test_override(enabled: bool, pressed: bool = false) -> void:
+	if _input_handler != null:
+		_input_handler.set_keyboard_throttle_test_override(enabled, pressed)

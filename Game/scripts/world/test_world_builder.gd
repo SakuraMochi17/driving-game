@@ -26,6 +26,7 @@ var _mat_station_sign_face: StandardMaterial3D
 var _is_built: bool = false
 var _fuel_station: FuelStation
 var _station_night_lights: Array[Node] = []
+var _road_segments: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -36,6 +37,7 @@ func build_world() -> void:
 	if _is_built:
 		return
 	_is_built = true
+	_road_segments.clear()
 	_init_materials()
 
 	# 将来のストリーミング読み込み単位を想定したルートノード
@@ -58,6 +60,104 @@ func get_fuel_station() -> FuelStation:
 
 func get_station_night_lights() -> Array[Node]:
 	return _station_night_lights.duplicate()
+
+
+## -----------------------------------------------------------------------------
+## 道路判定・安全復帰クエリ API（v0.0.7: 追加コリジョンなしで幾何データ参照）
+## -----------------------------------------------------------------------------
+
+func is_on_road(world_pos: Vector3) -> bool:
+	return bool(query_road_surface(world_pos).get("on_road", false))
+
+
+func query_road_surface(world_pos: Vector3) -> Dictionary:
+	var best_found: bool = false
+	var best_road_y: float = -INF
+	var best_lat_norm: float = INF
+	var best_center: Vector3 = Vector3.ZERO
+	var best_forward: Vector3 = Vector3(0.0, 0.0, 1.0)
+
+	for seg in _road_segments:
+		var seg_center: Vector3 = seg["center"]
+		var seg_forward: Vector3 = seg["forward"]
+		var seg_right: Vector3 = seg["right"]
+		var seg_width: float = float(seg["width"])
+		var seg_length: float = float(seg["length"])
+		var half_w: float = seg_width * 0.5
+		var half_l: float = seg_length * 0.5
+
+		var rel := Vector3(world_pos.x - seg_center.x, 0.0, world_pos.z - seg_center.z)
+		var long_dist: float = rel.dot(seg_forward)
+		if absf(long_dist) > half_l:
+			continue
+		var lat_dist: float = rel.dot(seg_right)
+		if absf(lat_dist) > half_w:
+			continue
+
+		var t: float = clampf((long_dist + half_l) / maxf(seg_length, 0.001), 0.0, 1.0)
+		var surface_y: float = lerpf(float(seg["y_start"]), float(seg["y_end"]), t)
+		var lat_norm: float = absf(lat_dist) / maxf(half_w, 0.001)
+
+		var is_better: bool = false
+		if not best_found:
+			is_better = true
+		elif surface_y > best_road_y + 0.05:
+			# 坂道ランプ直下の視覚パッチ等と重なる場合は高い方の走行面を優先
+			is_better = true
+		elif absf(surface_y - best_road_y) <= 0.05 and lat_norm < best_lat_norm:
+			is_better = true
+
+		if is_better:
+			best_found = true
+			best_road_y = surface_y
+			best_lat_norm = lat_norm
+			var clamped_long: float = clampf(long_dist, -half_l, half_l)
+			best_center = Vector3(seg_center.x, 0.0, seg_center.z) + seg_forward * clamped_long
+			best_center.y = surface_y
+			best_forward = seg_forward
+
+	if not best_found:
+		return {
+			"on_road": false,
+			"road_center": Vector3.ZERO,
+			"road_forward": Vector3(0.0, 0.0, 1.0),
+			"road_y": 0.0,
+		}
+
+	return {
+		"on_road": true,
+		"road_center": best_center,
+		"road_forward": best_forward,
+		"road_y": best_road_y,
+	}
+
+
+func get_road_segment_count() -> int:
+	return _road_segments.size()
+
+
+func _register_road_segment(
+	seg_name: String,
+	center: Vector3,
+	width: float,
+	length: float,
+	yaw_deg: float,
+	y_start: float = 0.0,
+	y_end: float = 0.0
+) -> void:
+	var yaw_rad: float = deg_to_rad(yaw_deg)
+	var forward := Vector3(sin(yaw_rad), 0.0, cos(yaw_rad)).normalized()
+	var right := Vector3(cos(yaw_rad), 0.0, -sin(yaw_rad)).normalized()
+	_road_segments.append({
+		"name": seg_name,
+		"center": Vector3(center.x, (y_start + y_end) * 0.5, center.z),
+		"width": width,
+		"length": length,
+		"forward": forward,
+		"right": right,
+		"y_start": y_start,
+		"y_end": y_end,
+	})
 
 
 func _init_materials() -> void:
@@ -171,6 +271,7 @@ func _build_parking_lot(parent: Node3D) -> void:
 	# 駐車場舗装 (28m x 36m) + 道路接続エプロン
 	_add_visual_box(parking, "ParkingSurface", Vector3(28.0, 0.02, 36.0), lot_center + Vector3(0.0, 0.01, 0.0), _mat_asphalt)
 	_add_visual_box(parking, "ParkingEntrance", Vector3(10.0, 0.02, 12.0), Vector3(-9.0, 0.01, 6.0), _mat_asphalt)
+	_register_road_segment("ParkingEntrance", Vector3(-9.0, 0.0, 6.0), 12.0, 10.0, 90.0, 0.0, 0.0)
 
 	# 駐車枠白線（6台分）と車止め（衝突あり）
 	for i in range(6):
@@ -205,6 +306,7 @@ func _build_gentle_slope_course(parent: Node3D) -> void:
 		_mat_asphalt
 	)
 	up_ramp.rotation.x = -slope_angle_rad
+	_register_road_segment("RampUp", Vector3(base_x, 0.0, -12.5), road_w, ramp_len, 0.0, 0.0, peak_h)
 
 	# 高台フラット部 (z = +10 -> +36, y = 4.5m)
 	_add_static_box(
@@ -214,6 +316,7 @@ func _build_gentle_slope_course(parent: Node3D) -> void:
 		Vector3(base_x, peak_h - 0.25, 23.0),
 		_mat_asphalt
 	)
+	_register_road_segment("SlopePlateau", Vector3(base_x, peak_h, 23.0), road_w, 26.0, 0.0, peak_h, peak_h)
 
 	# 下りスロープ (z = +36 -> +81) — 少し手前までにして z=80 道路に自然接続
 	var down_ramp := _add_static_box(
@@ -224,6 +327,7 @@ func _build_gentle_slope_course(parent: Node3D) -> void:
 		_mat_asphalt
 	)
 	down_ramp.rotation.x = slope_angle_rad
+	_register_road_segment("RampDown", Vector3(base_x, 0.0, 58.5), road_w, ramp_len, 0.0, peak_h, 0.0)
 
 	# 高台の両脇ガードレール（転落防止・衝突判定あり）
 	_add_static_box(slope_root, "PlateauGuardL", Vector3(0.3, 0.9, 26.0), Vector3(base_x - road_w * 0.5, peak_h + 0.45, 23.0), _mat_guardrail)
@@ -463,6 +567,7 @@ func _add_road_strip(parent: Node3D, node_name: String, center: Vector3, width: 
 	road.position = center
 	road.rotation_degrees.y = yaw_deg
 	parent.add_child(road)
+	_register_road_segment(node_name, center, width, length, yaw_deg, center.y, center.y)
 
 	# 路面（視覚レイヤー：地面との Z-fighting を避けるため y = 0.01）
 	_add_visual_box(road, "Surface", Vector3(width, 0.02, length), Vector3(0.0, 0.01, 0.0), _mat_asphalt)
