@@ -22,8 +22,8 @@
 | 開発・自動テスト拠点 | Linux 開発環境（AI 開発 + ヘッドレス自動テスト） |
 | 同期・バージョン管理 | GitHub リポジトリ（`SakuraMochi17/driving-game`）+ Git LFS |
 | 実行・プレイテスト | Windows PC 実機 |
-| レンダラー | **Compatibility Renderer (`gl_compatibility`)**（初期プロトタイプ〜v0.0.6 継続。将来必要に応じて `Forward+` を検討） |
-| 基準マイルストーン | 安定版 `main`: `v0.0.4`（`v0.0.1` / `v0.0.3` / `v0.0.4` タグ付与済み）、最新開発版 `develop`: `v0.0.6`（自動テスト 101/101 PASS・Windows 実機確認待ち） |
+| レンダラー | **Compatibility Renderer (`gl_compatibility`)**（初期プロトタイプ〜v0.0.7 継続。将来必要に応じて `Forward+` を検討） |
+| 基準マイルストーン | 安定版 `main`: `v0.0.4`（`v0.0.1` / `v0.0.3` / `v0.0.4` タグ・Releases 公開済み）、最新開発版 `develop` / `feature/vehicle-controls-and-lighting`: `v0.0.7`（自動テスト 111/111 PASS・Windows 実機確認待ち） |
 
 ### 2.2 Godot 正式採用の理由
 
@@ -39,7 +39,7 @@
 
 ## 3. アーキテクチャ設計の基本方針
 
-### 3.1 モジュール分離（v0.0.2〜v0.0.6 実装済み構造）
+### 3.1 モジュール分離（v0.0.2〜v0.0.7 実装済み構造）
 
 - **車両諸元（`Game/scripts/vehicle/vehicle_specs.gd`, `Game/resources/vehicles/*.tres`）**:
   - 物理計算に使用する項目（重量、最大出力、最大トルク、駆動方式、最大操舵角、速度感応ステア減衰、アンチロール剛性・減衰、転がり・空力抵抗係数、駆動力スケール、エンジンブレーキ係数など）と、動力源・エネルギー項目（パワートレイン種別 `GASOLINE / HEV / PHEV / BEV`、燃料タンク容量、基準燃費、バッテリー容量、基準電費、サウンドプロファイル ID）を明確に分離して保持する。将来的に車種ごとの加速性能・燃費差もリソース差し替えで表現できる。
@@ -58,9 +58,11 @@
 - **パワートレイン・変速機・燃料・サウンドのモジュール分離（v0.0.4〜v0.0.6）**:
   - `Game/scripts/vehicle/powertrain/`: `PowertrainBase` / `GasolineEngine`、`TransmissionBase` / `AutomaticTransmission`、`FuelSystem`（`FuelType { GASOLINE, DIESEL, HYBRID_GASOLINE, ELECTRIC }`、セーブ状態入出力対応）を独立モジュールとして保持。将来のディーゼル / HEV / シリーズ式ハイブリッド / PHEV / BEV および CVT / MT / 電動車減速機構へ差し替え可能な構造を維持。
   - `Game/scripts/vehicle/audio/vehicle_audio_controller.gd`: `AudioStreamGenerator` による完全プロシージャル合成を維持しつつ、`v0.0.6` で `apply_volume_settings()` による各チャンネル `0〜100%` 即時反映（`0%` でゲイン `0.0` 完全無音）を追加。将来の実車録音音源・車種固有音源への差し替えに対応できる `VehicleSpecs.sound_profile_id` 設計を維持している。
-- **速度表示・灯火類の分離（v0.0.3〜v0.0.6）**:
-  - 物理速度（`get_speed_kmh()`）と HUD 表示補正速度（`get_display_speed_kmh()`：水平速度ベースのヒステリシス停止判定）を分離し、停車時のサスペンション微振動による `0↔1 km/h` ちらつきとトリップ誤加算を防止。
-  - フットブレーキランプ・バックランプ・パーキングブレーキ警告灯・ヘッドライト/テールランプをそれぞれ独立制御し、将来の EV 回生ブレーキ / ACC 減速からの点灯要求フック（`set_assist_brake_light_request()`）も維持している。
+- **灯火類・道路判定・操作制御の分離（v0.0.7）**:
+  - `Game/scripts/vehicle/lighting/`: `VehicleLightProfile`（車種別 Resource、`Game/resources/vehicles/kaze_compact_light_profile.tres`）と `VehicleLightController` を新設。テール・ブレーキ・ハイマウントストップランプ（車種別有無切替可）・前後ウインカー（将来用ミラーウインカー配列対応）・ハザード・バックランプを独立管理し、`VehicleVisuals.apply_light_state()` へ渡す。動的ライトは既存ヘッドライト `SpotLight3D` 2 灯のみ維持し、追加灯火はすべて `StandardMaterial3D.emission` として 60 FPS 負荷を抑えている。
+  - `VehicleInputHandler`: キーボード `W`/`↑` 専用の滑らかなアクセル開度補正（立ち上がり `0.45 s`・戻し `0.20 s`・通常 `0.56〜0.68`・最大 `0.84`）を追加（ゲームパッド `RT`・外部注入アナログ値は非上書き）。
+  - `VehicleController` / `TestWorldBuilder`: パーキングブレーキトグル化（`allow_echo = false`）、エンジン始動/停止インターロック（`try_start_engine()` / `try_stop_engine()`）、および追加コリジョンなしの道路幾何クエリ（`is_on_road()` / `query_road_surface()`）による道路復帰リセット（5 点下向きレイキャスト安全 Y・水平化・進行方向整合・P＆PB ON）を統合。
+  - `Game/assets/i18n/translations.csv`: 全 **166 キー**（v0.0.6 の 153 キー＋v0.0.7 新規 13 キー、JA/EN 非空・フォーマット一致）。`DrivingHud` にパーキングブレーキ ON/OFF 表示およびウインカー/ハザード点滅連動表示を追加（1280×720 全パネル非重複）。
 - **ゲーム内時計・架空カレンダー・昼夜サイクル（`Game/scripts/systems/game_clock.gd`, `Game/scripts/world/day_night_controller.gd` / v0.0.6）**:
   - `GameClock`（`PROCESS_MODE_PAUSABLE`）: 現実日付 API に依存しない独自整数＋当日秒計算。通常時間倍率 `time_scale = 4.0`（**`Engine.time_scale` は絶対に変更しない**）、1 分=60 秒 / 1 時間=60 分 / 1 日=24 時間 / 1 週=7 日 / 1 か月=7 日 / 1 年=12 か月（84 日）/ 1 季節=3 か月（21 日）/ うるう年なし。季節（暫定）: 春 3〜5 月 / 夏 6〜8 月 / 秋 9〜11 月 / 冬 12〜2 月、初期日時: 1 年 7 月 1 日（月曜）08:00。車両物理・燃料消費と完全分離し、時間スキップ API（`skip_game_minutes` / `skip_game_hours` / `skip_to_time_of_day`）でも物理・燃料を進めない。
   - `DayNightController`（`PROCESS_MODE_PAUSABLE`）: Compatibility Renderer を維持したまま、日の出 `06:00`・日の入り `18:00` 基準（暫定）で太陽軌道（`-68°〜+68°`）・太陽光色/強度・`ProceduralSkyMaterial`・環境光・補助月光（`MoonLight`）・月＆星（140 星 `MultiMeshInstance3D` 1 ドローコール）を 24h smoothstep 補間で連続更新。`TestWorldBuilder` に追加したガソリンスタンド夜間照明（キャノピー下 `OmniLight3D` 2 灯・看板ライト 1 灯・発光パネル/看板、計 7 ノード）を `17:15..18:00` フェードイン〜`06:00..06:45` フェードアウトで自動制御する。
@@ -104,15 +106,16 @@
 - **Git LFS 運用と容量管理**: GitHub の Git LFS は従量課金制（Metered Billing）であり、**GitHub Free / Pro の月間無料枠はストレージ 10 GB / 月・帯域幅 10 GB / 月、1 ファイル上限 2 GB** である。予算設定を `$0` に維持することで超過課金を防げる（超過時は月末まで LFS push / pull がブロックされ、翌月 1 日にリセットされる）。現時点の LFS 対象は `Game/assets/fonts/BIZUDGothic-Regular.ttf`（約 4.45 MiB）の 1 ファイルのみ。今後 3D モデル・録音音源・テクスチャ等を追加する際は、無料枠とファイルサイズを事前に確認し、必要に応じて GitHub Releases 配布も検討する。
 - **開発ブログ連携**: バージョン完了ごとに別途管理するホームページ開発ブログを更新し、実装済み・検証済み・実機確認待ち・開発予定を明確に記録する。
 
-### 4.7 記録中の未解決事項（今後の改善課題 7 項目）
+### 4.7 記録中の未解決事項（今後の改善課題・次期物理エンジン改良引継ぎ含む）
 以下は現時点で未解決・将来改善対象として維持している項目（詳細は `Docs/DEVELOPMENT_ROADMAP.md`・`Docs/VEHICLE_SYSTEM.md` も参照）：
 1. 実ゲームパッドによる操作検証（Windows 実機未検証）
 2. エンジン音の品質改善（録音・車種固有音源への差し替え検討）
-3. 車体の重量感
-4. コーナリング時のサスペンション沈み込み
-5. 旋回時の減速
-6. ステアリングコントローラー（ハンコン）対応
-7. ヘッドレス終了時の ObjectDB リーク警告（`AudioStreamGeneratorPlayback`）
+3. 操舵・旋回時の減速（次期物理エンジン改良へ引継ぎ）
+4. コーナリング時のサスペンション沈み込み（次期物理エンジン改良へ引継ぎ）
+5. 車体の重量感（次期物理エンジン改良へ引継ぎ）
+6. 実車準拠の回転数・ギア・車速関係（次期物理エンジン改良へ引継ぎ）
+7. ステアリングコントローラー（ハンコン）対応
+8. ヘッドレス終了時の ObjectDB リーク警告（`AudioStreamGeneratorPlayback`）
 
 ## 5. 未決定事項（今後検討・合意が必要）
 
