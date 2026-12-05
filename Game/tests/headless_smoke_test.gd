@@ -1,13 +1,12 @@
 extends SceneTree
-## Linux ヘッドレス環境向け 自動物理シミュレーション・全回帰＆v0.0.6統合検証テスト
-## v0.0.1〜v0.0.5 の全 80 アサーション相当の回帰範囲を完全維持したうえで、v0.0.6 の以下を網羅検証する:
-##   - タイトル画面起動・セーブ有無/破損時挙動・設定画面・日本語フォント・日英翻訳＆全キー欠落検査
-##   - 音量 0〜100% 即時反映（0% 完全無音）・ポーズ/メニュー中の運転入力遮断・詳細 HUD 切替 (F3)
-##   - ゲーム内時計 (4倍速・Engine.time_scale=1.0・物理/燃料分離・ポーズ停止・架空暦境界・時間スキップ・給油重複加算防止)
-##   - 昼夜サイクル (太陽仰角/強度/空色/月・星/ガソリンスタンド夜間照明)
-##   - エンジンブレーキ軽微改善 (60km/h→5.0s 実測・燃料カット維持) & ヘッドライト/テールランプ独立制御
-##   - 経済システム (初期 30,000円・収支・残高不足・重複 tx_id 拒否・給油決済整合・キャンセル決済・所持金上限・オートセーブ)
-##   - セーブ/ロード (一時ディレクトリ分離・安全復元・一時ファイル中断保護・破損 JSON 非上書き・未知 schema_version 拒否・給油/走行中拒否)
+## Linux ヘッドレス環境向け 自動物理シミュレーション・全回帰＆v0.0.7統合検証テスト
+## v0.0.1〜v0.0.6 の全回帰範囲を完全維持したうえで、v0.0.7 の以下を網羅検証する:
+##   - パーキングブレーキトグル化（ON/OFF・echo防止・Pロック独立・エンジン停止保持・単独ブレーキ不点灯・HUD）
+##   - エンジン始動/停止インターロック（P＋ブレーキ＋停止、D/R/N・ブレーキなし・走行中拒否、各翻訳キー）
+##   - 道路復帰リセット（道路上安全地点記録・草地非記録・横転水平復帰・進行方向整合・P＋PB ON・埋没なし・再走行・初期スポーン代替・燃料/所持金非回復）
+##   - 灯火類拡張 & VehicleLightProfile（テール・ブレーキ・ハイマウント有無・左右ウインカー・ハザード・バック・同時点灯4組合せ・Z/X/H＋D-Pad）
+##   - キーボードアクセル改善（55〜70%帯・滑らかな立ち上がり/戻り・AT変速・ゲームパッド非上書き）& 25/50/75/100%＋キーボード比較計測
+##   - 翻訳全キー欠落検査 0・v0.0.7 HUD・既存物理パラメータ非変更確認
 
 var _failures: Array[String] = []
 var _pass_count: int = 0
@@ -95,6 +94,7 @@ func _monitor_driver_camera_drift(vehicle: VehicleController, camera: FollowCame
 
 func _place_vehicle(world: WorldManager, vehicle: VehicleController, pos: Vector3, yaw_deg: float = 0.0) -> void:
 	vehicle.clear_external_input()
+	vehicle.set_parking_brake_engaged(false)
 	vehicle.linear_velocity = Vector3.ZERO
 	vehicle.angular_velocity = Vector3.ZERO
 	vehicle.engine_force = 0.0
@@ -114,12 +114,21 @@ func _place_vehicle(world: WorldManager, vehicle: VehicleController, pos: Vector
 
 
 func _shift_with_brake(vehicle: VehicleController, target_pos: TransmissionBase.ShiftPosition) -> bool:
-	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	vehicle.set_external_input(0.0, 1.0, 0.0)
 	await _step_physics_frames(2)
 	var ok: bool = vehicle.request_shift_position(target_pos)
-	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	vehicle.set_external_input(0.0, 0.0, 0.0)
 	await _step_physics_frames(2)
 	return ok
+
+
+func _start_engine_with_brake(vehicle: VehicleController) -> Dictionary:
+	vehicle.set_external_input(0.0, 1.0, 0.0)
+	await _step_physics_frames(2)
+	var res: Dictionary = vehicle.try_start_engine()
+	vehicle.set_external_input(0.0, 0.0, 0.0)
+	await _step_physics_frames(2)
+	return res
 
 
 func _accelerate_to_speed(vehicle: VehicleController, target_kmh: float, max_frames: int) -> float:
@@ -140,17 +149,24 @@ func _measure_throttle_run(world: WorldManager, vehicle: VehicleController, fuel
 	var fuel_start: float = fuel_sys.get_fuel_l()
 
 	var speed_2s: float = 0.0
+	var speed_6s: float = 0.0
+	var speed_8s: float = 0.0
 	var speed_end: float = 0.0
+	var peak_rpm: float = 0.0
+	var end_rpm: float = 0.0
 	var max_gear: int = 1
 	var prev_gear: int = vehicle.get_current_gear()
 	var prev_rpm: float = vehicle.get_engine_rpm()
 	var prev_speed: float = vehicle.get_speed_kmh()
 	var shift_12_speed: float = -1.0
 	var shift_12_rpm: float = -1.0
+	var shift_12_sec: float = -1.0
 	var shift_23_speed: float = -1.0
 	var shift_23_rpm: float = -1.0
+	var shift_23_sec: float = -1.0
 	var shift_34_speed: float = -1.0
 	var shift_34_rpm: float = -1.0
+	var shift_34_sec: float = -1.0
 	var gear_at_70: int = 0
 	var rpm_at_70: float = 0.0
 	var downshift_count: int = 0
@@ -162,20 +178,29 @@ func _measure_throttle_run(world: WorldManager, vehicle: VehicleController, fuel
 		var cur_speed: float = vehicle.get_speed_kmh()
 		var cur_rpm: float = vehicle.get_engine_rpm()
 
+		if cur_rpm > peak_rpm:
+			peak_rpm = cur_rpm
 		if f == 120:
 			speed_2s = cur_speed
+		elif f == 360:
+			speed_6s = cur_speed
+		elif f == 480:
+			speed_8s = cur_speed
 		if cur_gear > max_gear:
 			max_gear = cur_gear
 		if cur_gear > prev_gear:
 			if prev_gear == 1 and cur_gear == 2 and shift_12_speed < 0.0:
 				shift_12_speed = prev_speed
 				shift_12_rpm = prev_rpm
+				shift_12_sec = float(f) / 60.0
 			elif prev_gear == 2 and cur_gear == 3 and shift_23_speed < 0.0:
 				shift_23_speed = prev_speed
 				shift_23_rpm = prev_rpm
+				shift_23_sec = float(f) / 60.0
 			elif prev_gear == 3 and cur_gear == 4 and shift_34_speed < 0.0:
 				shift_34_speed = prev_speed
 				shift_34_rpm = prev_rpm
+				shift_34_sec = float(f) / 60.0
 		elif cur_gear < prev_gear:
 			downshift_count += 1
 		if gear_at_70 == 0 and cur_speed >= 70.0:
@@ -185,20 +210,35 @@ func _measure_throttle_run(world: WorldManager, vehicle: VehicleController, fuel
 		prev_rpm = cur_rpm
 		prev_speed = cur_speed
 		speed_end = cur_speed
+		end_rpm = cur_rpm
 
 	var consumed_ml: float = (fuel_start - fuel_sys.get_fuel_l()) * 1000.0
+	var accel_0_2s_mps2: float = (speed_2s / 3.6) / 2.0
 	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	print("[BENCH] Throttle=%3d%% | 2s=%.1fkm/h (%.2fm/s2) | 6s=%.1f | 8s=%.1f | end=%.1fkm/h | peak=%.0frpm end=%.0frpm | 1->2=%.1f@%.0frpm(%.2fs) | 2->3=%.1f@%.0frpm(%.2fs) | 3->4=%.1f@%.0frpm(%.2fs) | max=D%d ds=%d" % [
+		int(roundf(throttle * 100.0)), speed_2s, accel_0_2s_mps2, speed_6s, speed_8s, speed_end, peak_rpm, end_rpm,
+		shift_12_speed, shift_12_rpm, shift_12_sec, shift_23_speed, shift_23_rpm, shift_23_sec,
+		shift_34_speed, shift_34_rpm, shift_34_sec, max_gear, downshift_count
+	])
 	return {
 		"throttle": throttle,
 		"speed_2s": speed_2s,
+		"speed_6s": speed_6s,
+		"speed_8s": speed_8s,
 		"speed_end": speed_end,
+		"accel_0_2s_mps2": accel_0_2s_mps2,
+		"peak_rpm": peak_rpm,
+		"end_rpm": end_rpm,
 		"max_gear": max_gear,
 		"shift_12_speed": shift_12_speed,
 		"shift_12_rpm": shift_12_rpm,
+		"shift_12_sec": shift_12_sec,
 		"shift_23_speed": shift_23_speed,
 		"shift_23_rpm": shift_23_rpm,
+		"shift_23_sec": shift_23_sec,
 		"shift_34_speed": shift_34_speed,
 		"shift_34_rpm": shift_34_rpm,
+		"shift_34_sec": shift_34_sec,
 		"gear_at_70": gear_at_70,
 		"rpm_at_70": rpm_at_70,
 		"downshift_count": downshift_count,
@@ -349,7 +389,7 @@ func _cleanup_temp_dir(dir_path: String) -> void:
 
 
 func _run_all_tests() -> void:
-	print("=== Headless Full Regression & v0.0.6 Verification Start ===")
+	print("=== Headless Full Regression & v0.0.7 Verification Start ===")
 
 	var tmp_test_dir: String = "user://tmp_headless_test_v006_%d" % Time.get_ticks_usec()
 	var tmp_save_dir: String = tmp_test_dir + "/saves"
@@ -551,12 +591,14 @@ func _run_all_tests() -> void:
 		"dist=%.3fm, speed=%.2fkm/h" % [dist_engine_off_d, vehicle.get_speed_kmh()]
 	)
 
-	# P へ戻してエンジン始動テスト（OFF -> STARTING -> ON + アイドリング回転数）
+	# P へ戻してエンジン始動テスト（OFF -> STARTING -> ON + アイドリング回転数、v0.0.7: フットブレーキ必須）
 	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
-	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	await _step_physics_frames(2)
 	vehicle.start_engine()
 	await _step_physics_frames(6)
 	var starting_ok: bool = (vehicle.get_engine_state_name() == "STARTING" and audio.get_debug_state()["mode"] == "STARTING")
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
 	await _step_physics_frames(40)
 	var idle_rpm: float = vehicle.get_engine_rpm()
 	_assert(
@@ -1334,8 +1376,11 @@ func _run_all_tests() -> void:
 		"fuel=%.4fL, engine=%s, signal=%d, hud_empty=%s" % [fuel_sys.get_fuel_l(), vehicle.get_engine_state_name(), emptied_signal_count[0], str(hud.is_empty_fuel_warning_visible())]
 	)
 
-	# 燃料切れ状態での始動拒否
+	# 燃料切れ状態での始動拒否（ブレーキ踏込状態で確認）
+	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	await _step_physics_frames(2)
 	vehicle.start_engine()
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
 	await _step_physics_frames(15)
 	_assert(
 		not vehicle.is_engine_running() and vehicle.get_engine_state_name() == "OFF" and vehicle.get_shift_feedback_key() == "FEEDBACK_CANNOT_START_EMPTY",
@@ -1349,6 +1394,7 @@ func _run_all_tests() -> void:
 	economy.dev_set_balance_yen(18500)
 	await _place_vehicle(world, vehicle, Vector3(10.0, 0.25, 25.0), 45.0)
 	vehicle.clear_external_input()
+	vehicle.clear_safe_road_checkpoint()
 	world.reset_player_vehicle()
 	var reset_res: Dictionary = await _monitor_physics_frames(vehicle, 45)
 	_assert(
@@ -1427,7 +1473,7 @@ func _run_all_tests() -> void:
 	await process_frame
 	var in_zone_ok: bool = station.is_vehicle_in_zone(vehicle) and hud.is_station_prompt_visible()
 
-	vehicle.start_engine()
+	await _start_engine_with_brake(vehicle)
 	await _step_physics_frames(35)
 	var cond_eng_on: Dictionary = station.check_refuel_conditions(vehicle)
 
@@ -1483,6 +1529,8 @@ func _run_all_tests() -> void:
 	var locked_during: bool = vehicle.is_refueling_locked()
 	var save_during_refuel: Dictionary = save_mgr.can_manual_save(vehicle, station)
 	var pos_during_refuel: Vector3 = vehicle.global_position
+	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	await _step_physics_frames(2)
 	vehicle.start_engine()
 	var shift_while_refuel: bool = await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
 	vehicle.set_external_input(1.0, 0.0, 0.0, false)
@@ -1587,7 +1635,7 @@ func _run_all_tests() -> void:
 
 	world.handle_cancel_action() # メニュー閉じる（入力ブロック解除）
 	var menu_closed: bool = not hud.is_refuel_menu_visible() and not vehicle.is_input_blocked()
-	vehicle.start_engine()
+	await _start_engine_with_brake(vehicle)
 	await _step_physics_frames(40)
 	_assert(
 		started_empty_refuel and fuel_after_empty_refuel >= 1.9 and full_tank_ok and menu_closed and vehicle.is_engine_running(),
@@ -1606,9 +1654,9 @@ func _run_all_tests() -> void:
 	await _step_physics_frames(45)
 	var save_while_moving: Dictionary = world.perform_manual_save()
 	_assert(
-		not bool(save_while_moving["ok"]) and str(save_while_moving["reason_key"]) == "SAVE_ERR_MOVING",
+		not bool(save_while_moving.get("ok", false)) and str(save_while_moving.get("reason_key", "")) == "SAVE_ERR_MOVING",
 		"Manual save is rejected while vehicle is moving",
-		"reason=%s" % str(save_while_moving["reason_key"])
+		"reason=%s" % str(save_while_moving.get("reason_key", ""))
 	)
 
 	# 2) 停車中の手動セーブ → 状態改変 → ロードで完全復元＋安全状態（速度0・エンジンOFF・Pレンジ）
@@ -1722,7 +1770,7 @@ func _run_all_tests() -> void:
 	var loaded_settings: Dictionary = settings_loader.load_settings()
 
 	# 音量 0% 完全無音検証（チャンネル別 0% & マスター 0%）
-	vehicle.start_engine()
+	await _start_engine_with_brake(vehicle)
 	await _step_physics_frames(40)
 	audio.apply_volume_settings(100, 100, 100, 100)
 	await _step_physics_frames(15)
@@ -1837,7 +1885,576 @@ func _run_all_tests() -> void:
 		str(dbg_after_disconnect)
 	)
 
+	# =========================================================================
+	# Part L: v0.0.7 パーキングブレーキ（トグル方式・echo防止・Pロック独立・エンジン停止保持・HUD）
+	# =========================================================================
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, 0.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	if not vehicle.is_engine_running():
+		await _start_engine_with_brake(vehicle)
+		await _step_physics_frames(35)
+	vehicle.clear_external_input()
+	vehicle.set_parking_brake_engaged(false)
+	await _step_physics_frames(3)
+	await process_frame
+	var pb_init_off: bool = not vehicle.is_parking_brake_engaged() and not hud.is_parking_brake_indicator_visible() and hud.get_displayed_parking_brake_text().contains("OFF")
+
+	# Space 押下 (echo=false) -> ON
+	var ev_pb_press := InputEventKey.new()
+	ev_pb_press.physical_keycode = KEY_SPACE
+	ev_pb_press.pressed = true
+	ev_pb_press.echo = false
+	vehicle._unhandled_input(ev_pb_press)
+	await _step_physics_frames(3)
+	await process_frame
+	var pb_after_press: bool = vehicle.is_parking_brake_engaged() and hud.is_parking_brake_indicator_visible() and hud.get_displayed_parking_brake_text().contains("ON")
+
+	# Space 長押し (echo=true) -> 反転しないこと
+	var ev_pb_echo := InputEventKey.new()
+	ev_pb_echo.physical_keycode = KEY_SPACE
+	ev_pb_echo.pressed = true
+	ev_pb_echo.echo = true
+	vehicle._unhandled_input(ev_pb_echo)
+	await _step_physics_frames(2)
+	var pb_after_echo: bool = vehicle.is_parking_brake_engaged()
+
+	# エンジン停止中も ON 状態を保持
+	vehicle.try_stop_engine()
+	await _step_physics_frames(35)
+	var pb_kept_when_eng_off: bool = not vehicle.is_engine_running() and vehicle.is_parking_brake_engaged()
+
+	# エンジン再始動して N レンジへ移しても P ロックとは独立に ON 維持 & ブレーキ/ハイマウント不点灯 & 0km/h 維持
+	await _start_engine_with_brake(vehicle)
+	await _step_physics_frames(35)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.N)
+	vehicle.clear_external_input()
+	await _step_physics_frames(20)
+	var pb_n_independent: bool = (
+		not vehicle.is_parking_locked()
+		and vehicle.is_parking_brake_engaged()
+		and not vehicle.is_brake_light_on()
+		and not vehicle.is_high_mount_stop_on()
+		and not visuals.is_brake_light_lit()
+		and not visuals.is_high_mount_stop_lit()
+		and vehicle.is_stationary()
+	)
+
+	# D レンジでもパーキングブレーキ ON でアクセルを踏んでも停車状態を維持
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	var pb_d_pos_start: Vector3 = vehicle.global_position
+	vehicle.set_external_input(0.5, 0.0, 0.0)
+	await _step_physics_frames(30)
+	var pb_d_hold_ok: bool = vehicle.is_parking_brake_engaged() and vehicle.global_position.distance_to(pb_d_pos_start) < 0.25 and vehicle.get_speed_kmh() < 1.0
+	vehicle.clear_external_input()
+
+	# Space 再押下 (echo=false) -> OFF
+	vehicle._unhandled_input(ev_pb_press)
+	await _step_physics_frames(3)
+	var pb_after_second_press: bool = not vehicle.is_parking_brake_engaged()
+
+	_assert(
+		pb_init_off and pb_after_press and pb_after_echo and pb_kept_when_eng_off and pb_n_independent and pb_d_hold_ok and pb_after_second_press,
+		"v0.0.7 Parking brake toggles cleanly (no echo flip), persists when engine OFF, stays independent of P, holds stationary, and does not light brake/high-mount lamps",
+		"init_off=%s, on=%s, echo_kept=%s, eng_off_kept=%s, n_indep=%s, d_hold=%s, off=%s" % [
+			str(pb_init_off), str(pb_after_press), str(pb_after_echo), str(pb_kept_when_eng_off), str(pb_n_independent), str(pb_d_hold_ok), str(pb_after_second_press)
+		]
+	)
+
+	# =========================================================================
+	# Part M: v0.0.7 エンジン始動・停止インターロック
+	# =========================================================================
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -140.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	var stop_ok_p: Dictionary = vehicle.try_stop_engine()
+	await _step_physics_frames(35)
+
+	# 1) P + ブレーキなし始動拒否
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	await _step_physics_frames(2)
+	var start_no_brake: Dictionary = vehicle.try_start_engine()
+
+	# 2) D/R/N でブレーキあり始動拒否
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	await _step_physics_frames(2)
+	var start_in_d: Dictionary = vehicle.try_start_engine()
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.R)
+	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	await _step_physics_frames(2)
+	var start_in_r: Dictionary = vehicle.try_start_engine()
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.N)
+	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	await _step_physics_frames(2)
+	var start_in_n: Dictionary = vehicle.try_start_engine()
+
+	# 3) 走行中始動拒否 (N レンジで惰性移動中に始動試行)
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	vehicle.linear_velocity = vehicle.get_forward_direction() * 4.0
+	await _step_physics_frames(3)
+	var start_moving: Dictionary = vehicle.try_start_engine()
+
+	# 4) 停車 + P + ブレーキで始動成功
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -140.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	var start_ok_p: Dictionary = await _start_engine_with_brake(vehicle)
+	await _step_physics_frames(35)
+
+	# 5) D/R/N で停止拒否
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	var stop_in_d: Dictionary = vehicle.try_stop_engine()
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.R)
+	var stop_in_r: Dictionary = vehicle.try_stop_engine()
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.N)
+	var stop_in_n: Dictionary = vehicle.try_stop_engine()
+
+	# 6) 走行中停止拒否
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	vehicle.set_external_input(0.8, 0.0, 0.0, false)
+	await _step_physics_frames(45)
+	var stop_moving: Dictionary = vehicle.try_stop_engine()
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+
+	_assert(
+		bool(stop_ok_p["ok"])
+		and not bool(start_no_brake["ok"]) and str(start_no_brake["reason_key"]) == "FEEDBACK_ENGINE_START_NEED_BRAKE"
+		and not bool(start_in_d["ok"]) and str(start_in_d["reason_key"]) == "FEEDBACK_ENGINE_START_NEED_P"
+		and not bool(start_in_r["ok"]) and str(start_in_r["reason_key"]) == "FEEDBACK_ENGINE_START_NEED_P"
+		and not bool(start_in_n["ok"]) and str(start_in_n["reason_key"]) == "FEEDBACK_ENGINE_START_NEED_P"
+		and not bool(start_moving["ok"]) and str(start_moving["reason_key"]) == "FEEDBACK_ENGINE_START_NEED_STOP"
+		and bool(start_ok_p["ok"]) and vehicle.is_engine_running(),
+		"v0.0.7 Engine start interlock enforces P + foot brake + stationary with exact feedback keys",
+		"no_brk=%s, D=%s, R=%s, N=%s, moving=%s, ok=%s" % [
+			str(start_no_brake["reason_key"]), str(start_in_d["reason_key"]), str(start_in_r["reason_key"]),
+			str(start_in_n["reason_key"]), str(start_moving["reason_key"]), str(start_ok_p["ok"])
+		]
+	)
+	_assert(
+		not bool(stop_in_d["ok"]) and str(stop_in_d["reason_key"]) == "FEEDBACK_ENGINE_STOP_NEED_P"
+		and not bool(stop_in_r["ok"]) and str(stop_in_r["reason_key"]) == "FEEDBACK_ENGINE_STOP_NEED_P"
+		and not bool(stop_in_n["ok"]) and str(stop_in_n["reason_key"]) == "FEEDBACK_ENGINE_STOP_NEED_P"
+		and not bool(stop_moving["ok"]) and str(stop_moving["reason_key"]) == "FEEDBACK_ENGINE_STOP_NEED_STOP"
+		and vehicle.is_engine_running(),
+		"v0.0.7 Engine stop interlock enforces P + stationary with exact feedback keys",
+		"D=%s, R=%s, N=%s, moving=%s" % [
+			str(stop_in_d["reason_key"]), str(stop_in_r["reason_key"]), str(stop_in_n["reason_key"]), str(stop_moving["reason_key"])
+		]
+	)
+
+	# =========================================================================
+	# Part N: v0.0.7 道路復帰リセット機能（道路判定・安全地点記録・草地非記録・横転水平復帰・再走行・未記録時初期スポーン）
+	# =========================================================================
+	var wb: TestWorldBuilder = vehicle.get_world_builder()
+	var on_road_main: bool = wb != null and wb.is_on_road(Vector3(0.0, 0.0, -50.0))
+	var off_road_grass: bool = wb != null and not wb.is_on_road(Vector3(35.0, 0.0, 35.0))
+
+	# 1) 道路上走行で安全地点記録
+	vehicle.clear_safe_road_checkpoint()
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -80.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	vehicle.set_external_input(0.55, 0.0, 0.0, false)
+	await _step_physics_frames(90)
+	var cp_recorded: bool = vehicle.has_safe_road_checkpoint()
+	var cp_transform_road: Transform3D = vehicle.get_last_safe_road_transform()
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+
+	# 2) 道路外（草地）走行では安全地点が上書きされないこと
+	await _place_vehicle(world, vehicle, Vector3(35.0, 0.25, 35.0), 30.0)
+	vehicle.set_external_input(0.45, 0.0, 0.0, false)
+	await _step_physics_frames(45)
+	var cp_unchanged_offroad: bool = vehicle.get_last_safe_road_transform().origin.distance_to(cp_transform_road.origin) < 0.05
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+
+	# 3) 道路外＋横転状態（roll 120°）から復帰 → 安全地点・水平・進行方向一致・速度0・P・PB ON・燃料/所持金非回復・埋没なし
+	fuel_sys.set_fuel_l(22.22)
+	economy.dev_set_balance_yen(19800)
+	var rolled_basis := Basis.from_euler(Vector3(0.0, deg_to_rad(60.0), deg_to_rad(120.0)))
+	vehicle.global_transform = Transform3D(rolled_basis, Vector3(38.0, 1.2, 38.0))
+	vehicle.linear_velocity = Vector3(5.0, 0.0, 3.0)
+	vehicle.angular_velocity = Vector3(1.0, 1.0, 2.0)
+	await _step_physics_frames(3)
+
+	world.reset_player_vehicle()
+	var rec_fb_key: String = vehicle.get_shift_feedback_key()
+	var rec_imm_vel: bool = vehicle.linear_velocity.length() < 0.01 and vehicle.angular_velocity.length() < 0.01
+	var rec_res: Dictionary = await _monitor_physics_frames(vehicle, 35)
+	var rec_dist_to_cp: float = Vector2(vehicle.global_position.x - cp_transform_road.origin.x, vehicle.global_position.z - cp_transform_road.origin.z).length()
+	var rec_fwd_dot: float = vehicle.get_forward_direction().dot(cp_transform_road.basis.z.normalized())
+	var rec_ok: bool = (
+		on_road_main and off_road_grass and cp_recorded and cp_unchanged_offroad
+		and rec_fb_key == "FEEDBACK_ROAD_RECOVERY_DONE" and rec_imm_vel
+		and rec_dist_to_cp < 1.5 and rec_fwd_dot > 0.95
+		and not rec_res["rolled_over"] and rec_res["max_abs_roll_deg"] < 5.0
+		and rec_res["end_grounded_wheels"] == 4 and vehicle.global_position.y > -0.1
+		and vehicle.get_shift_position_name() == "P" and vehicle.is_parking_brake_engaged()
+		and absf(fuel_sys.get_fuel_l() - 22.22) < 0.15 and economy.get_balance_yen() == 19800
+	)
+	_assert(
+		rec_ok,
+		"v0.0.7 Road recovery restores last safe road checkpoint upright/aligned with P + parking brake ON without restoring fuel/balance",
+		"on_road=%s, off_road=%s, cp=%s, key=%s, dist=%.2fm, fwd_dot=%.3f, gnd=%d, shift=%s, pb=%s" % [
+			str(on_road_main), str(off_road_grass), str(cp_recorded and cp_unchanged_offroad), rec_fb_key,
+			rec_dist_to_cp, rec_fwd_dot, rec_res["end_grounded_wheels"], vehicle.get_shift_position_name(), str(vehicle.is_parking_brake_engaged())
+		]
+	)
+
+	# 4) 復帰後の再走行可能 + 5) 逆向き走行時の進行方向整合 + 6) 安全地点未記録時の初期スポーン代替
+	vehicle.set_parking_brake_engaged(false)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	var pos_after_rec: Vector3 = vehicle.global_position
+	vehicle.set_external_input(0.6, 0.0, 0.0, false)
+	await _step_physics_frames(120)
+	var redrive_dist: float = vehicle.global_position.distance_to(pos_after_rec)
+	var redrive_speed: float = vehicle.get_speed_kmh()
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+
+	# 逆向き（南向き yaw=180°）で道路走行して記録 → 復帰後も南向き(-Z)へ整合
+	vehicle.clear_safe_road_checkpoint()
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, 20.0), 180.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	vehicle.set_external_input(0.55, 0.0, 0.0, false)
+	await _step_physics_frames(75)
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	await _place_vehicle(world, vehicle, Vector3(-35.0, 0.25, -20.0), 45.0)
+	world.reset_player_vehicle()
+	await _step_physics_frames(15)
+	var south_rec_dot: float = vehicle.get_forward_direction().dot(Vector3(0.0, 0.0, -1.0))
+
+	vehicle.clear_safe_road_checkpoint()
+	world.reset_player_vehicle()
+	var spawn_fb_key: String = vehicle.get_shift_feedback_key()
+	await _step_physics_frames(20)
+	var spawn_fallback_ok: bool = (
+		spawn_fb_key == "FEEDBACK_SPAWN_RESET_DONE"
+		and vehicle.global_position.distance_to(Vector3(0.0, 0.15, 0.0)) < 1.0
+		and vehicle.get_shift_position_name() == "P"
+		and vehicle.is_parking_brake_engaged()
+	)
+	_assert(
+		redrive_dist > 3.0 and redrive_speed > 10.0 and south_rec_dot > 0.95 and spawn_fallback_ok,
+		"v0.0.7 Vehicle can resume driving after recovery, aligns reverse travel heading, and falls back to initial spawn when no checkpoint exists",
+		"redrive=%.2fm(%.1fkm/h), south_dot=%.3f, spawn_key=%s, pos=%s" % [redrive_dist, redrive_speed, south_rec_dot, spawn_fb_key, str(vehicle.global_position)]
+	)
+
+	# =========================================================================
+	# Part O: v0.0.7 灯火類拡張 & VehicleLightProfile & 新規 InputMap 3 アクション
+	# =========================================================================
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, 0.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	vehicle.set_headlights_on(false)
+	vehicle.clear_blinkers()
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	await _step_physics_frames(3)
+
+	# 1) テール・ブレーキ・ハイマウントストップランプ ON/OFF
+	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	await _step_physics_frames(3)
+	var brk_and_hm_on: bool = vehicle.is_brake_light_on() and vehicle.is_high_mount_stop_on() and visuals.is_brake_light_lit() and visuals.is_high_mount_stop_lit() and visuals.has_high_mount_stop_lamp()
+
+	# 2) VehicleLightProfile で has_high_mount_stop_lamp = false の場合に非生成（VehicleVisuals新規構築）& 非点灯（Controller）
+	var orig_profile: VehicleLightProfile = visuals.get_light_profile()
+	var no_hm_profile: VehicleLightProfile = orig_profile.duplicate() as VehicleLightProfile
+	no_hm_profile.has_high_mount_stop_lamp = false
+	vehicle.set_light_profile(no_hm_profile)
+	await _step_physics_frames(3)
+	var no_hm_ctrl_ok: bool = not vehicle.is_high_mount_stop_on() and not visuals.is_high_mount_stop_lit() and vehicle.is_brake_light_on()
+	var test_visuals_no_hm := VehicleVisuals.new()
+	root.add_child(test_visuals_no_hm)
+	var empty_wheels: Array[VehicleWheel3D] = []
+	test_visuals_no_hm.setup_visuals(null, empty_wheels, 0.31, no_hm_profile)
+	test_visuals_no_hm.apply_light_state(vehicle.get_light_state(), 0.0)
+	var no_hm_mesh_ok: bool = (
+		not test_visuals_no_hm.has_high_mount_stop_lamp()
+		and test_visuals_no_hm.get_node_or_null("HighMountStopLamp") == null
+		and not test_visuals_no_hm.is_high_mount_stop_lit()
+		and test_visuals_no_hm.is_brake_light_lit()
+	)
+	test_visuals_no_hm.queue_free()
+	var no_hm_ok: bool = no_hm_ctrl_ok and no_hm_mesh_ok
+	# 元プロファイルへ復帰
+	vehicle.set_light_profile(orig_profile)
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	await _step_physics_frames(3)
+
+	# 3) 左右ウインカー（独立点滅・反対側切替・同方向消灯）& ハザード（左右同時点滅・解除・HUD）
+	vehicle.toggle_left_blinker()
+	await _step_physics_frames(2)
+	var left_on_lit: bool = vehicle.is_left_blinker_active() and not vehicle.is_right_blinker_active() and vehicle.is_left_blinker_lit() and visuals.is_left_blinker_lit() and not visuals.is_right_blinker_lit()
+	await _step_physics_frames(26) # ~0.43s (0.75s 周期の消灯位相)
+	var left_off_phase: bool = vehicle.is_left_blinker_active() and not vehicle.is_left_blinker_lit()
+	# 反対側切替
+	vehicle.toggle_right_blinker()
+	await _step_physics_frames(2)
+	var switch_to_right: bool = not vehicle.is_left_blinker_active() and vehicle.is_right_blinker_active() and visuals.is_right_blinker_lit()
+	# 同方向で消灯
+	vehicle.toggle_right_blinker()
+	await _step_physics_frames(2)
+	var right_cleared: bool = not vehicle.is_right_blinker_active() and not visuals.is_right_blinker_lit()
+
+	# ハザード ON/点滅位相/OFF + HUD 表示 + _unhandled_input echo 防止
+	vehicle.toggle_hazard()
+	await _step_physics_frames(2)
+	await process_frame
+	var haz_on: bool = vehicle.is_hazard_active() and visuals.is_left_blinker_lit() and visuals.is_right_blinker_lit() and hud.get_displayed_blinker_text() != ""
+	await _step_physics_frames(26) # ~0.43s (0.75s 周期の消灯位相)
+	var haz_blink_off_phase: bool = vehicle.is_hazard_active() and not visuals.is_left_blinker_lit() and not visuals.is_right_blinker_lit()
+	vehicle.toggle_hazard()
+	await _step_physics_frames(2)
+	var haz_off: bool = not vehicle.is_hazard_active() and not visuals.is_left_blinker_lit() and not visuals.is_right_blinker_lit()
+
+	# Z キー入力 + echo=true 非反転確認
+	var ev_blk_z := InputEventKey.new()
+	ev_blk_z.physical_keycode = KEY_Z
+	ev_blk_z.pressed = true
+	ev_blk_z.echo = false
+	vehicle._unhandled_input(ev_blk_z)
+	var z_on_ok: bool = vehicle.is_left_blinker_active()
+	var ev_blk_z_echo := InputEventKey.new()
+	ev_blk_z_echo.physical_keycode = KEY_Z
+	ev_blk_z_echo.pressed = true
+	ev_blk_z_echo.echo = true
+	vehicle._unhandled_input(ev_blk_z_echo)
+	var z_echo_ok: bool = vehicle.is_left_blinker_active()
+	vehicle.clear_blinkers()
+
+	# 4) 複数条件同時成立（HL+ブレーキ、ブレーキ+左ウインカー、ハザード+ブレーキ、R+ブレーキ）
+	vehicle.set_headlights_on(true)
+	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	await _step_physics_frames(2)
+	var combo_hl_brk: bool = visuals.is_headlights_lit() and visuals.is_tail_lights_lit() and visuals.is_brake_light_lit() and visuals.is_high_mount_stop_lit()
+
+	vehicle.toggle_left_blinker()
+	await _step_physics_frames(2)
+	var combo_brk_left: bool = visuals.is_brake_light_lit() and visuals.is_high_mount_stop_lit() and visuals.is_left_blinker_lit() and not visuals.is_right_blinker_lit()
+
+	vehicle.toggle_hazard()
+	await _step_physics_frames(2)
+	var combo_haz_brk: bool = visuals.is_brake_light_lit() and visuals.is_high_mount_stop_lit() and visuals.is_left_blinker_lit() and visuals.is_right_blinker_lit()
+
+	vehicle.clear_blinkers()
+	vehicle.set_headlights_on(false)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.R)
+	vehicle.set_external_input(0.0, 1.0, 0.0, false)
+	await _step_physics_frames(2)
+	var combo_r_brk: bool = vehicle.is_reverse_light_on() and visuals.is_reverse_light_lit() and vehicle.is_brake_light_on() and visuals.is_brake_light_lit() and visuals.is_high_mount_stop_lit()
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+
+	var v7_bindings_ok: bool = (
+		_has_key_binding("blinker_left", KEY_Z) and _has_joy_button_binding("blinker_left", JOY_BUTTON_DPAD_LEFT)
+		and _has_key_binding("blinker_right", KEY_X) and _has_joy_button_binding("blinker_right", JOY_BUTTON_DPAD_RIGHT)
+		and _has_key_binding("hazard_toggle", KEY_H) and _has_joy_button_binding("hazard_toggle", JOY_BUTTON_DPAD_DOWN)
+	)
+
+	_assert(
+		brk_and_hm_on and no_hm_ok and left_on_lit and left_off_phase and switch_to_right and right_cleared and haz_on and haz_blink_off_phase and haz_off and z_on_ok and z_echo_ok,
+		"v0.0.7 Lighting system (high-mount stop lamp + profile toggle, independent L/R blinkers, hazard blink/clear, echo guard, HUD) works accurately",
+		"hm=%s, no_hm=%s, left_blink=%s/%s, sw_r=%s, clr=%s, haz=%s/%s/%s, z_echo=%s" % [
+			str(brk_and_hm_on), str(no_hm_ok), str(left_on_lit), str(left_off_phase), str(switch_to_right), str(right_cleared), str(haz_on), str(haz_blink_off_phase), str(haz_off), str(z_on_ok and z_echo_ok)
+		]
+	)
+	_assert(
+		combo_hl_brk and combo_brk_left and combo_haz_brk and combo_r_brk and v7_bindings_ok,
+		"v0.0.7 Simultaneous lamp combinations (HL+Brk, Brk+Left, Hazard+Brk, R+Brk) and Z/X/H + D-Pad InputMap bindings work",
+		"hl+brk=%s, brk+L=%s, haz+brk=%s, R+brk=%s, bindings=%s" % [
+			str(combo_hl_brk), str(combo_brk_left), str(combo_haz_brk), str(combo_r_brk), str(v7_bindings_ok)
+		]
+	)
+
+	# =========================================================================
+	# Part P: v0.0.7 キーボードアクセル改善・ゲームパッド非上書き・既存物理パラメータ非変更
+	# =========================================================================
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -210.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	vehicle.clear_external_input()
+	vehicle.set_keyboard_throttle_test_override(true, true)
+
+	var kb_t_017: float = 0.0
+	var kb_t_050: float = 0.0
+	var kb_t_200: float = 0.0
+	var kb_t_500: float = 0.0
+	var kb_t_800: float = 0.0
+	var kb_spd_2s: float = 0.0
+	var kb_spd_5s: float = 0.0
+	var kb_spd_6s: float = 0.0
+	var kb_spd_8s: float = 0.0
+	var kb_peak_rpm: float = 0.0
+	var kb_end_rpm: float = 0.0
+	var kb_max_gear: int = 1
+	var kb_downshifts: int = 0
+	var kb_prev_gear: int = 1
+	var kb_prev_rpm: float = vehicle.get_engine_rpm()
+	var kb_prev_spd: float = vehicle.get_speed_kmh()
+	var kb_shift_12_spd: float = -1.0
+	var kb_shift_12_rpm: float = -1.0
+	var kb_shift_12_sec: float = -1.0
+	var kb_shift_23_spd: float = -1.0
+	var kb_shift_23_rpm: float = -1.0
+	var kb_shift_23_sec: float = -1.0
+	var kb_shift_34_spd: float = -1.0
+	var kb_shift_34_rpm: float = -1.0
+	var kb_shift_34_sec: float = -1.0
+
+	for f in range(1, 481): # 8.0s
+		await physics_frame
+		var cur_t: float = inp_handler.get_keyboard_throttle_value()
+		var cur_g: int = vehicle.get_current_gear()
+		var cur_s: float = vehicle.get_speed_kmh()
+		var cur_rpm: float = vehicle.get_engine_rpm()
+		if cur_rpm > kb_peak_rpm:
+			kb_peak_rpm = cur_rpm
+		if f == 10:
+			kb_t_017 = cur_t
+		elif f == 30:
+			kb_t_050 = cur_t
+		elif f == 120:
+			kb_t_200 = cur_t
+			kb_spd_2s = cur_s
+		elif f == 300:
+			kb_t_500 = cur_t
+			kb_spd_5s = cur_s
+		elif f == 360:
+			kb_spd_6s = cur_s
+		elif f == 480:
+			kb_t_800 = cur_t
+			kb_spd_8s = cur_s
+		if cur_g > kb_max_gear:
+			kb_max_gear = cur_g
+		if cur_g > kb_prev_gear:
+			if kb_prev_gear == 1 and cur_g == 2 and kb_shift_12_spd < 0.0:
+				kb_shift_12_spd = kb_prev_spd
+				kb_shift_12_rpm = kb_prev_rpm
+				kb_shift_12_sec = float(f) / 60.0
+			elif kb_prev_gear == 2 and cur_g == 3 and kb_shift_23_spd < 0.0:
+				kb_shift_23_spd = kb_prev_spd
+				kb_shift_23_rpm = kb_prev_rpm
+				kb_shift_23_sec = float(f) / 60.0
+			elif kb_prev_gear == 3 and cur_g == 4 and kb_shift_34_spd < 0.0:
+				kb_shift_34_spd = kb_prev_spd
+				kb_shift_34_rpm = kb_prev_rpm
+				kb_shift_34_sec = float(f) / 60.0
+		elif cur_g < kb_prev_gear:
+			kb_downshifts += 1
+		kb_prev_gear = cur_g
+		kb_prev_rpm = cur_rpm
+		kb_prev_spd = cur_s
+		kb_end_rpm = cur_rpm
+
+	var kb_accel_0_2s: float = (kb_spd_2s / 3.6) / 2.0
+	print("[BENCH] Keyboard(W)  | 2s=%.1fkm/h (%.2fm/s2) | 6s=%.1f | 8s=%.1f | peak=%.0frpm end=%.0frpm | 1->2=%.1f@%.0frpm(%.2fs) | 2->3=%.1f@%.0frpm(%.2fs) | 3->4=%.1f@%.0frpm(%.2fs) | max=D%d ds=%d | thr[0.17s=%.3f,0.5s=%.3f,2s=%.3f,5s=%.3f,8s=%.3f]" % [
+		kb_spd_2s, kb_accel_0_2s, kb_spd_6s, kb_spd_8s, kb_peak_rpm, kb_end_rpm,
+		kb_shift_12_spd, kb_shift_12_rpm, kb_shift_12_sec, kb_shift_23_spd, kb_shift_23_rpm, kb_shift_23_sec,
+		kb_shift_34_spd, kb_shift_34_rpm, kb_shift_34_sec, kb_max_gear, kb_downshifts,
+		kb_t_017, kb_t_050, kb_t_200, kb_t_500, kb_t_800
+	])
+
+	# 離したときの戻り（0.25s = 15 frames で 0.0）
+	vehicle.set_keyboard_throttle_test_override(true, false)
+	await _step_physics_frames(15)
+	var kb_t_released: float = inp_handler.get_keyboard_throttle_value()
+	vehicle.set_keyboard_throttle_test_override(false, false)
+
+	# ゲームパッドアナログ入力（external input）がキーボード補正で上書きされないこと
+	vehicle.set_external_input(0.33, 0.0, 0.0, false)
+	await _step_physics_frames(3)
+	var gp_33: float = float(vehicle.get_input_debug_state()["throttle"])
+	vehicle.set_external_input(0.95, 0.0, 0.0, false)
+	await _step_physics_frames(3)
+	var gp_95: float = float(vehicle.get_input_debug_state()["throttle"])
+	vehicle.clear_external_input()
+
+	_assert(
+		kb_t_017 > 0.10 and kb_t_017 < 0.45
+		and kb_t_050 >= 0.50 and kb_t_050 <= 0.72
+		and kb_t_200 >= 0.55 and kb_t_200 <= 0.72
+		and kb_max_gear >= 3 and kb_downshifts == 0
+		and kb_t_released < 0.01
+		and absf(gp_33 - 0.33) < 0.01 and absf(gp_95 - 0.95) < 0.01,
+		"v0.0.7 Keyboard throttle ramps smoothly in 55-70% band with natural AT shifts, releases cleanly, and never overwrites gamepad analog input",
+		"kb=[0.17s:%.3f, 0.5s:%.3f, 2s:%.3f(%.1fkm/h), 5s:%.3f(%.1fkm/h), rel:%.3f], 1->2=%.1f, 2->3=%.1f, max_g=D%d, gp=[%.2f, %.2f]" % [
+			kb_t_017, kb_t_050, kb_t_200, kb_spd_2s, kb_t_500, kb_spd_5s, kb_t_released, kb_shift_12_spd, kb_shift_23_spd, kb_max_gear, gp_33, gp_95
+		]
+	)
+
+	# 既存物理パラメータ（v0.0.6 と完全一致・非変更：車重/出力/トルク/ギア比/タイヤグリップ/空気抵抗/サスペンション）確認
+	var sp: VehicleSpecs = vehicle.specs
+	var w_fl: VehicleWheel3D = vehicle.get_node_or_null("WheelFL") as VehicleWheel3D
+	var w_fr: VehicleWheel3D = vehicle.get_node_or_null("WheelFR") as VehicleWheel3D
+	var w_rl: VehicleWheel3D = vehicle.get_node_or_null("WheelRL") as VehicleWheel3D
+	var w_rr: VehicleWheel3D = vehicle.get_node_or_null("WheelRR") as VehicleWheel3D
+	var wheels_unchanged: bool = (
+		w_fl != null and w_fr != null and w_rl != null and w_rr != null
+		and is_equal_approx(w_fl.wheel_friction_slip, 1.75) and is_equal_approx(w_fr.wheel_friction_slip, 1.75)
+		and is_equal_approx(w_rl.wheel_friction_slip, 1.9) and is_equal_approx(w_rr.wheel_friction_slip, 1.9)
+		and is_equal_approx(w_fl.suspension_stiffness, 70.0) and is_equal_approx(w_rl.suspension_stiffness, 70.0)
+		and is_equal_approx(w_fl.suspension_travel, 0.16) and is_equal_approx(w_rl.suspension_travel, 0.16)
+		and is_equal_approx(w_fl.damping_compression, 5.0) and is_equal_approx(w_rl.damping_compression, 5.0)
+		and is_equal_approx(w_fl.damping_relaxation, 5.8) and is_equal_approx(w_rl.damping_relaxation, 5.8)
+		and is_equal_approx(w_fl.wheel_roll_influence, 0.12) and is_equal_approx(w_rl.wheel_roll_influence, 0.12)
+	)
+	var phys_unchanged: bool = (
+		is_equal_approx(sp.mass_kg, 1050.0)
+		and is_equal_approx(vehicle.mass, 1050.0)
+		and vehicle.center_of_mass_mode == RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+		and vehicle.center_of_mass.is_equal_approx(Vector3(0.0, 0.14, 0.2))
+		and is_equal_approx(sp.max_power_kw, 74.0)
+		and is_equal_approx(sp.max_torque_nm, 136.0)
+		and sp.at_gear_ratios.size() == 4
+		and is_equal_approx(sp.at_gear_ratios[0], 3.45)
+		and is_equal_approx(sp.at_gear_ratios[1], 2.02)
+		and is_equal_approx(sp.at_gear_ratios[2], 1.36)
+		and is_equal_approx(sp.at_gear_ratios[3], 0.94)
+		and is_equal_approx(sp.reverse_gear_ratio, 3.15)
+		and is_equal_approx(sp.final_drive_ratio, 4.1)
+		and is_equal_approx(sp.drivetrain_force_scale, 0.5)
+		and is_equal_approx(sp.engine_brake_force_scale, 0.17)
+		and is_equal_approx(sp.aero_drag_coeff, 0.35)
+		and is_equal_approx(sp.rolling_linear_damp, 0.018)
+		and is_equal_approx(sp.anti_roll_stiffness, 2800.0)
+		and is_equal_approx(sp.anti_roll_damping, 900.0)
+		and wheels_unchanged
+	)
+	_assert(
+		phys_unchanged,
+		"v0.0.7 Existing vehicle physics parameters (mass, CoM, power, torque, gear ratios, drivetrain scale, tire grip, aero/rolling drag, suspension, anti-roll) remain unchanged from v0.0.6",
+		"mass=%.0f, com=%s, power=%.0fkW, torque=%.0fNm, grip=%.2f/%.2f, susp=%.1f, eb=%.2f, aero=%.2f, roll_damp=%.3f" % [
+			sp.mass_kg, str(vehicle.center_of_mass), sp.max_power_kw, sp.max_torque_nm,
+			w_fl.wheel_friction_slip if w_fl != null else -1.0, w_rl.wheel_friction_slip if w_rl != null else -1.0,
+			w_fl.suspension_stiffness if w_fl != null else -1.0, sp.engine_brake_force_scale, sp.aero_drag_coeff, sp.rolling_linear_damp
+		]
+	)
+
+	# v0.0.7 HUD 表示確認（日英両対応: パーキングブレーキ ON/OFF、ウインカー/ハザード、動的ライト 2 灯維持）
+	settings_mgr.set_language("ja")
+	vehicle.set_parking_brake_engaged(true)
+	vehicle.toggle_left_blinker()
+	hud.refresh_localized_texts()
+	await _step_physics_frames(2)
+	await process_frame
+	var ja_pb_on: String = hud.get_displayed_parking_brake_text()
+	var ja_blk_l: String = hud.get_displayed_blinker_text()
+
+	settings_mgr.set_language("en")
+	vehicle.set_parking_brake_engaged(false)
+	vehicle.toggle_hazard()
+	hud.refresh_localized_texts()
+	await _step_physics_frames(2)
+	await process_frame
+	var en_pb_off: String = hud.get_displayed_parking_brake_text()
+	var en_blk_haz: String = hud.get_displayed_blinker_text()
+	vehicle.clear_blinkers()
+	settings_mgr.set_language("ja")
+	hud.refresh_localized_texts()
+	var spot_count: int = visuals.get_headlight_spot_lights().size()
+	_assert(
+		ja_pb_on.contains("ON") and ja_blk_l.contains("◀")
+		and en_pb_off.contains("OFF") and en_blk_haz.contains("HAZARD")
+		and spot_count == 2,
+		"v0.0.7 HUD displays localized parking brake ON/OFF & blinker/hazard indicators and keeps exactly 2 headlight SpotLight3D",
+		"ja_pb='%s', ja_blk='%s', en_pb='%s', en_blk='%s', spots=%d" % [ja_pb_on, ja_blk_l, en_pb_off, en_blk_haz, spot_count]
+	)
+
 	# 最終: エンジン停止クリーンアップ & テスト用一時ディレクトリ削除
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, 0.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
 	vehicle.clear_external_input()
 	vehicle.stop_engine()
 	await _step_physics_frames(75)
@@ -1855,7 +2472,7 @@ func _run_all_tests() -> void:
 
 
 func _finish() -> void:
-	print("=== Headless Full Regression & v0.0.6 Verification Finished (passed=%d, failures=%d) ===" % [_pass_count, _failures.size()])
+	print("=== Headless Full Regression & v0.0.7 Verification Finished (passed=%d, failures=%d) ===" % [_pass_count, _failures.size()])
 	if _failures.is_empty():
 		quit(0)
 	else:
