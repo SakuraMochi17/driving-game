@@ -341,6 +341,15 @@ func clear_pending_handbrake_override() -> void:
 	_pending_handbrake_override = false
 
 
+func sync_handbrake_state(engaged: bool) -> void:
+	_current_state.handbrake = engaged
+	_pending_handbrake_override = false
+
+
+func get_handbrake_state() -> bool:
+	return _current_state.handbrake
+
+
 func clear_external_input() -> void:
 	use_external_input = false
 	_kb_test_override_enabled = false

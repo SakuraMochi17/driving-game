@@ -7,7 +7,7 @@ extends RefCounted
 ## - テスト用に set_save_dir_override() で保存先を分離可能
 
 const SAVE_SCHEMA_VERSION: int = 1
-const GAME_VERSION: String = "0.0.6"
+const GAME_VERSION: String = "0.0.7"
 const DEFAULT_SAVE_DIR: String = "user://saves"
 const SAVE_FILE_NAME: String = "save_slot_0.json"
 const TEMP_SUFFIX: String = ".tmp"

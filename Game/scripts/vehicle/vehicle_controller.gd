@@ -507,7 +507,7 @@ func set_parking_brake_engaged(engaged: bool) -> void:
 	_is_handbrake_active = engaged
 	_last_input_state.handbrake = engaged
 	if _input_handler != null:
-		_input_handler.clear_pending_handbrake_override()
+		_input_handler.sync_handbrake_state(engaged)
 	if changed:
 		parking_brake_changed.emit(_is_handbrake_active)
 
@@ -975,7 +975,9 @@ func apply_save_state(data: Dictionary) -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	engine_force = 0.0
-	brake = specs.parking_lock_force if specs != null else 115.0
+	var lock_force: float = specs.parking_lock_force if specs != null else 115.0
+	var pb_force: float = specs.handbrake_force if specs != null else 95.0
+	brake = maxf(lock_force, pb_force) if _is_handbrake_active else lock_force
 	steering = 0.0
 	_current_steer_rad = 0.0
 	_is_foot_braking = false
@@ -986,6 +988,8 @@ func apply_save_state(data: Dictionary) -> void:
 	_shift_feedback_message = ""
 	_shift_feedback_key = ""
 	_shift_feedback_timer = 0.0
+	if _input_handler != null and not _input_handler.use_external_input:
+		_input_handler.reset_keyboard_throttle()
 
 	if powertrain != null:
 		powertrain.stop_engine()
