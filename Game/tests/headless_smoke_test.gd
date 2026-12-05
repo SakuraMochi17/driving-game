@@ -1960,6 +1960,71 @@ func _run_all_tests() -> void:
 		]
 	)
 
+	# パーキングブレーキ状態 (ON / OFF) のセーブ・ロード整合性（車両・入力ハンドラ・HUD・灯火非干渉）
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, 0.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	vehicle.clear_external_input()
+	# 1) PB ON でセーブ → PB OFF へ変更 → ロードして ON 復元を確認
+	vehicle.set_parking_brake_engaged(true)
+	await _step_physics_frames(3)
+	var save_pb_on: Dictionary = world.perform_manual_save()
+	vehicle.set_parking_brake_engaged(false)
+	await _step_physics_frames(3)
+	var load_pb_on: Dictionary = world.perform_load_game()
+	var pb_on_imm_ok: bool = (
+		vehicle.is_parking_brake_engaged()
+		and inp_handler.get_handbrake_state()
+		and bool(vehicle.get_input_debug_state()["handbrake"])
+	)
+	await _step_physics_frames(5)
+	await process_frame
+	await process_frame
+	var pb_on_restored_ok: bool = (
+		bool(save_pb_on.get("ok", false)) and bool(load_pb_on.get("ok", false))
+		and pb_on_imm_ok
+		and vehicle.is_parking_brake_engaged() and vehicle.is_handbrake_active()
+		and inp_handler.get_handbrake_state()
+		and bool(vehicle.get_input_debug_state()["handbrake"])
+		and hud.is_parking_brake_indicator_visible() and hud.get_displayed_parking_brake_text().contains("ON")
+		and not vehicle.is_brake_light_on() and not vehicle.is_high_mount_stop_on()
+	)
+	# 2) PB OFF でセーブ → PB ON へ変更 → ロードして OFF 復元＋直後の Space トグル動作を確認
+	vehicle.set_parking_brake_engaged(false)
+	await _step_physics_frames(3)
+	var save_pb_off: Dictionary = world.perform_manual_save()
+	vehicle.set_parking_brake_engaged(true)
+	await _step_physics_frames(3)
+	var load_pb_off: Dictionary = world.perform_load_game()
+	var pb_off_imm_ok: bool = (
+		not vehicle.is_parking_brake_engaged()
+		and not inp_handler.get_handbrake_state()
+		and not bool(vehicle.get_input_debug_state()["handbrake"])
+	)
+	await _step_physics_frames(5)
+	await process_frame
+	await process_frame
+	var pb_off_restored_ok: bool = (
+		bool(save_pb_off.get("ok", false)) and bool(load_pb_off.get("ok", false))
+		and pb_off_imm_ok
+		and not vehicle.is_parking_brake_engaged() and not vehicle.is_handbrake_active()
+		and not inp_handler.get_handbrake_state()
+		and not bool(vehicle.get_input_debug_state()["handbrake"])
+		and not hud.is_parking_brake_indicator_visible() and hud.get_displayed_parking_brake_text().contains("OFF")
+	)
+	# ロード直後の Space トグルが矛盾なく ON → OFF へ動作すること
+	vehicle._unhandled_input(ev_pb_press)
+	var pb_post_load_toggle_on: bool = vehicle.is_parking_brake_engaged() and inp_handler.get_handbrake_state()
+	vehicle._unhandled_input(ev_pb_press)
+	var pb_post_load_toggle_off: bool = not vehicle.is_parking_brake_engaged() and not inp_handler.get_handbrake_state()
+	_assert(
+		pb_on_restored_ok and pb_off_restored_ok and pb_post_load_toggle_on and pb_post_load_toggle_off,
+		"v0.0.7 Parking brake ON/OFF save & load keeps vehicle, input handler, and HUD fully consistent",
+		"on_restore=%s(imm=%s), off_restore=%s(imm=%s), post_toggle=%s/%s" % [
+			str(pb_on_restored_ok), str(pb_on_imm_ok), str(pb_off_restored_ok), str(pb_off_imm_ok),
+			str(pb_post_load_toggle_on), str(pb_post_load_toggle_off)
+		]
+	)
+
 	# =========================================================================
 	# Part M: v0.0.7 エンジン始動・停止インターロック
 	# =========================================================================
@@ -2064,7 +2129,14 @@ func _run_all_tests() -> void:
 	var cp_unchanged_offroad: bool = vehicle.get_last_safe_road_transform().origin.distance_to(cp_transform_road.origin) < 0.05
 	vehicle.set_external_input(0.0, 0.0, 0.0, false)
 
-	# 3) 道路外＋横転状態（roll 120°）から復帰 → 安全地点・水平・進行方向一致・速度0・P・PB ON・燃料/所持金非回復・埋没なし
+	# 3) 道路外＋横転状態（roll 120°）から復帰 → 安全地点・水平・進行方向一致・速度0・P・PB ON・燃料/所持金/ゲーム内時刻非巻き戻し・埋没なし
+	clock.set_date_time(2, 10, 5, 14, 35)
+	var clock_before_rec_sec: float = clock.get_total_elapsed_game_seconds()
+	var clock_before_rec_y: int = clock.get_year()
+	var clock_before_rec_m: int = clock.get_month()
+	var clock_before_rec_d: int = clock.get_day()
+	var clock_before_rec_h: int = clock.get_hour()
+	var clock_before_rec_min: int = clock.get_minute()
 	fuel_sys.set_fuel_l(22.22)
 	economy.dev_set_balance_yen(19800)
 	var rolled_basis := Basis.from_euler(Vector3(0.0, deg_to_rad(60.0), deg_to_rad(120.0)))
@@ -2072,11 +2144,23 @@ func _run_all_tests() -> void:
 	vehicle.linear_velocity = Vector3(5.0, 0.0, 3.0)
 	vehicle.angular_velocity = Vector3(1.0, 1.0, 2.0)
 	await _step_physics_frames(3)
+	var clock_pre_reset_sec: float = clock.get_total_elapsed_game_seconds()
 
 	world.reset_player_vehicle()
+	var clock_imm_after_reset_sec: float = clock.get_total_elapsed_game_seconds()
 	var rec_fb_key: String = vehicle.get_shift_feedback_key()
 	var rec_imm_vel: bool = vehicle.linear_velocity.length() < 0.01 and vehicle.angular_velocity.length() < 0.01
 	var rec_res: Dictionary = await _monitor_physics_frames(vehicle, 35)
+	var clock_after_rec_sec: float = clock.get_total_elapsed_game_seconds()
+	var clock_not_rewound_road: bool = (
+		clock_imm_after_reset_sec >= clock_pre_reset_sec
+		and clock_after_rec_sec >= clock_imm_after_reset_sec
+		and clock_after_rec_sec >= clock_before_rec_sec
+		and clock.get_year() == clock_before_rec_y
+		and clock.get_month() == clock_before_rec_m
+		and clock.get_day() == clock_before_rec_d
+		and (clock.get_hour() > clock_before_rec_h or (clock.get_hour() == clock_before_rec_h and clock.get_minute() >= clock_before_rec_min))
+	)
 	var rec_dist_to_cp: float = Vector2(vehicle.global_position.x - cp_transform_road.origin.x, vehicle.global_position.z - cp_transform_road.origin.z).length()
 	var rec_fwd_dot: float = vehicle.get_forward_direction().dot(cp_transform_road.basis.z.normalized())
 	var rec_ok: bool = (
@@ -2120,14 +2204,26 @@ func _run_all_tests() -> void:
 	var south_rec_dot: float = vehicle.get_forward_direction().dot(Vector3(0.0, 0.0, -1.0))
 
 	vehicle.clear_safe_road_checkpoint()
+	var clock_pre_spawn_reset_sec: float = clock.get_total_elapsed_game_seconds()
 	world.reset_player_vehicle()
+	var clock_after_spawn_reset_sec: float = clock.get_total_elapsed_game_seconds()
 	var spawn_fb_key: String = vehicle.get_shift_feedback_key()
 	await _step_physics_frames(20)
+	var clock_not_rewound_spawn: bool = clock_after_spawn_reset_sec >= clock_pre_spawn_reset_sec and clock.get_total_elapsed_game_seconds() >= clock_after_spawn_reset_sec
 	var spawn_fallback_ok: bool = (
 		spawn_fb_key == "FEEDBACK_SPAWN_RESET_DONE"
 		and vehicle.global_position.distance_to(Vector3(0.0, 0.15, 0.0)) < 1.0
 		and vehicle.get_shift_position_name() == "P"
 		and vehicle.is_parking_brake_engaged()
+	)
+	_assert(
+		clock_not_rewound_road and clock_not_rewound_spawn,
+		"v0.0.7 Road recovery and spawn reset never rewind in-game clock (date/time/elapsed seconds)",
+		"road_clk=%.2f->%.2f->%.2f (%d/%d/%d %02d:%02d), spawn_clk=%.2f->%.2f" % [
+			clock_pre_reset_sec, clock_imm_after_reset_sec, clock_after_rec_sec,
+			clock.get_year(), clock.get_month(), clock.get_day(), clock.get_hour(), clock.get_minute(),
+			clock_pre_spawn_reset_sec, clock_after_spawn_reset_sec
+		]
 	)
 	_assert(
 		redrive_dist > 3.0 and redrive_speed > 10.0 and south_rec_dot > 0.95 and spawn_fallback_ok,
