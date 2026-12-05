@@ -1,0 +1,41 @@
+[gd_resource type="Resource" script_class="VehicleLightProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicle/lighting/vehicle_light_profile.gd" id="1_light_profile"]
+
+[resource]
+script = ExtResource("1_light_profile")
+profile_id = "kaze_compact_1_3"
+tail_light_left_position = Vector3(0.56, 0.64, -1.98)
+tail_light_right_position = Vector3(-0.56, 0.64, -1.98)
+tail_light_size = Vector3(0.28, 0.09, 0.08)
+brake_light_left_position = Vector3(0.56, 0.78, -1.98)
+brake_light_right_position = Vector3(-0.56, 0.78, -1.98)
+brake_light_size = Vector3(0.28, 0.10, 0.08)
+has_high_mount_stop_lamp = true
+high_mount_stop_position = Vector3(0.0, 1.44, -1.22)
+high_mount_stop_size = Vector3(0.36, 0.05, 0.06)
+rear_blinker_left_position = Vector3(0.64, 0.53, -1.98)
+rear_blinker_right_position = Vector3(-0.64, 0.53, -1.98)
+rear_blinker_size = Vector3(0.20, 0.08, 0.08)
+front_blinker_left_position = Vector3(0.68, 0.54, 1.98)
+front_blinker_right_position = Vector3(-0.68, 0.54, 1.98)
+front_blinker_size = Vector3(0.18, 0.08, 0.08)
+mirror_blinker_left_positions = PackedVector3Array()
+mirror_blinker_right_positions = PackedVector3Array()
+mirror_blinker_size = Vector3(0.04, 0.03, 0.08)
+reverse_light_position = Vector3(0.0, 0.56, -1.98)
+reverse_light_size = Vector3(0.24, 0.10, 0.08)
+headlight_color = Color(1, 0.96, 0.84, 1)
+tail_color = Color(0.95, 0.08, 0.06, 1)
+brake_color = Color(1, 0.12, 0.08, 1)
+high_mount_color = Color(1, 0.1, 0.06, 1)
+blinker_color = Color(1, 0.58, 0.04, 1)
+reverse_color = Color(1, 1, 0.95, 1)
+headlight_energy = 3.2
+tail_energy = 1.6
+brake_energy = 2.8
+high_mount_energy = 3.0
+blinker_energy = 2.6
+reverse_energy = 2.0
+blinker_cycle_sec = 0.75
+blinker_duty_ratio = 0.5

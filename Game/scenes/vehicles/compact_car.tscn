@@ -1,10 +1,11 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/vehicle/vehicle_controller.gd" id="1_controller"]
 [ext_resource type="Resource" path="res://resources/vehicles/compact_gasoline_car.tres" id="2_specs"]
 [ext_resource type="Script" path="res://scripts/vehicle/vehicle_input_handler.gd" id="3_input"]
 [ext_resource type="Script" path="res://scripts/vehicle/vehicle_visuals.gd" id="4_visuals"]
 [ext_resource type="Script" path="res://scripts/vehicle/audio/vehicle_audio_controller.gd" id="5_audio"]
+[ext_resource type="Resource" path="res://resources/vehicles/kaze_compact_light_profile.tres" id="6_light_profile"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_body"]
 size = Vector3(1.68, 0.88, 3.95)
@@ -25,6 +26,7 @@ script = ExtResource("3_input")
 
 [node name="Visuals" type="Node3D" parent="."]
 script = ExtResource("4_visuals")
+light_profile = ExtResource("6_light_profile")
 
 [node name="AudioController" type="Node" parent="."]
 script = ExtResource("5_audio")

@@ -17,23 +17,78 @@ const STEERING_MOUNT_POS := Vector3(-0.36, 1.04, 0.42)
 const STEERING_TILT_X_DEG: float = -18.0
 const STEERING_OUTER_RADIUS: float = 0.145
 
+@export var light_profile: VehicleLightProfile
+
 var _headlight_mat: StandardMaterial3D
 var _tail_light_mat: StandardMaterial3D
 var _brake_light_mat: StandardMaterial3D
+var _high_mount_stop_mat: StandardMaterial3D
+var _left_blinker_mat: StandardMaterial3D
+var _right_blinker_mat: StandardMaterial3D
 var _reverse_light_mat: StandardMaterial3D
 var _headlight_spot_l: SpotLight3D
 var _headlight_spot_r: SpotLight3D
 var _steering_wheel_pivot: Node3D
+var _has_high_mount_stop_mesh: bool = false
 var _is_built: bool = false
 
 
-func setup_visuals(_vehicle_root: Node3D, wheels: Array[VehicleWheel3D], wheel_radius: float) -> void:
+func setup_visuals(
+	_vehicle_root: Node3D,
+	wheels: Array[VehicleWheel3D],
+	wheel_radius: float,
+	p_light_profile: VehicleLightProfile = null
+) -> void:
+	if p_light_profile != null:
+		light_profile = p_light_profile
+	if light_profile == null:
+		light_profile = VehicleLightProfile.new()
 	if _is_built:
 		return
 	_is_built = true
 	_build_body_meshes()
 	_build_simple_interior()
 	_build_wheel_meshes(wheels, wheel_radius)
+
+
+func apply_light_state(light_state: Dictionary, steer_rad: float = 0.0) -> void:
+	var profile: VehicleLightProfile = light_profile if light_profile != null else VehicleLightProfile.new()
+	var headlights_on: bool = bool(light_state.get("headlights_on", false))
+	var tail_lights_on: bool = bool(light_state.get("tail_lights_on", false))
+	var brake_lights_on: bool = bool(light_state.get("brake_lights_on", false))
+	var high_mount_stop_on: bool = bool(light_state.get("high_mount_stop_on", false)) and _has_high_mount_stop_mesh
+	var left_blinker_lit: bool = bool(light_state.get("left_blinker_lit", false))
+	var right_blinker_lit: bool = bool(light_state.get("right_blinker_lit", false))
+	var reverse_lights_on: bool = bool(light_state.get("reverse_lights_on", false))
+
+	if _headlight_mat != null:
+		_headlight_mat.emission_enabled = headlights_on
+		_headlight_mat.emission_energy_multiplier = profile.headlight_energy if headlights_on else 0.0
+	if _headlight_spot_l != null:
+		_headlight_spot_l.visible = headlights_on
+	if _headlight_spot_r != null:
+		_headlight_spot_r.visible = headlights_on
+	if _tail_light_mat != null:
+		_tail_light_mat.emission_enabled = tail_lights_on
+		_tail_light_mat.emission_energy_multiplier = profile.tail_energy if tail_lights_on else 0.0
+	if _brake_light_mat != null:
+		_brake_light_mat.emission_enabled = brake_lights_on
+		_brake_light_mat.emission_energy_multiplier = profile.brake_energy if brake_lights_on else 0.0
+	if _high_mount_stop_mat != null:
+		_high_mount_stop_mat.emission_enabled = high_mount_stop_on
+		_high_mount_stop_mat.emission_energy_multiplier = profile.high_mount_energy if high_mount_stop_on else 0.0
+	if _left_blinker_mat != null:
+		_left_blinker_mat.emission_enabled = left_blinker_lit
+		_left_blinker_mat.emission_energy_multiplier = profile.blinker_energy if left_blinker_lit else 0.0
+	if _right_blinker_mat != null:
+		_right_blinker_mat.emission_enabled = right_blinker_lit
+		_right_blinker_mat.emission_energy_multiplier = profile.blinker_energy if right_blinker_lit else 0.0
+	if _reverse_light_mat != null:
+		_reverse_light_mat.emission_enabled = reverse_lights_on
+		_reverse_light_mat.emission_energy_multiplier = profile.reverse_energy if reverse_lights_on else 0.0
+	if _steering_wheel_pivot != null:
+		# 前輪舵角に連動して簡易ステアリングホイールを回転させる
+		_steering_wheel_pivot.rotation.z = -steer_rad * 2.4
 
 
 func update_visuals(
@@ -43,25 +98,18 @@ func update_visuals(
 	headlights_on: bool = false,
 	tail_lights_on: bool = false
 ) -> void:
-	if _headlight_mat != null:
-		_headlight_mat.emission_enabled = headlights_on
-		_headlight_mat.emission_energy_multiplier = 3.2 if headlights_on else 0.0
-	if _headlight_spot_l != null:
-		_headlight_spot_l.visible = headlights_on
-	if _headlight_spot_r != null:
-		_headlight_spot_r.visible = headlights_on
-	if _tail_light_mat != null:
-		_tail_light_mat.emission_enabled = tail_lights_on
-		_tail_light_mat.emission_energy_multiplier = 1.6 if tail_lights_on else 0.0
-	if _brake_light_mat != null:
-		_brake_light_mat.emission_enabled = brake_lit
-		_brake_light_mat.emission_energy_multiplier = 2.5 if brake_lit else 0.0
-	if _reverse_light_mat != null:
-		_reverse_light_mat.emission_enabled = reverse_lit
-		_reverse_light_mat.emission_energy_multiplier = 2.0 if reverse_lit else 0.0
-	if _steering_wheel_pivot != null:
-		# 前輪舵角に連動して簡易ステアリングホイールを回転させる
-		_steering_wheel_pivot.rotation.z = -steer_rad * 2.4
+	apply_light_state(
+		{
+			"headlights_on": headlights_on,
+			"tail_lights_on": tail_lights_on,
+			"brake_lights_on": brake_lit,
+			"high_mount_stop_on": brake_lit and _has_high_mount_stop_mesh,
+			"reverse_lights_on": reverse_lit,
+			"left_blinker_lit": false,
+			"right_blinker_lit": false,
+		},
+		steer_rad
+	)
 
 
 func is_headlights_lit() -> bool:
@@ -85,8 +133,30 @@ func is_brake_light_lit() -> bool:
 	return _brake_light_mat != null and _brake_light_mat.emission_enabled
 
 
+func is_high_mount_stop_lit() -> bool:
+	return _high_mount_stop_mat != null and _high_mount_stop_mat.emission_enabled
+
+
+func is_left_blinker_lit() -> bool:
+	return _left_blinker_mat != null and _left_blinker_mat.emission_enabled
+
+
+func is_right_blinker_lit() -> bool:
+	return _right_blinker_mat != null and _right_blinker_mat.emission_enabled
+
+
 func is_reverse_light_lit() -> bool:
 	return _reverse_light_mat != null and _reverse_light_mat.emission_enabled
+
+
+func has_high_mount_stop_lamp() -> bool:
+	return _has_high_mount_stop_mesh
+
+
+func get_light_profile() -> VehicleLightProfile:
+	if light_profile == null:
+		light_profile = VehicleLightProfile.new()
+	return light_profile
 
 
 func get_interior_clearance_info() -> Dictionary:
@@ -119,27 +189,49 @@ func _build_body_meshes() -> void:
 	trim_mat.albedo_color = Color(0.12, 0.12, 0.14)
 	trim_mat.roughness = 0.8
 
+	var profile: VehicleLightProfile = get_light_profile()
+
 	_headlight_mat = StandardMaterial3D.new()
 	_headlight_mat.albedo_color = Color(0.86, 0.88, 0.90)
 	_headlight_mat.emission_enabled = false
-	_headlight_mat.emission = Color(1.0, 0.96, 0.84)
+	_headlight_mat.emission = profile.headlight_color
 	_headlight_mat.emission_energy_multiplier = 0.0
 
 	_tail_light_mat = StandardMaterial3D.new()
 	_tail_light_mat.albedo_color = Color(0.55, 0.06, 0.06)
-	_tail_light_mat.emission = Color(0.95, 0.08, 0.06)
+	_tail_light_mat.emission = profile.tail_color
 	_tail_light_mat.emission_enabled = false
 	_tail_light_mat.emission_energy_multiplier = 0.0
 
 	_brake_light_mat = StandardMaterial3D.new()
 	_brake_light_mat.albedo_color = Color(0.75, 0.08, 0.08)
-	_brake_light_mat.emission = Color(1.0, 0.12, 0.08)
+	_brake_light_mat.emission = profile.brake_color
 	_brake_light_mat.emission_enabled = false
+	_brake_light_mat.emission_energy_multiplier = 0.0
+
+	_high_mount_stop_mat = StandardMaterial3D.new()
+	_high_mount_stop_mat.albedo_color = Color(0.68, 0.07, 0.07)
+	_high_mount_stop_mat.emission = profile.high_mount_color
+	_high_mount_stop_mat.emission_enabled = false
+	_high_mount_stop_mat.emission_energy_multiplier = 0.0
+
+	_left_blinker_mat = StandardMaterial3D.new()
+	_left_blinker_mat.albedo_color = Color(0.62, 0.36, 0.04)
+	_left_blinker_mat.emission = profile.blinker_color
+	_left_blinker_mat.emission_enabled = false
+	_left_blinker_mat.emission_energy_multiplier = 0.0
+
+	_right_blinker_mat = StandardMaterial3D.new()
+	_right_blinker_mat.albedo_color = Color(0.62, 0.36, 0.04)
+	_right_blinker_mat.emission = profile.blinker_color
+	_right_blinker_mat.emission_enabled = false
+	_right_blinker_mat.emission_energy_multiplier = 0.0
 
 	_reverse_light_mat = StandardMaterial3D.new()
 	_reverse_light_mat.albedo_color = Color(0.85, 0.85, 0.85)
-	_reverse_light_mat.emission = Color(1.0, 1.0, 0.95)
+	_reverse_light_mat.emission = profile.reverse_color
 	_reverse_light_mat.emission_enabled = false
+	_reverse_light_mat.emission_energy_multiplier = 0.0
 
 	# ロアボディ（全長 3.95m, 全幅 1.68m, 上面 y = 0.90）
 	_add_box("LowerBody", Vector3(1.68, 0.56, 3.95), Vector3(0.0, 0.62, 0.0), body_paint, LAYER_COMMON)
@@ -173,13 +265,27 @@ func _build_body_meshes() -> void:
 	_headlight_spot_l = _add_headlight_spot("HeadlightSpotL", Vector3(0.56, 0.68, 2.04))
 	_headlight_spot_r = _add_headlight_spot("HeadlightSpotR", Vector3(-0.56, 0.68, 2.04))
 	# ブレーキランプ（-Z が後方）
-	_add_box("BrakeLightL", Vector3(0.28, 0.12, 0.08), Vector3(0.56, 0.74, -1.98), _brake_light_mat, LAYER_COMMON)
-	_add_box("BrakeLightR", Vector3(0.28, 0.12, 0.08), Vector3(-0.56, 0.74, -1.98), _brake_light_mat, LAYER_COMMON)
+	_add_box("BrakeLightL", profile.brake_light_size, profile.brake_light_left_position, _brake_light_mat, LAYER_COMMON)
+	_add_box("BrakeLightR", profile.brake_light_size, profile.brake_light_right_position, _brake_light_mat, LAYER_COMMON)
+	# ハイマウントストップランプ（車種プロファイル設定に応じて生成）
+	_has_high_mount_stop_mesh = profile.has_high_mount_stop_lamp
+	if _has_high_mount_stop_mesh:
+		_add_box("HighMountStopLamp", profile.high_mount_stop_size, profile.high_mount_stop_position, _high_mount_stop_mat, LAYER_COMMON)
 	# テールランプ（ブレーキランプと独立した専用メッシュ・マテリアル）
-	_add_box("TailLightL", Vector3(0.26, 0.09, 0.08), Vector3(0.58, 0.60, -1.98), _tail_light_mat, LAYER_COMMON)
-	_add_box("TailLightR", Vector3(0.26, 0.09, 0.08), Vector3(-0.58, 0.60, -1.98), _tail_light_mat, LAYER_COMMON)
+	_add_box("TailLightL", profile.tail_light_size, profile.tail_light_left_position, _tail_light_mat, LAYER_COMMON)
+	_add_box("TailLightR", profile.tail_light_size, profile.tail_light_right_position, _tail_light_mat, LAYER_COMMON)
+	# 前後ウインカー（アンバー発光マテリアル）
+	_add_box("FrontBlinkerL", profile.front_blinker_size, profile.front_blinker_left_position, _left_blinker_mat, LAYER_COMMON)
+	_add_box("FrontBlinkerR", profile.front_blinker_size, profile.front_blinker_right_position, _right_blinker_mat, LAYER_COMMON)
+	_add_box("RearBlinkerL", profile.rear_blinker_size, profile.rear_blinker_left_position, _left_blinker_mat, LAYER_COMMON)
+	_add_box("RearBlinkerR", profile.rear_blinker_size, profile.rear_blinker_right_position, _right_blinker_mat, LAYER_COMMON)
+	# 将来拡張用ミラーウインカー（配列が空なら生成しない）
+	for i in range(profile.mirror_blinker_left_positions.size()):
+		_add_box("MirrorBlinkerL%d" % i, profile.mirror_blinker_size, profile.mirror_blinker_left_positions[i], _left_blinker_mat, LAYER_COMMON)
+	for i in range(profile.mirror_blinker_right_positions.size()):
+		_add_box("MirrorBlinkerR%d" % i, profile.mirror_blinker_size, profile.mirror_blinker_right_positions[i], _right_blinker_mat, LAYER_COMMON)
 	# バックランプ
-	_add_box("ReverseLight", Vector3(0.24, 0.10, 0.08), Vector3(0.0, 0.56, -1.98), _reverse_light_mat, LAYER_COMMON)
+	_add_box("ReverseLight", profile.reverse_light_size, profile.reverse_light_position, _reverse_light_mat, LAYER_COMMON)
 
 
 func _build_simple_interior() -> void:
