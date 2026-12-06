@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="TireDynamicsSpecs" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicle/physics/tire_dynamics_specs.gd" id="1_tire_specs"]
+
+[resource]
+resource_name = "Kaze Compact 1.3 (185/60R15)"
+script = ExtResource("1_tire_specs")
+peak_mu_long = 0.97
+peak_mu_lat = 0.90
+reference_load_n = 2600.0
+load_sensitivity_coeff = 0.000045
+min_mu_ratio = 0.68
+peak_slip_ratio = 0.10
+peak_slip_angle_deg = 8.0
+sliding_mu_ratio = 0.94
+relaxation_length_m = 0.28
+rolling_resistance_coeff = 0.012
+wheel_inertia_kg_m2 = 0.85
+low_speed_reg_mps = 0.5
+front_max_brake_torque_nm = 1550.0
+rear_max_brake_torque_nm = 650.0
+parking_brake_max_torque_nm = 1400.0
+park_lock_max_torque_nm = 2200.0
+static_hold_stiffness_n_per_m = 260000.0
+static_hold_damping_ratio = 1.0
+static_hold_engage_speed_mps = 0.35
+static_hold_max_disp_m = 0.02
+max_steer_angle_deg = 34.0
+ackermann_factor = 0.85
+target_max_lat_accel_mps2 = 7.8
+min_high_speed_steer_deg = 2.5
+steer_rate_rad_s = 2.6
+steer_return_rate_rad_s = 3.8
