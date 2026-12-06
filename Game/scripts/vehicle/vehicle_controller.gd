@@ -163,7 +163,7 @@ func _init_adapters_and_fuel() -> void:
 	transmission.configure(specs)
 
 	fuel_system = FuelSystem.new()
-	fuel_system.configure(specs)
+	fuel_system.configure(specs, FuelSystem.LoadModel.SHAFT_OUTPUT)
 	_ignition_state = PowertrainBase.IgnitionState.OFF
 	_starter_timer = 0.0
 	_cranking_rpm = 0.0

@@ -23,8 +23,11 @@ const INSTANT_ECON_SMOOTH_TAU_SEC: float = 0.35
 const RANGE_ECON_SMOOTH_TAU_SEC: float = 18.0
 ## 推定航続距離自体の平滑化時定数 (s)
 const RANGE_DISPLAY_SMOOTH_TAU_SEC: float = 1.8
-## ガソリン増分燃料消費率係数 (L / kWh)（1.3L NA ガソリンエンジン実軸出力・D4 ロックアップ巡航整合値）
-const BASE_BSFC_L_PER_KWH: float = 0.320
+## 旧車両の比較基準。新物理は実軸出力を使う引き継ぎ値で、巡航実測後に再評価する。
+enum LoadModel { LEGACY, SHAFT_OUTPUT }
+const LEGACY_L_PER_KWH := 0.235
+const SHAFT_OUTPUT_L_PER_KWH := 0.320
+var _load_model: LoadModel = LoadModel.LEGACY
 ## 基準燃費リファレンス値 (km/L)（Kaze Compact 1.3 の 18.5 km/L を 1.0 基準とする）
 const REFERENCE_ECONOMY_KM_PER_L: float = 18.5
 ## 燃料カットを許可する最低車速 (km/h)（極低速クリープ時の誤発動を防止）
@@ -59,7 +62,8 @@ var _prev_throttle: float = 0.0
 var _consumption_multiplier: float = 1.0
 
 
-func configure(vehicle_specs: VehicleSpecs) -> void:
+func configure(vehicle_specs: VehicleSpecs, load_model: LoadModel = LoadModel.LEGACY) -> void:
+	_load_model = load_model
 	specs = vehicle_specs
 	if specs == null:
 		return
@@ -225,9 +229,10 @@ func _compute_natural_consumption_l_per_h(
 		var wot_enrichment: float = 1.0 + 0.22 * clampf((throttle - 0.75) / 0.25, 0.0, 1.0)
 		# 急加速（アクセル急踏み込み）時の過渡増量補正
 		var transient_enrichment: float = 1.0 + 0.12 * clampf(throttle_rate / 4.0, 0.0, 1.0)
-		load_l_per_h = output_power_kw * BASE_BSFC_L_PER_KWH * wot_enrichment * transient_enrichment * economy_scale
+		var coefficient := LEGACY_L_PER_KWH if _load_model == LoadModel.LEGACY else SHAFT_OUTPUT_L_PER_KWH
+		load_l_per_h = output_power_kw * coefficient * wot_enrichment * transient_enrichment * economy_scale
 		# D/R レンジでアクセルオフ・低速かつ実エンジントルク未反映時のトルコン負荷フォールバック（二重計上防止）
-		if throttle <= 0.01 and output_torque_nm <= 0.5:
+		if throttle <= 0.01 and (_load_model == LoadModel.LEGACY or output_torque_nm <= 0.5):
 			load_l_per_h += 0.28 * economy_scale
 	else:
 		# P / N レンジでの空ぶかし消費（出力トルクは 0 だが回転数とスロットルに応じて消費）
