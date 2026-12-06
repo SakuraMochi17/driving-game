@@ -23,7 +23,7 @@ const INSTANT_ECON_SMOOTH_TAU_SEC: float = 0.35
 const RANGE_ECON_SMOOTH_TAU_SEC: float = 18.0
 ## 推定航続距離自体の平滑化時定数 (s)
 const RANGE_DISPLAY_SMOOTH_TAU_SEC: float = 1.8
-## 旧車両の比較基準。新物理は実軸出力を使う引き継ぎ値で、巡航実測後に再評価する。
+## 新旧車両の正味出力に対する負荷係数。E2 の定常測定と算定根拠は Docs/PHASE8_E2.md。
 enum LoadModel { LEGACY, SHAFT_OUTPUT }
 const LEGACY_L_PER_KWH := 0.235
 const SHAFT_OUTPUT_L_PER_KWH := 0.320
@@ -159,6 +159,7 @@ func step(
 			engine_load,
 			output_torque_nm,
 			drive_engaged,
+			is_stationary,
 			throttle_rate
 		)
 
@@ -205,6 +206,7 @@ func _compute_natural_consumption_l_per_h(
 	engine_load: float,
 	output_torque_nm: float,
 	drive_engaged: bool,
+	is_stationary: bool,
 	throttle_rate: float
 ) -> float:
 	if ignition_state == PowertrainBase.IgnitionState.STARTING:
@@ -232,7 +234,8 @@ func _compute_natural_consumption_l_per_h(
 		var coefficient := LEGACY_L_PER_KWH if _load_model == LoadModel.LEGACY else SHAFT_OUTPUT_L_PER_KWH
 		load_l_per_h = output_power_kw * coefficient * wot_enrichment * transient_enrichment * economy_scale
 		# D/R レンジでアクセルオフ・低速かつ実エンジントルク未反映時のトルコン負荷フォールバック（二重計上防止）
-		if throttle <= 0.01 and (_load_model == LoadModel.LEGACY or output_torque_nm <= 0.5):
+		var needs_creep_fallback := is_stationary and output_torque_nm == 0.0
+		if throttle <= 0.01 and (_load_model == LoadModel.LEGACY or needs_creep_fallback):
 			load_l_per_h += 0.28 * economy_scale
 	else:
 		# P / N レンジでの空ぶかし消費（出力トルクは 0 だが回転数とスロットルに応じて消費）
