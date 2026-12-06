@@ -56,8 +56,11 @@ func _bind_driver_camera() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("camera_toggle"):
+	if get_tree().paused or (_target_vehicle != null and _target_vehicle.is_input_blocked()):
+		return
+	if event.is_action_pressed("camera_toggle", false):
 		toggle_mode()
+		get_viewport().set_input_as_handled()
 
 
 func toggle_mode() -> void:
