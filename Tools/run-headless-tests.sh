@@ -6,8 +6,8 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../Game" && pwd)"
 godot_bin="${GODOT_BIN:-${HOME}/.local/opt/godot/godot}"
 suite="${1:-all}"
 case "$suite" in
-  all|syntax|boot|smoke|b|c|d|e1) ;;
-  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1]" >&2; exit 2 ;;
+  all|syntax|boot|smoke|b|c|d|e1|e2) ;;
+  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2]" >&2; exit 2 ;;
 esac
 if [[ ! -x "$godot_bin" ]]; then
   echo "Set GODOT_BIN to the Godot executable" >&2
@@ -51,6 +51,7 @@ run() {
     echo "[FAIL] Missing completion summary for $label" >&2
     return 1
   fi
+  if [[ "$suite" == e2 && "$label" == *-E2 ]]; then cat "$log"; fi
   if [[ "$label" != syntax ]]; then echo "[PASS] $label $expected"; fi
 }
 
@@ -86,4 +87,9 @@ if selected d; then run D "$limit" 'PASS=40 FAIL=0' --fixed-fps 60 --script res:
 if selected e1; then
   run integrated-E1 "$limit" 'PASS=19 FAIL=0' --fixed-fps 60 --script res://tests/phase8e1_world_test.gd
   run legacy-E1 "$limit" 'PASS=17 FAIL=0' --fixed-fps 60 --script res://tests/phase8e1_world_test.gd -- --legacy-physics
+fi
+if selected e2; then
+  run integrated-E2 "$limit" 'E2 failures=0' --fixed-fps 60 --script res://tests/phase8e2_vehicle_test.gd
+  run legacy-E2 "$limit" 'E2 failures=0' --fixed-fps 60 --script res://tests/phase8e2_vehicle_test.gd -- --legacy-physics
+  run hold-E2 "$limit" 'E2 failures=0' --fixed-fps 60 --script res://tests/phase8e2_vehicle_test.gd -- --hold
 fi
