@@ -147,6 +147,7 @@ func cruise(target: int, grade := 0.0, steer := -1.0) -> void:
 	# 同じ PI ドライバが両車の通常ペダルを操作。着速・変速中は測定外。
 	var integral := 0.0
 	var stable := 0
+	var locked_ticks := 0
 	var count := 0
 	var fuel := 0.0
 	var distance := 0.0
@@ -161,6 +162,7 @@ func cruise(target: int, grade := 0.0, steer := -1.0) -> void:
 		if absf(speed() - target) > 0.25 or gear != car.get_current_gear():
 			stable = 0
 			count = 0
+			locked_ticks = 0
 			sums.fill(0)
 			gear = car.get_current_gear()
 			continue
@@ -175,13 +177,16 @@ func cruise(target: int, grade := 0.0, steer := -1.0) -> void:
 			sums[1] += pedal
 			sums[2] += car.get_engine_load()
 			sums[3] += car.powertrain.get_output_torque_nm() * car.get_engine_rpm() * TAU / 60000
-			sums[4] += 0 if legacy else car.get_tc_lockup_ratio()
+			if not legacy:
+				sums[4] += car.get_tc_lockup_ratio()
+				if car.is_tc_locked():
+					locked_ticks += 1
 			if count == 1800:
 				var km: float = (car.get_odometer_m() - distance) / 1000
 				var litres := fuel - tank()
 				check(km > 0 and litres > 0, "positive cruise distance and fuel")
 				if not legacy and grade == 0:
-					check(gear == 4 and sums[4] / count > 0.99, "D4 lockup")
+					check(gear == 4 and locked_ticks == count and is_equal_approx(sums[4] / count, 1.0), "D4 lockup")
 				print("cruise ", target, " ", grade, " km/L,km,L,gear,rpm,pedal,load,kW,lock ", km/litres, " ", km, " ", litres, " ", gear, " ", Array(sums).map(func(x): return x/count))
 				if steer >= 0:
 					car.set_external_input(0, 0, steer)
@@ -281,6 +286,7 @@ func hold(grade: float, mask: int, engine: bool, pedal: float) -> void:
 	var peak10 := 0.0
 	var peak30 := 0.0
 	var rear_slipped := false
+	var previous_omega := PackedFloat64Array()
 	for tick in range(1, 3601):
 		await physics_frame
 		if mask == 2 and engine and pedal > 0 and (tick <= 180 or tick % 60 == 0):
@@ -307,6 +313,9 @@ func hold(grade: float, mask: int, engine: bool, pedal: float) -> void:
 			points.append([h, horizontal(car.transform * car.center_of_mass - com).length(), car.get_pitch_angle_deg()-pitch])
 			if tick == 1800:
 				mid = horizontal(car.position)
+		if tick == 3599:
+			for i in [0, 2]:
+				previous_omega.append(car.get_tire_telemetry(i).angular_velocity_rad_s)
 		if tick > 1800:
 			max_held_motion = maxf(max_held_motion, horizontal(car.position).distance_to(mid))
 	var overloaded := rear_slipped and peak_demand_ratio > 1
@@ -315,7 +324,13 @@ func hold(grade: float, mask: int, engine: bool, pedal: float) -> void:
 	var axles := []
 	for i in [0, 2]:
 		var t: Dictionary = car.get_tire_telemetry(i)
-		axles.append([car.get_powertrain_telemetry().wheel_torques_nm[i], t.service_brake_torque_nm, t.parking_brake_torque_nm, t.park_lock_torque_nm, t.longitudinal_force_n, t.angular_velocity_rad_s])
+		var drive: float = car.get_powertrain_telemetry().wheel_torques_nm[i]
+		var shear: float = t.longitudinal_force_n - t.rolling_resistance_n
+		var alpha: float = (t.angular_velocity_rad_s - previous_omega[axles.size()]) * Engine.physics_ticks_per_second
+		# Iα = 駆動 − 接地せん断力×半径 ＋ 拘束反力。複数の制動器に任意配分しない。
+		var reaction: float = car.tire_specs.wheel_inertia_kg_m2 * alpha - drive + shear * car.chassis_specs.wheel_radius_m
+		axles.append([drive, t.service_brake_torque_nm, t.parking_brake_torque_nm, t.park_lock_torque_nm,
+			t.longitudinal_force_n, t.angular_velocity_rad_s, reaction])
 	print("hold ", JSON.stringify([grade, mask, engine, pedal, points, axles, peak_demand_ratio, overloaded, max_held_motion, peak10, peak30]))
 
 
