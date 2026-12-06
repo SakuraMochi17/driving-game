@@ -1,88 +1,89 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# Tools/run-headless-tests.sh
-# Godot 4 ヘッドレス自動検証スクリプト（タイムアウト付き・再実行可能）
-# ==============================================================================
+# 引数なしは全回帰。B/C/D と通常ワールド統合も個別に実行できる。
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-GAME_DIR="${PROJECT_ROOT}/Game"
-
-GODOT_BIN="${GODOT_BIN:-${HOME}/.local/opt/godot/godot}"
-IMPORT_TIMEOUT_SEC="${IMPORT_TIMEOUT_SEC:-60}"
-RUN_TIMEOUT_SEC="${RUN_TIMEOUT_SEC:-480}"
-
-if [ ! -x "${GODOT_BIN}" ]; then
-  echo "[ERROR] Godot binary not found or not executable: ${GODOT_BIN}" >&2
-  echo "        Set GODOT_BIN=/path/to/godot or install to \$HOME/.local/opt/godot/godot" >&2
+project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../Game" && pwd)"
+godot_bin="${GODOT_BIN:-${HOME}/.local/opt/godot/godot}"
+suite="${1:-all}"
+case "$suite" in
+  all|syntax|boot|smoke|b|c|d|e1) ;;
+  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1]" >&2; exit 2 ;;
+esac
+if [[ ! -x "$godot_bin" ]]; then
+  echo "Set GODOT_BIN to the Godot executable" >&2
   exit 1
 fi
 
-if [ ! -f "${GAME_DIR}/project.godot" ]; then
-  echo "[ERROR] project.godot not found in ${GAME_DIR}" >&2
-  exit 1
-fi
+scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"' EXIT
+export XDG_DATA_HOME="$scratch/data" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache"
+mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+echo "Godot $("$godot_bin" --version), suite=$suite"
 
-echo "============================================================"
-echo " driving-game Godot Headless Test Runner"
-echo " Godot  : $("${GODOT_BIN}" --version)"
-echo " Project: ${GAME_DIR}"
-echo "============================================================"
-
-TMP_LOG_DIR="$(mktemp -d)"
-trap 'rm -rf "${TMP_LOG_DIR}"' EXIT
-
-check_log_for_errors() {
-  local log_file="$1"
-  local step_name="$2"
-  if grep -E "(SCRIPT ERROR:|Parse Error:|Failed to load script|ERROR: Cannot load)" "${log_file}" >/dev/null 2>&1; then
-    echo "[FAIL] ${step_name}: Runtime or parse error detected in output:" >&2
-    grep -nE "(SCRIPT ERROR:|Parse Error:|Failed to load script|ERROR: Cannot load)" "${log_file}" >&2
+run() {
+  local label="$1" limit="$2" expected="$3"
+  shift 3
+  local log="$scratch/run.log"
+  if ! timeout "$limit" "$godot_bin" --headless --path "$project_dir" "$@" >"$log" 2>&1; then
+    cat "$log" >&2
+    echo "[FAIL] $label" >&2
     return 1
   fi
-  return 0
+  # headless editor は Unix ソケットが禁止された環境でも import を完了できる。
+  # 呼出元まで一致する待受エラーだけを識別し、その他のエラーは必ず検出する。
+  if ! awk -v importing="$label" '
+    importing == "import" && /^ERROR: Condition "_sock == -1" is true. Returning: FAILED$/ {
+      if (getline && /at: _inet_open \(drivers\/unix\/net_socket_unix.cpp:/) next
+      bad = 1
+    }
+    importing == "import" && /^ERROR: Condition "err != OK" is true. Returning: ERR_CANT_CREATE$/ {
+      if (getline && /at: listen \(core\/io\/tcp_server.cpp:/) next
+      bad = 1
+    }
+    /SCRIPT ERROR:|Parse Error:|Failed to load|^\[FAIL\]|^ERROR:/ { bad = 1 }
+    END { exit bad }
+  ' "$log"; then
+    cat "$log" >&2
+    return 1
+  fi
+  if [[ -n "$expected" ]] && ! grep -Fq "$expected" "$log"; then
+    cat "$log" >&2
+    echo "[FAIL] Missing completion summary for $label" >&2
+    return 1
+  fi
+  if [[ "$label" != syntax ]]; then echo "[PASS] $label $expected"; fi
 }
 
-echo ""
-echo "[Step 1/4] Headless editor resource import (timeout: ${IMPORT_TIMEOUT_SEC}s)"
-timeout "${IMPORT_TIMEOUT_SEC}" "${GODOT_BIN}" --headless --path "${GAME_DIR}" --editor --quit >"${TMP_LOG_DIR}/step1_import.log" 2>&1
-check_log_for_errors "${TMP_LOG_DIR}/step1_import.log" "Step 1 (Import)"
-echo "[PASS] Resource import completed"
+selected() { [[ "$suite" == all || "$suite" == "$1" ]]; }
 
-echo ""
-echo "[Step 2/4] GDScript syntax / parse check"
-SCRIPT_COUNT=0
-while IFS= read -r -d '' gd_file; do
-  rel_path="res://${gd_file#${GAME_DIR}/}"
-  SCRIPT_COUNT=$((SCRIPT_COUNT + 1))
-  if ! timeout 15 "${GODOT_BIN}" --headless --path "${GAME_DIR}" --script "${rel_path}" --check-only >"${TMP_LOG_DIR}/check_${SCRIPT_COUNT}.log" 2>&1; then
-    echo "[FAIL] Syntax check failed for ${rel_path}:" >&2
-    cat "${TMP_LOG_DIR}/check_${SCRIPT_COUNT}.log" >&2
-    exit 1
-  fi
-  check_log_for_errors "${TMP_LOG_DIR}/check_${SCRIPT_COUNT}.log" "Syntax check (${rel_path})"
-done < <(find "${GAME_DIR}/scripts" "${GAME_DIR}/tests" -type f -name '*.gd' -print0 | sort -z)
-echo "[PASS] All ${SCRIPT_COUNT} GDScript files passed parse check"
-
-echo ""
-echo "[Step 3/4] Main scene boot & short run check (30 frames, timeout: 30s)"
-timeout 30 "${GODOT_BIN}" --headless --path "${GAME_DIR}" --quit-after 30 >"${TMP_LOG_DIR}/step3_boot.log" 2>&1
-check_log_for_errors "${TMP_LOG_DIR}/step3_boot.log" "Step 3 (Main scene boot)"
-echo "[PASS] Main scene booted and exited cleanly"
-
-echo ""
-echo "[Step 4/4] Automated physics simulation & vehicle smoke test (timeout: ${RUN_TIMEOUT_SEC}s)"
-STEP4_EXIT=0
-timeout "${RUN_TIMEOUT_SEC}" "${GODOT_BIN}" --headless --path "${GAME_DIR}" --script res://tests/headless_smoke_test.gd >"${TMP_LOG_DIR}/step4_smoke.log" 2>&1 || STEP4_EXIT=$?
-cat "${TMP_LOG_DIR}/step4_smoke.log"
-if [ "${STEP4_EXIT}" -ne 0 ]; then
-  echo "[FAIL] Step 4 exited with code ${STEP4_EXIT}" >&2
-  exit "${STEP4_EXIT}"
+# 初回は project.godot が未生成の翻訳・フォントを先に参照する。
+# キャッシュ生成後に改めて import ログを検査する。
+if [[ ! -f "$project_dir/.godot/global_script_class_cache.cfg" ]]; then
+  timeout "${IMPORT_TIMEOUT_SEC:-60}" "$godot_bin" --headless --path "$project_dir" --import >"$scratch/first-import.log" 2>&1 || { cat "$scratch/first-import.log" >&2; exit 1; }
 fi
-check_log_for_errors "${TMP_LOG_DIR}/step4_smoke.log" "Step 4 (Smoke test)"
-
-echo ""
-echo "============================================================"
-echo " ALL HEADLESS TESTS PASSED"
-echo "============================================================"
+run import "${IMPORT_TIMEOUT_SEC:-60}" '' --import
+if selected syntax; then
+  count=0
+  while IFS= read -r -d '' file; do
+    run syntax 15 '' --script "res://${file#"$project_dir"/}" --check-only
+    count=$((count + 1))
+  done < <(find "$project_dir" -path "$project_dir/.godot" -prune -o -name '*.gd' -type f -print0 | sort -z)
+  echo "[PASS] $count GDScript files"
+fi
+if selected boot; then
+  run title 30 '' --quit-after 30
+  run integrated-world 30 '' res://scenes/world/main_test_world.tscn --quit-after 30
+  run legacy-world 30 '' res://scenes/world/main_test_world.tscn --quit-after 30 -- --legacy-physics
+fi
+limit="${RUN_TIMEOUT_SEC:-480}"
+if selected smoke; then
+  # 実時間とゲーム時計の比を検査するため、このスイートだけは固定FPS早送りを使わない。
+  run smoke "$limit" 'passed=125, failures=0' --script res://tests/headless_smoke_test.gd
+fi
+if selected b; then run B "$limit" 'PASS=100 FAIL=0' --fixed-fps 60 --script res://tests/phase8b_suspension_test.gd; fi
+if selected c; then run C "$limit" 'PASS=76 FAIL=0' --fixed-fps 60 --script res://tests/phase8c_tire_dynamics_test.gd; fi
+if selected d; then run D "$limit" 'PASS=40 FAIL=0' --fixed-fps 60 --script res://tests/phase8d_powertrain_test.gd; fi
+if selected e1; then
+  run integrated-E1 "$limit" 'PASS=19 FAIL=0' --fixed-fps 60 --script res://tests/phase8e1_world_test.gd
+  run legacy-E1 "$limit" 'PASS=17 FAIL=0' --fixed-fps 60 --script res://tests/phase8e1_world_test.gd -- --legacy-physics
+fi
