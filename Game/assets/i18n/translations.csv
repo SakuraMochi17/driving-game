@@ -165,3 +165,13 @@ FEEDBACK_ENGINE_STOP_NEED_P,エンジン停止にはシフトを P レンジに�
 FEEDBACK_ENGINE_STOP_NEED_STOP,走行中はエンジンを停止できません（停車してください）,Stop completely to stop engine
 FEEDBACK_ROAD_RECOVERY_DONE,直近の安全な道路へ復帰しました (P / パーキングブレーキ ON),Recovered to last safe road position (P / Parking Brake ON)
 FEEDBACK_SPAWN_RESET_DONE,初期地点へ復帰しました (P / パーキングブレーキ ON),Reset to initial spawn position (P / Parking Brake ON)
+FEEDBACK_ROAD_RECOVERY_FALLBACK_NEAREST,最寄りの安全な道路へ復帰しました (P / パーキングブレーキ ON),Recovered to nearest safe road position (P / Parking Brake ON)
+FEEDBACK_ROAD_RECOVERY_FAILED,道路への復帰を検証できませんでした（初期地点へ復帰）,Could not verify road recovery (reset to initial spawn)
+HUD_TRUE,TRUE,TRUE
+HUD_FALSE,FALSE,FALSE
+HUD_NONE,なし,None
+HUD_ROAD_DEBUG_LINE1,"道路判定: %s | 座標: (%.1f, %.1f, %.1f) | 可視化(F4): %s","OnRoad: %s | Pos: (%.1f, %.1f, %.1f) | Overlay(F4): %s"
+HUD_ROAD_DEBUG_LINE2,"安全地点: %s | 道路方向: (%.2f, %.2f)","SafePt: %s | RoadFwd: (%.2f, %.2f)"
+HUD_ROAD_DEBUG_LINE3,"前回復帰: %s [%s] (%s)","LastReset: %s [%s] (%s)"
+DEV_NOTICE_ROAD_OVERLAY_ON,[開発] 道路判定範囲の可視化を表示しました (F4),[DEV] Road debug overlay shown (F4)
+DEV_NOTICE_ROAD_OVERLAY_OFF,[開発] 道路判定範囲の可視化を非表示にしました (F4),[DEV] Road debug overlay hidden (F4)

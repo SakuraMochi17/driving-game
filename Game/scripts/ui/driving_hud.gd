@@ -22,6 +22,7 @@ signal menu_state_changed
 @onready var _status_label: Label = get_node_or_null("RootControl/DebugPanel/VBox/StatusLabel") as Label
 @onready var _input_debug_label: Label = get_node_or_null("RootControl/DebugPanel/VBox/InputDebugLabel") as Label
 @onready var _env_debug_label: Label = get_node_or_null("RootControl/DebugPanel/VBox/EnvDebugLabel") as Label
+@onready var _road_debug_label: Label = get_node_or_null("RootControl/DebugPanel/VBox/RoadDebugLabel") as Label
 @onready var _dev_status_label: Label = get_node_or_null("RootControl/DebugPanel/VBox/DevStatusLabel") as Label
 
 # 通知・ガソリンスタンド案内・操作説明
@@ -85,7 +86,7 @@ var _settings_manager: SettingsManager
 var _day_night: DayNightController
 
 var _refuel_menu_open: bool = false
-var _debug_hud_visible: bool = true
+var _debug_hud_visible: bool = false
 var _preview_liters: float = -1.0
 var _refuel_status_note: String = ""
 var _dev_notice_message: String = ""
@@ -99,7 +100,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_pause_visible(false)
 	set_refuel_menu_visible(false)
-	set_debug_hud_visible(true)
+	set_debug_hud_visible(false)
 
 	if _parking_brake_label != null:
 		_parking_brake_label.visible = true
@@ -125,21 +126,29 @@ func _connect_refuel_buttons() -> void:
 			_btn_add5.pressed.connect(_on_refuel_amount_pressed.bind(5.0))
 		if not _btn_add5.mouse_entered.is_connected(_set_preview_liters.bind(5.0)):
 			_btn_add5.mouse_entered.connect(_set_preview_liters.bind(5.0))
+		if not _btn_add5.focus_entered.is_connected(_set_preview_liters.bind(5.0)):
+			_btn_add5.focus_entered.connect(_set_preview_liters.bind(5.0))
 	if _btn_add10 != null:
 		if not _btn_add10.pressed.is_connected(_on_refuel_amount_pressed.bind(10.0)):
 			_btn_add10.pressed.connect(_on_refuel_amount_pressed.bind(10.0))
 		if not _btn_add10.mouse_entered.is_connected(_set_preview_liters.bind(10.0)):
 			_btn_add10.mouse_entered.connect(_set_preview_liters.bind(10.0))
+		if not _btn_add10.focus_entered.is_connected(_set_preview_liters.bind(10.0)):
+			_btn_add10.focus_entered.connect(_set_preview_liters.bind(10.0))
 	if _btn_add20 != null:
 		if not _btn_add20.pressed.is_connected(_on_refuel_amount_pressed.bind(20.0)):
 			_btn_add20.pressed.connect(_on_refuel_amount_pressed.bind(20.0))
 		if not _btn_add20.mouse_entered.is_connected(_set_preview_liters.bind(20.0)):
 			_btn_add20.mouse_entered.connect(_set_preview_liters.bind(20.0))
+		if not _btn_add20.focus_entered.is_connected(_set_preview_liters.bind(20.0)):
+			_btn_add20.focus_entered.connect(_set_preview_liters.bind(20.0))
 	if _btn_full != null:
 		if not _btn_full.pressed.is_connected(_on_refuel_full_pressed):
 			_btn_full.pressed.connect(_on_refuel_full_pressed)
 		if not _btn_full.mouse_entered.is_connected(_set_preview_liters.bind(-1.0)):
 			_btn_full.mouse_entered.connect(_set_preview_liters.bind(-1.0))
+		if not _btn_full.focus_entered.is_connected(_set_preview_liters.bind(-1.0)):
+			_btn_full.focus_entered.connect(_set_preview_liters.bind(-1.0))
 	if _btn_cancel != null and not _btn_cancel.pressed.is_connected(_on_refuel_cancel_pressed):
 		_btn_cancel.pressed.connect(_on_refuel_cancel_pressed)
 	if _btn_close != null and not _btn_close.pressed.is_connected(_on_refuel_close_pressed):
@@ -266,7 +275,26 @@ func set_refuel_menu_visible(visible_state: bool) -> void:
 		_preview_liters = -1.0
 		_refuel_status_note = ""
 		_update_refuel_panel()
+		_focus_refuel_default_button()
 	menu_state_changed.emit()
+
+
+func _focus_refuel_default_button() -> void:
+	for btn in [_btn_full, _btn_add20, _btn_add10, _btn_add5, _btn_cancel, _btn_close]:
+		if btn != null and not btn.disabled:
+			btn.grab_focus()
+			return
+
+
+func _input(event: InputEvent) -> void:
+	if not is_refuel_menu_visible() or is_pause_visible() or is_settings_open():
+		return
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_cancel_action"):
+		get_viewport().set_input_as_handled()
+		if _fuel_station != null and _fuel_station.is_refueling():
+			_fuel_station.cancel_refuel()
+		else:
+			set_refuel_menu_visible(false)
 
 
 func is_refuel_menu_visible() -> bool:
@@ -382,6 +410,10 @@ func get_displayed_range_text() -> String:
 
 func get_displayed_input_debug_text() -> String:
 	return _input_debug_label.text if _input_debug_label != null else ""
+
+
+func get_displayed_road_debug_text() -> String:
+	return _road_debug_label.text if _road_debug_label != null else ""
 
 
 func get_displayed_datetime_text() -> String:
@@ -707,6 +739,26 @@ func _update_debug_panel() -> void:
 		var light_s: String = tr("HUD_ON") if bool(env.get("station_lights_on", false)) else tr("HUD_OFF")
 		_env_debug_label.text = tr("HUD_ENV_DEBUG") % [elev, night_s, light_s]
 
+	if _road_debug_label != null and _vehicle != null and _vehicle.has_method("get_road_recovery_debug_state"):
+		var rd: Dictionary = _vehicle.call("get_road_recovery_debug_state")
+		var on_road_s: String = tr("HUD_TRUE") if bool(rd.get("on_road", false)) else tr("HUD_FALSE")
+		var vpos: Vector3 = rd.get("vehicle_pos", _vehicle.global_position)
+		var ov_s: String = tr("HUD_ON") if bool(rd.get("road_debug_overlay_visible", false)) else tr("HUD_OFF")
+		var has_cp: bool = bool(rd.get("has_safe_checkpoint", false))
+		var cp_pos: Vector3 = rd.get("safe_checkpoint_pos", Vector3.ZERO)
+		var cp_s: String = "(%.1f, %.1f, %.1f)" % [cp_pos.x, cp_pos.y, cp_pos.z] if has_cp else tr("HUD_NONE")
+		var rfwd: Vector3 = rd.get("road_forward", Vector3.ZERO)
+		var last_rkey: String = str(rd.get("last_reset_reason_key", ""))
+		var last_rpos: Vector3 = rd.get("last_reset_pos", Vector3.ZERO)
+		var last_pos_s: String = "(%.1f, %.1f, %.1f)" % [last_rpos.x, last_rpos.y, last_rpos.z] if last_rkey != "" else tr("HUD_NONE")
+		var last_reason_s: String = tr(last_rkey) if last_rkey != "" else "-"
+		var last_ok_s: String = ("OK" if bool(rd.get("last_reset_verified_on_road", false)) else "NG") if last_rkey != "" else "-"
+		_road_debug_label.text = "\n".join([
+			tr("HUD_ROAD_DEBUG_LINE1") % [on_road_s, vpos.x, vpos.y, vpos.z, ov_s],
+			tr("HUD_ROAD_DEBUG_LINE2") % [cp_s, rfwd.x, rfwd.z],
+			tr("HUD_ROAD_DEBUG_LINE3") % [last_pos_s, last_reason_s, last_ok_s],
+		])
+
 	if _dev_status_label != null:
 		var dev_parts: Array[String] = []
 		if _vehicle != null and _vehicle.get_fuel_system() != null:
@@ -928,6 +980,13 @@ func _update_refuel_panel() -> void:
 		_btn_cancel.disabled = not is_busy
 	if _btn_close != null:
 		_btn_close.disabled = is_busy
+
+	if _refuel_menu_open:
+		var vp: Viewport = get_viewport()
+		if vp != null:
+			var focused: Control = vp.gui_get_focus_owner()
+			if focused == null or (focused is Button and (focused as Button).disabled):
+				_focus_refuel_default_button()
 
 	if is_busy:
 		var summary: Dictionary = _fuel_station.get_refuel_state_summary()
