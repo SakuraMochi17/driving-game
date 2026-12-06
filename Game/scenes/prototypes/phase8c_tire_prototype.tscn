@@ -1,0 +1,139 @@
+[gd_scene load_steps=20 format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicle/physics/tire_chassis_prototype.gd" id="1_tire_chassis"]
+[ext_resource type="Resource" path="res://resources/vehicles/kaze_compact_chassis_specs.tres" id="2_chassis_specs"]
+[ext_resource type="Resource" path="res://resources/vehicles/kaze_compact_tire_specs.tres" id="3_tire_specs"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_p8c"]
+sky_top_color = Color(0.28, 0.50, 0.80, 1)
+sky_horizon_color = Color(0.70, 0.78, 0.86, 1)
+
+[sub_resource type="Sky" id="Sky_p8c"]
+sky_material = SubResource("ProceduralSkyMaterial_p8c")
+
+[sub_resource type="Environment" id="Environment_p8c"]
+background_mode = 2
+sky = SubResource("Sky_p8c")
+ambient_light_source = 3
+ambient_light_energy = 0.55
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ground"]
+size = Vector3(400, 2, 400)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ground"]
+albedo_color = Color(0.24, 0.25, 0.27, 1)
+roughness = 0.9
+
+[sub_resource type="BoxMesh" id="BoxMesh_ground"]
+size = Vector3(400, 2, 400)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_bump_low"]
+size = Vector3(12, 0.06, 0.8)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_bump"]
+albedo_color = Color(0.86, 0.68, 0.16, 1)
+roughness = 0.75
+
+[sub_resource type="BoxMesh" id="BoxMesh_bump_low"]
+size = Vector3(12, 0.06, 0.8)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_bump_med"]
+size = Vector3(12, 0.1, 1.0)
+
+[sub_resource type="BoxMesh" id="BoxMesh_bump_med"]
+size = Vector3(12, 0.1, 1.0)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_ramp"]
+size = Vector3(12, 0.5, 30.15)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ramp"]
+size = Vector3(12, 0.5, 30.15)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_deck"]
+size = Vector3(12, 0.5, 16)
+
+[sub_resource type="BoxMesh" id="BoxMesh_deck"]
+size = Vector3(12, 0.5, 16)
+
+[node name="Phase8CTirePrototype" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_p8c")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 25, 0)
+light_energy = 1.1
+shadow_enabled = false
+
+[node name="PrototypeCamera" type="Camera3D" parent="."]
+transform = Transform3D(0.866025, -0.17101, 0.469846, 0, 0.939693, 0.34202, -0.5, -0.296198, 0.813798, 5.2, 2.5, 5.8)
+current = true
+fov = 65.0
+
+[node name="FlatGround" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0)
+
+[node name="GroundShape" type="CollisionShape3D" parent="FlatGround"]
+shape = SubResource("BoxShape3D_ground")
+
+[node name="GroundMesh" type="MeshInstance3D" parent="FlatGround"]
+mesh = SubResource("BoxMesh_ground")
+surface_material_override/0 = SubResource("StandardMaterial3D_ground")
+
+[node name="SpeedBumpLow" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 95)
+
+[node name="Shape" type="CollisionShape3D" parent="SpeedBumpLow"]
+shape = SubResource("BoxShape3D_bump_low")
+
+[node name="Mesh" type="MeshInstance3D" parent="SpeedBumpLow"]
+mesh = SubResource("BoxMesh_bump_low")
+surface_material_override/0 = SubResource("StandardMaterial3D_bump")
+
+[node name="SpeedBumpMedium" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 107)
+
+[node name="Shape" type="CollisionShape3D" parent="SpeedBumpMedium"]
+shape = SubResource("BoxShape3D_bump_med")
+
+[node name="Mesh" type="MeshInstance3D" parent="SpeedBumpMedium"]
+mesh = SubResource("BoxMesh_bump_med")
+surface_material_override/0 = SubResource("StandardMaterial3D_bump")
+
+[node name="UphillRamp" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.995037, 0.0995037, 0, -0.0995037, 0.995037, 80, 1.25, 20)
+
+[node name="Shape" type="CollisionShape3D" parent="UphillRamp"]
+shape = SubResource("BoxShape3D_ramp")
+
+[node name="Mesh" type="MeshInstance3D" parent="UphillRamp"]
+mesh = SubResource("BoxMesh_ramp")
+surface_material_override/0 = SubResource("StandardMaterial3D_ground")
+
+[node name="DownhillDeck" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -80, 2.75, -3)
+
+[node name="Shape" type="CollisionShape3D" parent="DownhillDeck"]
+shape = SubResource("BoxShape3D_deck")
+
+[node name="Mesh" type="MeshInstance3D" parent="DownhillDeck"]
+mesh = SubResource("BoxMesh_deck")
+surface_material_override/0 = SubResource("StandardMaterial3D_ground")
+
+[node name="DownhillRamp" type="StaticBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.995037, -0.0995037, 0, 0.0995037, 0.995037, -80, 1.25, 20)
+
+[node name="Shape" type="CollisionShape3D" parent="DownhillRamp"]
+shape = SubResource("BoxShape3D_ramp")
+
+[node name="Mesh" type="MeshInstance3D" parent="DownhillRamp"]
+mesh = SubResource("BoxMesh_ramp")
+surface_material_override/0 = SubResource("StandardMaterial3D_ground")
+
+[node name="TireChassisPrototype" type="RigidBody3D" parent="."]
+script = ExtResource("1_tire_chassis")
+chassis_specs = ExtResource("2_chassis_specs")
+tire_specs = ExtResource("3_tire_specs")
+initial_shift_range = 3
+initial_engine_running = true
+enable_keyboard_demo_controls = true
