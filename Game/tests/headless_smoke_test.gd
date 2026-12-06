@@ -131,6 +131,102 @@ func _start_engine_with_brake(vehicle: VehicleController) -> Dictionary:
 	return res
 
 
+func _send_joy_button(button_index: JoyButton) -> void:
+	var ev_down := InputEventJoypadButton.new()
+	ev_down.button_index = button_index
+	ev_down.pressed = true
+	Input.parse_input_event(ev_down)
+	await process_frame
+	var ev_up := InputEventJoypadButton.new()
+	ev_up.button_index = button_index
+	ev_up.pressed = false
+	Input.parse_input_event(ev_up)
+	await process_frame
+
+
+func _send_key_press(keycode: Key) -> void:
+	var ev_down := InputEventKey.new()
+	ev_down.keycode = keycode
+	ev_down.physical_keycode = keycode
+	ev_down.pressed = true
+	ev_down.echo = false
+	Input.parse_input_event(ev_down)
+	await process_frame
+	var ev_up := InputEventKey.new()
+	ev_up.keycode = keycode
+	ev_up.physical_keycode = keycode
+	ev_up.pressed = false
+	ev_up.echo = false
+	Input.parse_input_event(ev_up)
+	await process_frame
+
+
+func _measure_pb_hold(
+	vehicle: VehicleController,
+	label: String,
+	pos: Vector3,
+	pitch_rad: float,
+	target_shift: TransmissionBase.ShiftPosition,
+	engine_on: bool,
+	frames: int
+) -> Dictionary:
+	vehicle.clear_external_input()
+	vehicle.set_parking_brake_engaged(false)
+	var xform := Transform3D(Basis.from_euler(Vector3(pitch_rad, 0.0, 0.0)), pos)
+	vehicle.global_transform = xform
+	vehicle.linear_velocity = Vector3.ZERO
+	vehicle.angular_velocity = Vector3.ZERO
+	if vehicle.is_inside_tree() and vehicle.get_rid().is_valid():
+		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, xform)
+		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, Vector3.ZERO)
+		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY, Vector3.ZERO)
+		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_SLEEPING, false)
+	vehicle.sleeping = false
+	vehicle.set_external_input(0.0, 1.0, 0.0)
+	await _step_physics_frames(2)
+	vehicle.request_shift_position(TransmissionBase.ShiftPosition.P)
+	await _step_physics_frames(2)
+	if engine_on and not vehicle.is_engine_running():
+		vehicle.try_start_engine()
+		await _step_physics_frames(40)
+	elif not engine_on and vehicle.is_engine_running():
+		vehicle.try_stop_engine()
+		await _step_physics_frames(40)
+
+	vehicle.set_external_input(0.0, 1.0, 0.0)
+	await _step_physics_frames(2)
+	vehicle.request_shift_position(target_shift)
+	vehicle.set_parking_brake_engaged(true)
+	await _step_physics_frames(15)
+	vehicle.set_external_input(0.0, 0.0, 0.0)
+	await _step_physics_frames(15)
+
+	var start_p: Vector3 = vehicle.global_position
+	var max_hspd: float = 0.0
+	var max_disp: float = 0.0
+	for _i in range(frames):
+		await physics_frame
+		var hspd: float = vehicle.get_horizontal_speed_mps()
+		var disp: float = Vector2(vehicle.global_position.x - start_p.x, vehicle.global_position.z - start_p.z).length()
+		max_hspd = maxf(max_hspd, hspd)
+		max_disp = maxf(max_disp, disp)
+
+	var end_disp: float = Vector2(vehicle.global_position.x - start_p.x, vehicle.global_position.z - start_p.z).length()
+	var hold_active: bool = vehicle.is_parking_brake_static_hold_active()
+	var frozen: bool = vehicle.freeze
+	print("[BENCH-PB] %-24s | end_disp=%.6fm | max_disp=%.6fm | max_hspd=%.5fm/s (%.4fkm/h) | hold=%s | freeze=%s | gnd=%d" % [
+		label, end_disp, max_disp, max_hspd, max_hspd * 3.6, str(hold_active), str(frozen), vehicle.get_grounded_wheel_count()
+	])
+	return {
+		"end_disp": end_disp,
+		"max_disp": max_disp,
+		"max_hspd": max_hspd,
+		"hold_active": hold_active,
+		"freeze": frozen,
+		"grounded": vehicle.get_grounded_wheel_count(),
+	}
+
+
 func _accelerate_to_speed(vehicle: VehicleController, target_kmh: float, max_frames: int) -> float:
 	vehicle.set_external_input(1.0, 0.0, 0.0, false)
 	for _i in range(max_frames):
@@ -423,6 +519,17 @@ func _run_all_tests() -> void:
 		var with_save_enabled: bool = title_node.is_continue_enabled()
 		title_node.request_new_game()
 		var confirm_shown: bool = title_node.is_confirm_dialog_visible()
+		# ゲームパッド B (ui_cancel) で確認ダイアログを閉じ、A (ui_accept) で再度開けることを検証
+		await _send_joy_button(JOY_BUTTON_B)
+		var confirm_closed_by_b: bool = not title_node.is_confirm_dialog_visible()
+		var btn_new_h0: Button = title_node.get_node_or_null("CenterContainer/MainPanel/Margin/VBox/BtnNewGame") as Button
+		if btn_new_h0 != null:
+			btn_new_h0.grab_focus()
+		await process_frame
+		await _send_joy_button(JOY_BUTTON_A)
+		var confirm_reopened_by_a: bool = title_node.is_confirm_dialog_visible()
+		await _send_joy_button(JOY_BUTTON_B)
+		var confirm_reclosed_by_b: bool = not title_node.is_confirm_dialog_visible()
 
 		# 破損セーブ時は Continue がエラー案内を出し既存ファイルを上書きしない
 		var bad_content: String = "{corrupted_title_test"
@@ -441,6 +548,17 @@ func _run_all_tests() -> void:
 			no_save_disabled and with_save_enabled and confirm_shown and not cont_corrupt and corrupt_msg != "" and preserved_text == bad_content,
 			"TitleScreen handles no-save, continue, new-game confirm dialog, and corrupted save protection",
 			"no_save_off=%s, with_save_on=%s, confirm=%s, corrupt_rejected=%s" % [str(no_save_disabled), str(with_save_enabled), str(confirm_shown), str(not cont_corrupt)]
+		)
+		var ui_bindings_ok: bool = (
+			_has_joy_button_binding("ui_accept", JOY_BUTTON_A)
+			and _has_key_binding("ui_accept", KEY_ENTER)
+			and _has_joy_button_binding("ui_cancel", JOY_BUTTON_B)
+			and _has_key_binding("ui_cancel", KEY_ESCAPE)
+		)
+		_assert(
+			ui_bindings_ok and confirm_closed_by_b and confirm_reopened_by_a and confirm_reclosed_by_b,
+			"v0.0.7-fix Gamepad A/B bound to ui_accept/ui_cancel and operates TitleScreen & confirm dialog cleanly",
+			"bindings=%s, B_close=%s, A_open=%s, B_reclose=%s" % [str(ui_bindings_ok), str(confirm_closed_by_b), str(confirm_reopened_by_a), str(confirm_reclosed_by_b)]
 		)
 		t_save.delete_save()
 		title_node.queue_free()
@@ -1783,12 +1901,12 @@ func _run_all_tests() -> void:
 	var dbg_master0: Dictionary = audio.get_debug_state()
 	audio.apply_volume_settings(80, 80, 80, 80)
 
-	# F3 詳細 HUD 切替
-	var dbg_hud_init: bool = hud.is_debug_hud_visible()
-	world.toggle_debug_hud()
-	var dbg_hud_off: bool = not hud.is_debug_hud_visible()
+	# F3 詳細 HUD 切替（通常プレイ時は非表示、F3 で ON/OFF 切替）
+	var dbg_hud_init_hidden: bool = not hud.is_debug_hud_visible()
 	world.toggle_debug_hud()
 	var dbg_hud_on: bool = hud.is_debug_hud_visible()
+	world.toggle_debug_hud()
+	var dbg_hud_off: bool = not hud.is_debug_hud_visible()
 
 	_assert(
 		ja_locale.begins_with("ja") and en_locale.begins_with("en") and ja_bal_text != en_bal_text
@@ -1801,9 +1919,9 @@ func _run_all_tests() -> void:
 	_assert(
 		gain_100 > 0.12 and gain_eng0 == 0.0 and float(dbg_master0["engine_gain"]) == 0.0
 		and float(dbg_master0["road_gain"]) == 0.0 and float(dbg_master0["wind_gain"]) == 0.0 and bool(dbg_master0["is_muted"])
-		and dbg_hud_init and dbg_hud_off and dbg_hud_on,
-		"Volume settings immediately mute 0% channels/master to exact 0.0 gain and F3 toggles debug HUD",
-		"gain100=%.3f, eng0=%.3f, master0_muted=%s, f3_toggle=%s" % [gain_100, gain_eng0, str(dbg_master0["is_muted"]), str(dbg_hud_off and dbg_hud_on)]
+		and dbg_hud_init_hidden and dbg_hud_on and dbg_hud_off,
+		"Volume settings immediately mute 0% channels/master to exact 0.0 gain and F3 toggles debug HUD (hidden by default)",
+		"gain100=%.3f, eng0=%.3f, master0_muted=%s, f3_init_hidden=%s, f3_toggle=%s" % [gain_100, gain_eng0, str(dbg_master0["is_muted"]), str(dbg_hud_init_hidden), str(dbg_hud_on and dbg_hud_off)]
 	)
 
 	# =========================================================================
@@ -2546,6 +2664,333 @@ func _run_all_tests() -> void:
 		and spot_count == 2,
 		"v0.0.7 HUD displays localized parking brake ON/OFF & blinker/hazard indicators and keeps exactly 2 headlight SpotLight3D",
 		"ja_pb='%s', ja_blk='%s', en_pb='%s', en_blk='%s', spots=%d" % [ja_pb_on, ja_blk_l, en_pb_off, en_blk_haz, spot_count]
+	)
+
+	# =========================================================================
+	# Part Q: v0.0.7 リリース前修正 — 道路復帰リセット（不具合 A）・F3 デバッグ・F4 可視化
+	# =========================================================================
+	# Q1: 全道路タイプ判定・拡張メタデータ・道路端マージン・F4 可視化・F3 道路デバッグ表示
+	var q_straight: Dictionary = wb.query_road_surface(Vector3(0.0, 0.0, 20.0), Vector3(0.0, 0.0, 1.0))
+	var q_inter: Dictionary = wb.query_road_surface(Vector3(0.0, 0.0, 80.0), Vector3(0.0, 0.0, 1.0))
+	var q_curve: Dictionary = wb.query_road_surface(Vector3(91.2, 0.0, 71.2), Vector3(-0.7, 0.0, 0.7))
+	var q_slope: Dictionary = wb.query_road_surface(Vector3(-68.0, 2.25, -12.5), Vector3(0.0, 0.0, 1.0))
+	var q_gs_app: Dictionary = wb.query_road_surface(Vector3(8.0, 0.0, 60.0))
+	var q_edge: Dictionary = wb.query_road_surface(Vector3(4.8, 0.0, 20.0), Vector3(0.0, 0.0, 1.0))
+	var q_grass: Dictionary = wb.query_road_surface(Vector3(35.0, 0.0, 35.0))
+	var meta_ok: bool = (
+		bool(q_straight["on_road"]) and str(q_straight.get("road_type", "")) != ""
+		and str(q_straight.get("surface_type", "")) == "asphalt"
+		and int(q_straight.get("speed_limit_kmh", 0)) > 0
+		and int(q_straight.get("lane_count", 0)) == 2
+		and bool(q_inter["on_road"]) and bool(q_curve["on_road"])
+		and bool(q_slope["on_road"]) and bool(q_gs_app["on_road"])
+		and bool(q_edge["on_road"]) and float(q_edge.get("lateral_margin_m", 9.9)) < 1.1
+		and not bool(q_grass["on_road"])
+	)
+	# F4 道路可視化オーバーレイトグル（初期非表示・ON/OFF）& F3 道路デバッグ表示（通常非表示）
+	var f4_init_off: bool = not wb.is_road_debug_overlay_visible()
+	var f4_toggled_on: bool = world.toggle_road_debug_overlay() and wb.is_road_debug_overlay_visible()
+	var f4_toggled_off: bool = (not world.toggle_road_debug_overlay()) and (not wb.is_road_debug_overlay_visible())
+	var f3_hidden_normal: bool = not hud.is_debug_hud_visible()
+	world.toggle_debug_hud()
+	await process_frame
+	await process_frame
+	var f3_road_text: String = hud.get_displayed_road_debug_text()
+	var f3_road_ok: bool = hud.is_debug_hud_visible() and f3_road_text != "" and f3_road_text.contains("F4")
+	world.toggle_debug_hud()
+	var f3_back_hidden: bool = not hud.is_debug_hud_visible()
+	_assert(
+		meta_ok and f4_init_off and f4_toggled_on and f4_toggled_off and f3_hidden_normal and f3_road_ok and f3_back_hidden,
+		"v0.0.7-fix Road metadata (straight/intersection/curve/slope/GS approach/edge/grass), F4 overlay toggle, and F3 road debug HUD work accurately",
+		"segs=%d, meta=%s, f4=%s/%s/%s, f3_text_len=%d" % [
+			wb.get_road_segment_count(), str(meta_ok), str(f4_init_off), str(f4_toggled_on), str(f4_toggled_off), f3_road_text.length()
+		]
+	)
+
+	# Q2: PhysicsServer3D 即時同期・左側車線復帰（反対車線防止）・連続リセット・走行距離/燃料/所持金/時刻不変
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -90.0), 0.0)
+	if not vehicle.is_engine_running():
+		await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+		await _start_engine_with_brake(vehicle)
+		await _step_physics_frames(40)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	vehicle.clear_safe_road_checkpoint()
+	vehicle.set_external_input(0.6, 0.0, 0.0, false)
+	await _step_physics_frames(90)
+	var left_lane_cp: Vector3 = vehicle.get_last_safe_road_transform().origin
+	# 道路端（x=4.6m、内側マージン < 1.1m）での上書き拒否確認
+	vehicle.global_transform = Transform3D(Basis.IDENTITY, Vector3(4.6, 0.25, -40.0))
+	vehicle.linear_velocity = Vector3(0.0, 0.0, 5.0)
+	await _step_physics_frames(5)
+	var edge_not_overwritten: bool = vehicle.get_last_safe_road_transform().origin.distance_to(left_lane_cp) < 0.05
+	# 草地へ移動して KEY_R で復帰 → Node/PhysicsServer3D 即時一致・30f 後も道路上・左側車線 (+X)・走行距離/燃料/所持金/時刻保持
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	vehicle.global_transform = Transform3D(Basis.IDENTITY, Vector3(32.0, 0.25, -25.0))
+	vehicle.linear_velocity = Vector3(8.0, 0.0, 3.0)
+	if vehicle.get_rid().is_valid():
+		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, vehicle.global_transform)
+		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, vehicle.linear_velocity)
+	await _step_physics_frames(5)
+	var fuel_before_q2: float = fuel_sys.get_fuel_l()
+	var bal_before_q2: int = economy.get_balance_yen()
+	var clk_before_q2: float = clock.get_total_elapsed_game_seconds()
+
+	await _send_key_press(KEY_R)
+	var trip_after_r1_imm: float = vehicle.get_trip_m()
+	var odo_after_r1_imm: float = vehicle.get_odometer_m()
+	var phys_xform_imm: Transform3D = PhysicsServer3D.body_get_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM) as Transform3D
+	var sync_err_m: float = vehicle.global_position.distance_to(phys_xform_imm.origin)
+	var rd_after_r1: Dictionary = vehicle.get_road_recovery_debug_state()
+	await _step_physics_frames(30)
+	var pos_after_r1: Vector3 = vehicle.global_position
+	var on_road_after_r1: bool = wb.is_on_road(pos_after_r1)
+	var left_lane_ok: bool = pos_after_r1.x > 1.0 and pos_after_r1.x < 3.5 and vehicle.get_forward_direction().dot(Vector3(0.0, 0.0, 1.0)) > 0.98
+	# 連続リセット（2 回目 R）でも道路上安定維持かつトリップ・オドメーター非加算
+	await _send_key_press(KEY_R)
+	await _step_physics_frames(20)
+	var on_road_after_r2: bool = wb.is_on_road(vehicle.global_position) and vehicle.global_position.distance_to(pos_after_r1) < 0.5
+	var stats_preserved_q2: bool = (
+		absf(vehicle.get_trip_m() - trip_after_r1_imm) < 0.05
+		and absf(vehicle.get_odometer_m() - odo_after_r1_imm) < 0.05
+		and absf(fuel_sys.get_fuel_l() - fuel_before_q2) < 0.05
+		and economy.get_balance_yen() == bal_before_q2
+		and clock.get_total_elapsed_game_seconds() >= clk_before_q2
+	)
+	_assert(
+		edge_not_overwritten and sync_err_m < 0.01 and bool(rd_after_r1["last_reset_verified_on_road"])
+		and on_road_after_r1 and left_lane_ok and on_road_after_r2 and stats_preserved_q2,
+		"v0.0.7-fix Road recovery syncs Node/PhysicsServer3D immediately, aligns to left-hand lane, survives consecutive resets, and preserves trip/odo/fuel/balance/clock",
+		"edge_skip=%s, sync_err=%.5fm, x=%.2fm, r1=%s, r2=%s, stats=%s" % [
+			str(edge_not_overwritten), sync_err_m, pos_after_r1.x, str(on_road_after_r1), str(on_road_after_r2), str(stats_preserved_q2)
+		]
+	)
+
+	# Q3: 障害物干渉時の最寄り安全道路への代替復帰 & カーブ復帰
+	var blocker := StaticBody3D.new()
+	blocker.name = "TempRecoveryBlocker"
+	var blk_col := CollisionShape3D.new()
+	var blk_box := BoxShape3D.new()
+	blk_box.size = Vector3(3.0, 2.5, 5.0)
+	blk_col.shape = blk_box
+	blocker.add_child(blk_col)
+	blocker.position = Vector3(left_lane_cp.x, 1.25, left_lane_cp.z)
+	world.add_child(blocker)
+	await _step_physics_frames(3)
+	# 草地から復帰 → 記録地点が障害物干渉のため最寄り安全道路へ代替復帰（FEEDBACK_ROAD_RECOVERY_FALLBACK_NEAREST）
+	vehicle.global_transform = Transform3D(Basis.IDENTITY, Vector3(28.0, 0.25, 10.0))
+	if vehicle.get_rid().is_valid():
+		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, vehicle.global_transform)
+	await _step_physics_frames(2)
+	world.reset_player_vehicle()
+	var fallback_key: String = vehicle.get_shift_feedback_key()
+	await _step_physics_frames(20)
+	var fallback_on_road: bool = wb.is_on_road(vehicle.global_position) and vehicle.global_position.distance_to(blocker.position) > 2.5
+	blocker.queue_free()
+	await process_frame
+
+	# カーブ走行→草地逸脱→カーブ接線方向整合復帰
+	await _place_vehicle(world, vehicle, Vector3(99.9, 0.25, 52.3), -4.5)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	vehicle.clear_safe_road_checkpoint()
+	vehicle.set_external_input(0.45, 0.0, 0.45, false)
+	await _step_physics_frames(60)
+	var curve_cp_ok: bool = vehicle.has_safe_road_checkpoint()
+	vehicle.set_external_input(0.0, 0.0, 0.0, false)
+	vehicle.global_transform = Transform3D(Basis.IDENTITY, Vector3(115.0, 0.25, 75.0))
+	if vehicle.get_rid().is_valid():
+		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, vehicle.global_transform)
+	await _step_physics_frames(3)
+	world.reset_player_vehicle()
+	await _step_physics_frames(20)
+	var curve_rec_ok: bool = curve_cp_ok and wb.is_on_road(vehicle.global_position) and vehicle.get_shift_feedback_key() == "FEEDBACK_ROAD_RECOVERY_DONE"
+	_assert(
+		fallback_key == "FEEDBACK_ROAD_RECOVERY_FALLBACK_NEAREST" and fallback_on_road and curve_rec_ok,
+		"v0.0.7-fix Road recovery falls back to nearest safe road when checkpoint is blocked and recovers cleanly on curves",
+		"fallback_key=%s, fallback_ok=%s, curve_rec=%s" % [fallback_key, str(fallback_on_road), str(curve_rec_ok)]
+	)
+
+	# =========================================================================
+	# Part R: v0.0.7 リリース前修正 — パーキングブレーキ停車保持（不具合 B）
+	# 許容移動量定義: 平坦10s/坂道10s <= 0.02m (2cm), 平坦30s <= 0.03m (3cm), max_hspd <= 0.05m/s, freeze=false
+	# =========================================================================
+	var pb_flat_d_10: Dictionary = await _measure_pb_hold(vehicle, "Flat D Eng ON  (10s)", Vector3(0.0, 0.25, 0.0), 0.0, TransmissionBase.ShiftPosition.D, true, 600)
+	var pb_flat_d_30: Dictionary = await _measure_pb_hold(vehicle, "Flat D Eng ON  (30s)", Vector3(0.0, 0.25, 0.0), 0.0, TransmissionBase.ShiftPosition.D, true, 1800)
+	var pb_flat_r_10: Dictionary = await _measure_pb_hold(vehicle, "Flat R Eng ON  (10s)", Vector3(0.0, 0.25, 0.0), 0.0, TransmissionBase.ShiftPosition.R, true, 600)
+	var pb_flat_n_on: Dictionary = await _measure_pb_hold(vehicle, "Flat N Eng ON  (10s)", Vector3(0.0, 0.25, 0.0), 0.0, TransmissionBase.ShiftPosition.N, true, 600)
+	var pb_flat_n_off: Dictionary = await _measure_pb_hold(vehicle, "Flat N Eng OFF (10s)", Vector3(0.0, 0.25, 0.0), 0.0, TransmissionBase.ShiftPosition.N, false, 600)
+	var pb_flat_ok: bool = (
+		float(pb_flat_d_10["max_disp"]) <= 0.02 and float(pb_flat_d_10["max_hspd"]) <= 0.05 and not bool(pb_flat_d_10["freeze"]) and bool(pb_flat_d_10["hold_active"])
+		and float(pb_flat_d_30["max_disp"]) <= 0.03 and float(pb_flat_d_30["max_hspd"]) <= 0.05 and not bool(pb_flat_d_30["freeze"])
+		and float(pb_flat_r_10["max_disp"]) <= 0.02 and float(pb_flat_r_10["max_hspd"]) <= 0.05 and not bool(pb_flat_r_10["freeze"])
+		and float(pb_flat_n_on["max_disp"]) <= 0.02 and float(pb_flat_n_on["max_hspd"]) <= 0.05 and not bool(pb_flat_n_on["freeze"])
+		and float(pb_flat_n_off["max_disp"]) <= 0.02 and float(pb_flat_n_off["max_hspd"]) <= 0.05 and not bool(pb_flat_n_off["freeze"])
+	)
+	_assert(
+		pb_flat_ok,
+		"v0.0.7-fix Parking brake holds flat ground stationary (D/R/N, engine ON/OFF, 10s & 30s) within <=0.02m/0.03m without freeze",
+		"D10=%.5fm, D30=%.5fm, R10=%.5fm, N_on=%.5fm, N_off=%.5fm" % [
+			float(pb_flat_d_10["max_disp"]), float(pb_flat_d_30["max_disp"]), float(pb_flat_r_10["max_disp"]),
+			float(pb_flat_n_on["max_disp"]), float(pb_flat_n_off["max_disp"])
+		]
+	)
+
+	var slope_pitch: float = atan2(4.5, 45.0)
+	var pb_up_d: Dictionary = await _measure_pb_hold(vehicle, "RampUp D Eng ON   (10s)", Vector3(-68.0, 2.45, -12.5), -slope_pitch, TransmissionBase.ShiftPosition.D, true, 600)
+	var pb_up_noff: Dictionary = await _measure_pb_hold(vehicle, "RampUp N Eng OFF  (10s)", Vector3(-68.0, 2.45, -12.5), -slope_pitch, TransmissionBase.ShiftPosition.N, false, 600)
+	var pb_dn_d: Dictionary = await _measure_pb_hold(vehicle, "RampDown D Eng ON (10s)", Vector3(-68.0, 2.45, 58.5), slope_pitch, TransmissionBase.ShiftPosition.D, true, 600)
+	var pb_dn_r: Dictionary = await _measure_pb_hold(vehicle, "RampDown R Eng ON (10s)", Vector3(-68.0, 2.45, 58.5), slope_pitch, TransmissionBase.ShiftPosition.R, true, 600)
+	var pb_slope_ok: bool = (
+		float(pb_up_d["max_disp"]) <= 0.02 and float(pb_up_d["max_hspd"]) <= 0.05 and not bool(pb_up_d["freeze"]) and bool(pb_up_d["hold_active"])
+		and float(pb_up_noff["max_disp"]) <= 0.02 and float(pb_up_noff["max_hspd"]) <= 0.05 and not bool(pb_up_noff["freeze"])
+		and float(pb_dn_d["max_disp"]) <= 0.02 and float(pb_dn_d["max_hspd"]) <= 0.05 and not bool(pb_dn_d["freeze"])
+		and float(pb_dn_r["max_disp"]) <= 0.02 and float(pb_dn_r["max_hspd"]) <= 0.05 and not bool(pb_dn_r["freeze"])
+	)
+	_assert(
+		pb_slope_ok,
+		"v0.0.7-fix Parking brake holds uphill & downhill slopes (5.7 deg, D/R/N, engine ON/OFF, 10s) within <=0.02m without freeze",
+		"upD=%.5fm, upN_off=%.5fm, dnD=%.5fm, dnR=%.5fm" % [
+			float(pb_up_d["max_disp"]), float(pb_up_noff["max_disp"]), float(pb_dn_d["max_disp"]), float(pb_dn_r["max_disp"])
+		]
+	)
+
+	# R3: 走行中 PB ON で自然減速（瞬間停止しない）→ 静止保持移行 → PB 解除後に正常発進
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -140.0), 0.0)
+	if not vehicle.is_engine_running():
+		await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+		await _start_engine_with_brake(vehicle)
+		await _step_physics_frames(40)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	var pb_run_entry: float = await _accelerate_to_speed(vehicle, 32.0, 180)
+	vehicle.set_external_input(0.0, 0.0, 0.0)
+	vehicle.set_parking_brake_engaged(true)
+	await _step_physics_frames(5)
+	var pb_run_5f_spd: float = vehicle.get_speed_kmh()
+	var pb_no_instant_stop: bool = pb_run_5f_spd > 10.0 and pb_run_5f_spd < pb_run_entry and not vehicle.is_parking_brake_static_hold_active()
+	for _i in range(210):
+		await physics_frame
+		if vehicle.is_parking_brake_static_hold_active() and vehicle.get_speed_kmh() < 0.5:
+			break
+	var pb_settled_stop: bool = vehicle.is_parking_brake_static_hold_active() and vehicle.get_speed_kmh() < 0.5
+	# PB 解除後の再発進
+	vehicle.set_parking_brake_engaged(false)
+	var pb_release_unlocked: bool = not vehicle.is_parking_brake_static_hold_active()
+	vehicle.set_external_input(0.6, 0.0, 0.0)
+	await _step_physics_frames(120)
+	var pb_relaunched_spd: float = vehicle.get_speed_kmh()
+	vehicle.set_external_input(0.0, 0.0, 0.0)
+	_assert(
+		pb_no_instant_stop and pb_settled_stop and pb_release_unlocked and pb_relaunched_spd > 15.0,
+		"v0.0.7-fix Parking brake decelerates naturally while moving (no instant freeze), locks when stopped, and releases cleanly to drive",
+		"entry=%.1f->5f=%.1fkm/h, settled=%s, relaunch=%.1fkm/h" % [pb_run_entry, pb_run_5f_spd, str(pb_settled_stop), pb_relaunched_spd]
+	)
+
+	# =========================================================================
+	# Part S: v0.0.7 リリース前修正 — ゲームパッド全画面メニュー操作検証（不具合 C）
+	# （タイトル画面・確認ダイアログの A/B 操作は Part H0 にて単独シーン検証済み）
+	# =========================================================================
+	# S2: ポーズメニュー（A で再開・セーブ・ロード）＆設定画面（A 言語切替・左右スライダー調整・B 戻る）
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, 0.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	vehicle.clear_external_input()
+	save_mgr.delete_save()
+	# ポーズ開いて A で再開
+	world.toggle_pause()
+	await process_frame
+	var pause_focus_ok: bool = root.gui_get_focus_owner() != null and root.gui_get_focus_owner().name == "BtnResume"
+	await _send_joy_button(JOY_BUTTON_A)
+	var pause_resumed_by_a: bool = not paused and not hud.is_pause_visible()
+	# 再度ポーズして BtnSave を A で実行 → セーブ作成 → BtnLoad を A で実行 → ロード＆ポーズ解除
+	world.toggle_pause()
+	await process_frame
+	var btn_psave: Button = hud.get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnSave") as Button
+	if btn_psave != null:
+		btn_psave.grab_focus()
+	await process_frame
+	await _send_joy_button(JOY_BUTTON_A)
+	var pause_saved_by_a: bool = save_mgr.has_save()
+	var btn_pload: Button = hud.get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnLoad") as Button
+	if btn_pload != null and not btn_pload.disabled:
+		btn_pload.grab_focus()
+	await process_frame
+	await _send_joy_button(JOY_BUTTON_A)
+	var pause_loaded_by_a: bool = not paused and not hud.is_pause_visible()
+	# ポーズ → 設定画面 → A で英語切替 → D-Pad Left で音量スライダー調整 → B で設定閉じる → B でポーズ閉じる
+	world.toggle_pause()
+	await process_frame
+	hud.open_settings_panel()
+	await process_frame
+	var btn_set_en: Button = hud.get_node_or_null("RootControl/SettingsPanel/Panel/Margin/VBox/LangRow/BtnLangEn") as Button
+	if btn_set_en != null:
+		btn_set_en.grab_focus()
+	await process_frame
+	await _send_joy_button(JOY_BUTTON_A)
+	var set_lang_changed_by_a: bool = settings_mgr.get_language() == "en"
+	var m_slider: HSlider = hud.get_node_or_null("RootControl/SettingsPanel/Panel/Margin/VBox/MasterRow/MasterSlider") as HSlider
+	var slider_before: float = m_slider.value if m_slider != null else -1.0
+	if m_slider != null:
+		m_slider.grab_focus()
+	await process_frame
+	await _send_joy_button(JOY_BUTTON_DPAD_LEFT)
+	var slider_after: float = m_slider.value if m_slider != null else -1.0
+	var set_slider_changed: bool = slider_after < slider_before
+	await _send_joy_button(JOY_BUTTON_B)
+	var set_closed_by_b: bool = not hud.is_settings_open() and paused
+	await _send_joy_button(JOY_BUTTON_B)
+	var pause_closed_by_b: bool = not paused
+	# 設定復帰＆S2 ロード後のテレポート同期完了待ち
+	settings_mgr.set_language("ja")
+	settings_mgr.set_volume("master", 80)
+	hud.refresh_localized_texts()
+	await _step_physics_frames(5)
+	_assert(
+		pause_focus_ok and pause_resumed_by_a and pause_saved_by_a and pause_loaded_by_a
+		and set_lang_changed_by_a and set_slider_changed and set_closed_by_b and pause_closed_by_b,
+		"v0.0.7-fix Gamepad operates PauseMenu (Resume/Save/Load with A, close with B) and SettingsPanel (A language, D-Pad slider, B back)",
+		"focus=%s, resume=%s, save=%s, load=%s, lang=%s, slider=%.0f->%.0f, close=%s/%s" % [
+			str(pause_focus_ok), str(pause_resumed_by_a), str(pause_saved_by_a), str(pause_loaded_by_a),
+			str(set_lang_changed_by_a), slider_before, slider_after, str(set_closed_by_b), str(pause_closed_by_b)
+		]
+	)
+
+	# S3: 給油画面のゲームパッド操作（初期フォーカス・A で +5L 開始かつメニュー非競合・B でキャンセル＆閉じる・キーボード F 維持）
+	var lane_pos_s: Vector3 = station.get_refuel_lane_world_position(0)
+	await _place_vehicle(world, vehicle, lane_pos_s, 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	vehicle.try_stop_engine()
+	await _step_physics_frames(35)
+	economy.reset_to_initial()
+	fuel_sys.set_fuel_l(25.0)
+	vehicle.clear_external_input()
+	# キーボード F で給油画面オープン
+	await _send_key_press(KEY_F)
+	await process_frame
+	var refuel_opened_f: bool = hud.is_refuel_menu_visible()
+	var refuel_init_focus: Control = root.gui_get_focus_owner()
+	var refuel_focus_valid: bool = refuel_init_focus != null and (refuel_init_focus is Button) and not (refuel_init_focus as Button).disabled
+	var btn_r5: Button = hud.get_node_or_null("RootControl/RefuelPanel/Margin/VBox/AmountRow/BtnAdd5") as Button
+	var r5_focusable: bool = btn_r5 != null and btn_r5.focus_mode != Control.FOCUS_NONE
+	if btn_r5 != null:
+		btn_r5.grab_focus()
+	await process_frame
+	# A ボタン押下: メニューが閉じず +5L 給油が開始されること
+	await _send_joy_button(JOY_BUTTON_A)
+	await _step_physics_frames(10)
+	var refuel_started_by_a: bool = hud.is_refuel_menu_visible() and station.is_refueling()
+	# 給油中に B 押下 → 給油キャンセル（メニューは開いたまま）
+	await _send_joy_button(JOY_BUTTON_B)
+	await _step_physics_frames(3)
+	var refuel_cancelled_by_b: bool = not station.is_refueling() and hud.is_refuel_menu_visible()
+	# 非給油中に B 押下 → 給油画面閉じる
+	await _send_joy_button(JOY_BUTTON_B)
+	await process_frame
+	var refuel_closed_by_b: bool = not hud.is_refuel_menu_visible() and not vehicle.is_input_blocked()
+	_assert(
+		refuel_opened_f and refuel_focus_valid and r5_focusable and refuel_started_by_a and refuel_cancelled_by_b and refuel_closed_by_b,
+		"v0.0.7-fix RefuelMenu supports gamepad focus, A to start refuel without closing menu, B to cancel/close, and keeps keyboard F toggle",
+		"open_f=%s, focus=%s, focusable=%s, start_a=%s, cancel_b=%s, close_b=%s" % [
+			str(refuel_opened_f), refuel_init_focus.name if refuel_init_focus != null else "NULL",
+			str(r5_focusable), str(refuel_started_by_a), str(refuel_cancelled_by_b), str(refuel_closed_by_b)
+		]
 	)
 
 	# 最終: エンジン停止クリーンアップ & テスト用一時ディレクトリ削除
