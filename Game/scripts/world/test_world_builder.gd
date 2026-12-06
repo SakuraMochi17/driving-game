@@ -27,6 +27,8 @@ var _is_built: bool = false
 var _fuel_station: FuelStation
 var _station_night_lights: Array[Node] = []
 var _road_segments: Array[Dictionary] = []
+var _road_debug_overlay_root: Node3D
+var _road_debug_overlay_visible: bool = false
 
 
 func _ready() -> void:
@@ -52,6 +54,7 @@ func build_world() -> void:
 	_build_obstacles_and_markers(chunk_root)
 	_build_simple_buildings(chunk_root)
 	_build_fuel_station(chunk_root)
+	_build_road_debug_overlay(chunk_root)
 
 
 func get_fuel_station() -> FuelStation:
@@ -63,19 +66,26 @@ func get_station_night_lights() -> Array[Node]:
 
 
 ## -----------------------------------------------------------------------------
-## 道路判定・安全復帰クエリ API（v0.0.7: 追加コリジョンなしで幾何データ参照）
+## 道路判定・安全復帰クエリ・可視化デバッグ API（v0.0.7: 追加コリジョンなし・将来拡張対応構造）
 ## -----------------------------------------------------------------------------
 
 func is_on_road(world_pos: Vector3) -> bool:
 	return bool(query_road_surface(world_pos).get("on_road", false))
 
 
-func query_road_surface(world_pos: Vector3) -> Dictionary:
+func query_road_surface(world_pos: Vector3, preferred_forward: Vector3 = Vector3.ZERO) -> Dictionary:
+	var has_pref_fwd: bool = Vector2(preferred_forward.x, preferred_forward.z).length_squared() > 0.0001
+	var pref_fwd: Vector3 = Vector3(preferred_forward.x, 0.0, preferred_forward.z).normalized() if has_pref_fwd else Vector3.ZERO
+
 	var best_found: bool = false
 	var best_road_y: float = -INF
-	var best_lat_norm: float = INF
+	var best_score: float = INF
 	var best_center: Vector3 = Vector3.ZERO
 	var best_forward: Vector3 = Vector3(0.0, 0.0, 1.0)
+	var best_seg: Dictionary = {}
+	var best_lat_dist: float = 0.0
+	var best_lat_margin: float = 0.0
+	var best_long_margin: float = 0.0
 
 	for seg in _road_segments:
 		var seg_center: Vector3 = seg["center"]
@@ -97,6 +107,11 @@ func query_road_surface(world_pos: Vector3) -> Dictionary:
 		var t: float = clampf((long_dist + half_l) / maxf(seg_length, 0.001), 0.0, 1.0)
 		var surface_y: float = lerpf(float(seg["y_start"]), float(seg["y_end"]), t)
 		var lat_norm: float = absf(lat_dist) / maxf(half_w, 0.001)
+		var align_bonus: float = absf(seg_forward.dot(pref_fwd)) * 1.50 if has_pref_fwd else 0.0
+		var road_type: String = str(seg.get("road_type", "road"))
+		var type_bonus: float = 0.15 if road_type == "arterial" else (0.05 if road_type == "loop" or road_type == "slope" else 0.0)
+		var lat_weight: float = 0.25 if has_pref_fwd else 1.0
+		var score: float = lat_norm * lat_weight - align_bonus - type_bonus
 
 		var is_better: bool = false
 		if not best_found:
@@ -104,17 +119,21 @@ func query_road_surface(world_pos: Vector3) -> Dictionary:
 		elif surface_y > best_road_y + 0.05:
 			# 坂道ランプ直下の視覚パッチ等と重なる場合は高い方の走行面を優先
 			is_better = true
-		elif absf(surface_y - best_road_y) <= 0.05 and lat_norm < best_lat_norm:
+		elif absf(surface_y - best_road_y) <= 0.05 and score < best_score:
 			is_better = true
 
 		if is_better:
 			best_found = true
 			best_road_y = surface_y
-			best_lat_norm = lat_norm
+			best_score = score
 			var clamped_long: float = clampf(long_dist, -half_l, half_l)
 			best_center = Vector3(seg_center.x, 0.0, seg_center.z) + seg_forward * clamped_long
 			best_center.y = surface_y
 			best_forward = seg_forward
+			best_seg = seg
+			best_lat_dist = lat_dist
+			best_lat_margin = half_w - absf(lat_dist)
+			best_long_margin = half_l - absf(long_dist)
 
 	if not best_found:
 		return {
@@ -122,6 +141,17 @@ func query_road_surface(world_pos: Vector3) -> Dictionary:
 			"road_center": Vector3.ZERO,
 			"road_forward": Vector3(0.0, 0.0, 1.0),
 			"road_y": 0.0,
+			"segment_name": "",
+			"road_type": "",
+			"surface_type": "",
+			"speed_limit_kmh": 0,
+			"lane_count": 0,
+			"road_width": 0.0,
+			"allow_recovery": false,
+			"lateral_offset": 0.0,
+			"lateral_margin_m": 0.0,
+			"longitudinal_margin_m": 0.0,
+			"edge_margin_m": 0.0,
 		}
 
 	return {
@@ -129,11 +159,103 @@ func query_road_surface(world_pos: Vector3) -> Dictionary:
 		"road_center": best_center,
 		"road_forward": best_forward,
 		"road_y": best_road_y,
+		"segment_name": str(best_seg.get("name", "")),
+		"road_type": str(best_seg.get("road_type", "road")),
+		"surface_type": str(best_seg.get("surface_type", "asphalt")),
+		"speed_limit_kmh": int(best_seg.get("speed_limit_kmh", 50)),
+		"lane_count": int(best_seg.get("lane_count", 2)),
+		"road_width": float(best_seg.get("width", 10.0)),
+		"allow_recovery": bool(best_seg.get("allow_recovery", true)),
+		"lateral_offset": best_lat_dist,
+		"lateral_margin_m": best_lat_margin,
+		"longitudinal_margin_m": best_long_margin,
+		"edge_margin_m": minf(best_lat_margin, best_long_margin),
+	}
+
+
+func find_nearest_safe_road(world_pos: Vector3, preferred_forward: Vector3 = Vector3.ZERO) -> Dictionary:
+	var has_pref_fwd: bool = Vector2(preferred_forward.x, preferred_forward.z).length_squared() > 0.0001
+	var pref_fwd: Vector3 = Vector3(preferred_forward.x, 0.0, preferred_forward.z).normalized() if has_pref_fwd else Vector3.ZERO
+
+	var best_found: bool = false
+	var best_dist_sq: float = INF
+	var best_center: Vector3 = Vector3.ZERO
+	var best_forward: Vector3 = Vector3(0.0, 0.0, 1.0)
+	var best_road_y: float = 0.0
+	var best_seg: Dictionary = {}
+
+	for seg in _road_segments:
+		if not bool(seg.get("allow_recovery", true)):
+			continue
+		var seg_center: Vector3 = seg["center"]
+		var seg_forward: Vector3 = seg["forward"]
+		var seg_length: float = float(seg["length"])
+		var half_l: float = seg_length * 0.5
+		var road_type: String = str(seg.get("road_type", "road"))
+		var end_margin: float = 0.0 if road_type == "curve" else minf(2.0, half_l * 0.25)
+		var usable_half_l: float = maxf(half_l - end_margin, 0.0)
+
+		var rel := Vector3(world_pos.x - seg_center.x, 0.0, world_pos.z - seg_center.z)
+		var proj_long: float = clampf(rel.dot(seg_forward), -usable_half_l, usable_half_l)
+		var t: float = clampf((proj_long + half_l) / maxf(seg_length, 0.001), 0.0, 1.0)
+		var surface_y: float = lerpf(float(seg["y_start"]), float(seg["y_end"]), t)
+		var pt := Vector3(seg_center.x, 0.0, seg_center.z) + seg_forward * proj_long
+		pt.y = surface_y
+
+		var dx: float = world_pos.x - pt.x
+		var dz: float = world_pos.z - pt.z
+		var dist_sq: float = dx * dx + dz * dz
+		# 幹線・ループ道路をアプローチよりわずかに優先
+		var priority_penalty: float = 16.0 if road_type == "approach" else 0.0
+		var effective_dist_sq: float = dist_sq + priority_penalty
+
+		if not best_found or effective_dist_sq < best_dist_sq:
+			best_found = true
+			best_dist_sq = effective_dist_sq
+			best_center = pt
+			best_forward = seg_forward
+			if has_pref_fwd and best_forward.dot(pref_fwd) < 0.0:
+				best_forward = -best_forward
+			best_road_y = surface_y
+			best_seg = seg
+
+	if not best_found:
+		return {"found": false}
+
+	return {
+		"found": true,
+		"road_center": best_center,
+		"road_forward": best_forward,
+		"road_y": best_road_y,
+		"segment_name": str(best_seg.get("name", "")),
+		"road_type": str(best_seg.get("road_type", "road")),
+		"lane_count": int(best_seg.get("lane_count", 2)),
+		"road_width": float(best_seg.get("width", 10.0)),
+		"distance_m": Vector2(world_pos.x - best_center.x, world_pos.z - best_center.z).length(),
 	}
 
 
 func get_road_segment_count() -> int:
 	return _road_segments.size()
+
+
+func get_road_segments() -> Array[Dictionary]:
+	return _road_segments.duplicate(true)
+
+
+func set_road_debug_overlay_visible(visible_state: bool) -> void:
+	_road_debug_overlay_visible = visible_state
+	if _road_debug_overlay_root != null:
+		_road_debug_overlay_root.visible = visible_state
+
+
+func toggle_road_debug_overlay() -> bool:
+	set_road_debug_overlay_visible(not _road_debug_overlay_visible)
+	return _road_debug_overlay_visible
+
+
+func is_road_debug_overlay_visible() -> bool:
+	return _road_debug_overlay_visible
 
 
 func _register_road_segment(
@@ -143,21 +265,95 @@ func _register_road_segment(
 	length: float,
 	yaw_deg: float,
 	y_start: float = 0.0,
-	y_end: float = 0.0
+	y_end: float = 0.0,
+	road_type: String = "arterial",
+	surface_type: String = "asphalt",
+	speed_limit_kmh: int = 50,
+	lane_count: int = 2,
+	allow_recovery: bool = true
 ) -> void:
 	var yaw_rad: float = deg_to_rad(yaw_deg)
 	var forward := Vector3(sin(yaw_rad), 0.0, cos(yaw_rad)).normalized()
 	var right := Vector3(cos(yaw_rad), 0.0, -sin(yaw_rad)).normalized()
 	_road_segments.append({
+		"id": seg_name,
 		"name": seg_name,
+		"road_type": road_type,
+		"surface_type": surface_type,
+		"speed_limit_kmh": speed_limit_kmh,
+		"lane_count": lane_count,
+		"bidirectional": lane_count >= 2,
+		"allow_recovery": allow_recovery,
 		"center": Vector3(center.x, (y_start + y_end) * 0.5, center.z),
 		"width": width,
 		"length": length,
 		"forward": forward,
 		"right": right,
+		"yaw_deg": yaw_deg,
 		"y_start": y_start,
 		"y_end": y_end,
 	})
+
+
+func _build_road_debug_overlay(parent: Node3D) -> void:
+	var overlay := Node3D.new()
+	overlay.name = "RoadDebugOverlay"
+	overlay.visible = _road_debug_overlay_visible
+	parent.add_child(overlay)
+	_road_debug_overlay_root = overlay
+
+	var mat_fill_main := StandardMaterial3D.new()
+	mat_fill_main.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_fill_main.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_fill_main.albedo_color = Color(0.10, 0.88, 0.72, 0.28)
+	mat_fill_main.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var mat_fill_approach := StandardMaterial3D.new()
+	mat_fill_approach.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_fill_approach.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_fill_approach.albedo_color = Color(0.24, 0.72, 1.0, 0.28)
+	mat_fill_approach.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var mat_border := StandardMaterial3D.new()
+	mat_border.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_border.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_border.albedo_color = Color(0.22, 1.0, 0.86, 0.80)
+
+	var mat_centerline := StandardMaterial3D.new()
+	mat_centerline.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat_centerline.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat_centerline.albedo_color = Color(1.0, 0.90, 0.20, 0.85)
+
+	for i in range(_road_segments.size()):
+		var seg: Dictionary = _road_segments[i]
+		var seg_center: Vector3 = seg["center"]
+		var seg_w: float = float(seg["width"])
+		var seg_l: float = float(seg["length"])
+		var yaw_deg: float = float(seg.get("yaw_deg", 0.0))
+		var y_start: float = float(seg["y_start"])
+		var y_end: float = float(seg["y_end"])
+		var dy: float = y_end - y_start
+		var slope_len: float = sqrt(seg_l * seg_l + dy * dy)
+		var pitch_rad: float = -atan2(dy, maxf(seg_l, 0.001))
+		var road_type: String = str(seg.get("road_type", "arterial"))
+
+		var seg_node := Node3D.new()
+		seg_node.name = "DebugSeg_%d" % i
+		seg_node.position = Vector3(seg_center.x, seg_center.y + 0.06, seg_center.z)
+		seg_node.rotation = Vector3(pitch_rad, deg_to_rad(yaw_deg), 0.0)
+		overlay.add_child(seg_node)
+
+		var fill_mat: StandardMaterial3D = mat_fill_approach if road_type == "approach" else mat_fill_main
+		var fill_mesh := _add_visual_box(seg_node, "Fill", Vector3(seg_w, 0.02, slope_len), Vector3.ZERO, fill_mat)
+		fill_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+		var edge_x: float = seg_w * 0.5 - 0.06
+		var edge_l := _add_visual_box(seg_node, "BorderL", Vector3(0.12, 0.03, slope_len), Vector3(edge_x, 0.015, 0.0), mat_border)
+		var edge_r := _add_visual_box(seg_node, "BorderR", Vector3(0.12, 0.03, slope_len), Vector3(-edge_x, 0.015, 0.0), mat_border)
+		var center_strip := _add_visual_box(seg_node, "CenterLine", Vector3(0.12, 0.03, slope_len), Vector3(0.0, 0.02, 0.0), mat_centerline)
+		edge_l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		edge_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		center_strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _init_materials() -> void:
@@ -232,9 +428,9 @@ func _build_road_network(parent: Node3D) -> void:
 
 	# 3. 東側ループ道路（カーブ検証用）
 	# 東側の南北ストレート (x = 100, z = -40..50)
-	_add_road_strip(roads, "EastStraight", Vector3(100.0, 0.0, 5.0), 9.0, 90.0, 0.0, true)
+	_add_road_strip(roads, "EastStraight", Vector3(100.0, 0.0, 5.0), 9.0, 90.0, 0.0, true, "loop", 50)
 	# 南側の東西ストレート (z = -70, x = 30..70)
-	_add_road_strip(roads, "SouthConnector", Vector3(50.0, 0.0, -70.0), 9.0, 40.0, 90.0, true)
+	_add_road_strip(roads, "SouthConnector", Vector3(50.0, 0.0, -70.0), 9.0, 40.0, 90.0, true, "loop", 40)
 
 	# 滑らかな 90 度カーブ 3 箇所（セグメント分割で再利用可能なカーブ生成）
 	# 北東カーブ: 中心 (70, 0, 50), 半径 30m, 0° -> 90°
@@ -271,7 +467,7 @@ func _build_parking_lot(parent: Node3D) -> void:
 	# 駐車場舗装 (28m x 36m) + 道路接続エプロン
 	_add_visual_box(parking, "ParkingSurface", Vector3(28.0, 0.02, 36.0), lot_center + Vector3(0.0, 0.01, 0.0), _mat_asphalt)
 	_add_visual_box(parking, "ParkingEntrance", Vector3(10.0, 0.02, 12.0), Vector3(-9.0, 0.01, 6.0), _mat_asphalt)
-	_register_road_segment("ParkingEntrance", Vector3(-9.0, 0.0, 6.0), 12.0, 10.0, 90.0, 0.0, 0.0)
+	_register_road_segment("ParkingEntrance", Vector3(-9.0, 0.0, 6.0), 12.0, 10.0, 90.0, 0.0, 0.0, "approach", "asphalt", 20, 1, true)
 
 	# 駐車枠白線（6台分）と車止め（衝突あり）
 	for i in range(6):
@@ -295,7 +491,7 @@ func _build_gentle_slope_course(parent: Node3D) -> void:
 	var base_x: float = -68.0
 
 	# 東西幹線(z=80)から坂道へ繋ぐ接続路
-	_add_road_strip(slope_root, "SlopeAccessNorth", Vector3(base_x, 0.0, 72.5), 10.0, 18.0, 0.0, false)
+	_add_road_strip(slope_root, "SlopeAccessNorth", Vector3(base_x, 0.0, 72.5), 10.0, 18.0, 0.0, false, "slope", 40)
 
 	# 上りスロープ (z = -35 -> +10)
 	var up_ramp := _add_static_box(
@@ -306,7 +502,7 @@ func _build_gentle_slope_course(parent: Node3D) -> void:
 		_mat_asphalt
 	)
 	up_ramp.rotation.x = -slope_angle_rad
-	_register_road_segment("RampUp", Vector3(base_x, 0.0, -12.5), road_w, ramp_len, 0.0, 0.0, peak_h)
+	_register_road_segment("RampUp", Vector3(base_x, 0.0, -12.5), road_w, ramp_len, 0.0, 0.0, peak_h, "slope", "asphalt", 40, 2, true)
 
 	# 高台フラット部 (z = +10 -> +36, y = 4.5m)
 	_add_static_box(
@@ -316,7 +512,7 @@ func _build_gentle_slope_course(parent: Node3D) -> void:
 		Vector3(base_x, peak_h - 0.25, 23.0),
 		_mat_asphalt
 	)
-	_register_road_segment("SlopePlateau", Vector3(base_x, peak_h, 23.0), road_w, 26.0, 0.0, peak_h, peak_h)
+	_register_road_segment("SlopePlateau", Vector3(base_x, peak_h, 23.0), road_w, 26.0, 0.0, peak_h, peak_h, "slope", "asphalt", 40, 2, true)
 
 	# 下りスロープ (z = +36 -> +81) — 少し手前までにして z=80 道路に自然接続
 	var down_ramp := _add_static_box(
@@ -327,7 +523,7 @@ func _build_gentle_slope_course(parent: Node3D) -> void:
 		_mat_asphalt
 	)
 	down_ramp.rotation.x = slope_angle_rad
-	_register_road_segment("RampDown", Vector3(base_x, 0.0, 58.5), road_w, ramp_len, 0.0, peak_h, 0.0)
+	_register_road_segment("RampDown", Vector3(base_x, 0.0, 58.5), road_w, ramp_len, 0.0, peak_h, 0.0, "slope", "asphalt", 40, 2, true)
 
 	# 高台の両脇ガードレール（転落防止・衝突判定あり）
 	_add_static_box(slope_root, "PlateauGuardL", Vector3(0.3, 0.9, 26.0), Vector3(base_x - road_w * 0.5, peak_h + 0.45, 23.0), _mat_guardrail)
@@ -391,8 +587,10 @@ func _build_fuel_station(parent: Node3D) -> void:
 	_add_visual_box(station, "StationApron", Vector3(22.0, 0.02, 22.0), Vector3(0.0, 0.01, 0.0), _mat_concrete)
 	# MainNorthSouth (x = +5) からの接続アプローチ (x = 5..11, z = 52..68)
 	_add_visual_box(station, "ApproachWest", Vector3(6.2, 0.02, 16.0), Vector3(-14.0, 0.01, 2.0), _mat_asphalt)
+	_register_road_segment("StationApproachWest", Vector3(8.0, 0.0, 60.0), 16.0, 6.2, 90.0, 0.0, 0.0, "approach", "asphalt", 20, 1, true)
 	# MainEastWest (z = 75) からの接続アプローチ (x = 14..26, z = 69..75)
 	_add_visual_box(station, "ApproachNorth", Vector3(12.0, 0.02, 6.2), Vector3(-2.0, 0.01, 14.0), _mat_asphalt)
+	_register_road_segment("StationApproachNorth", Vector3(20.0, 0.0, 72.0), 12.0, 6.2, 0.0, 0.0, 0.0, "approach", "asphalt", 20, 1, true)
 
 	# 2. 給油レーン路面マーカー（西レーン x=-2.7 / 東レーン x=+2.7）
 	for lane_idx in range(2):
@@ -561,13 +759,25 @@ func _add_station_omni_light(parent: Node3D, node_name: String, pos: Vector3, co
 ## 再利用可能なプリミティブ生成ヘルパー
 ## -----------------------------------------------------------------------------
 
-func _add_road_strip(parent: Node3D, node_name: String, center: Vector3, width: float, length: float, yaw_deg: float, with_center_dashes: bool) -> Node3D:
+func _add_road_strip(
+	parent: Node3D,
+	node_name: String,
+	center: Vector3,
+	width: float,
+	length: float,
+	yaw_deg: float,
+	with_center_dashes: bool,
+	road_type: String = "arterial",
+	speed_limit_kmh: int = 50,
+	segment_label: String = ""
+) -> Node3D:
 	var road := Node3D.new()
 	road.name = node_name
 	road.position = center
 	road.rotation_degrees.y = yaw_deg
 	parent.add_child(road)
-	_register_road_segment(node_name, center, width, length, yaw_deg, center.y, center.y)
+	var reg_name: String = segment_label if segment_label != "" else node_name
+	_register_road_segment(reg_name, center, width, length, yaw_deg, center.y, center.y, road_type, "asphalt", speed_limit_kmh, 2, true)
 
 	# 路面（視覚レイヤー：地面との Z-fighting を避けるため y = 0.01）
 	_add_visual_box(road, "Surface", Vector3(width, 0.02, length), Vector3(0.0, 0.01, 0.0), _mat_asphalt)
@@ -612,7 +822,7 @@ func _add_curved_road(parent: Node3D, node_name: String, pivot: Vector3, radius:
 		# 接線方向に向ける
 		var tangent := Vector3(-sin(a_mid), 0.0, cos(a_mid))
 		var yaw_deg: float = rad_to_deg(atan2(tangent.x, tangent.z))
-		_add_road_strip(curve_root, "Seg_%d" % i, seg_pos, width, seg_len, yaw_deg, false)
+		_add_road_strip(curve_root, "Seg_%d" % i, seg_pos, width, seg_len, yaw_deg, false, "curve", 40, "%s/Seg_%d" % [node_name, i])
 
 
 func _add_lamp_post(parent: Node3D, node_name: String, pos: Vector3) -> void:

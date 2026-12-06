@@ -19,7 +19,13 @@ const ENGINE_INTERLOCK_MAX_SPEED_MPS: float = 0.3
 const ENGINE_START_MIN_BRAKE_INPUT: float = 0.05
 ## 道路復帰チェックポイント判定・安全クリアランス定数
 const ROAD_CHECKPOINT_MAX_TILT_DEG: float = 18.0
+const ROAD_CHECKPOINT_MIN_LATERAL_MARGIN_M: float = 1.1
+const ROAD_CHECKPOINT_MIN_LONGITUDINAL_MARGIN_M: float = 1.5
 const ROAD_RECOVERY_CLEARANCE_Y: float = 0.08
+## パーキングブレーキ静止摩擦保持（停車時のみ作動・走行中の瞬間停止禁止）
+const PB_STATIC_HOLD_ENTER_SPEED_MPS: float = 0.35
+const PB_STATIC_HOLD_BREAKAWAY_SPEED_MPS: float = 1.50
+const PB_STATIC_HOLD_MAX_SLOPE_COS: float = 0.94
 ## セーブ復元時の安全位置クランプ範囲（テストワールド 440x440m 基準）
 const SAFE_WORLD_HALF_EXTENT_M: float = 210.0
 const SAFE_MIN_Y_M: float = 0.25
@@ -54,6 +60,15 @@ var _world_builder: TestWorldBuilder
 var _spawn_transform: Transform3D
 var _has_safe_road_checkpoint: bool = false
 var _last_safe_road_transform: Transform3D = Transform3D.IDENTITY
+var _last_safe_road_segment_name: String = ""
+var _last_safe_road_forward: Vector3 = Vector3(0.0, 0.0, 1.0)
+var _last_reset_pos: Vector3 = Vector3.ZERO
+var _last_reset_reason_key: String = ""
+var _last_reset_verified_on_road: bool = false
+var _pending_teleport_frames: int = 0
+var _pending_teleport_xform: Transform3D = Transform3D.IDENTITY
+var _pb_static_hold_active: bool = false
+var _pb_hold_anchor_pos: Vector3 = Vector3.ZERO
 var _current_steer_rad: float = 0.0
 var _last_input_state: VehicleInputState = VehicleInputState.new()
 
@@ -177,6 +192,67 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_hazard()
 
 
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if _pending_teleport_frames > 0:
+		state.transform = _pending_teleport_xform
+		state.linear_velocity = Vector3.ZERO
+		state.angular_velocity = Vector3.ZERO
+		_pending_teleport_frames -= 1
+		_pb_static_hold_active = false
+		return
+
+	_apply_parking_brake_hold_in_integrator(state)
+
+
+func _apply_parking_brake_hold_in_integrator(state: PhysicsDirectBodyState3D) -> void:
+	if not _is_handbrake_active:
+		_pb_static_hold_active = false
+		return
+
+	var up_dir: Vector3 = state.transform.basis.y.normalized()
+	var fwd_dir: Vector3 = state.transform.basis.z.normalized()
+	var right_dir: Vector3 = state.transform.basis.x.normalized()
+
+	var can_hold: bool = (
+		get_grounded_wheel_count() >= 2
+		and up_dir.dot(Vector3.UP) >= PB_STATIC_HOLD_MAX_SLOPE_COS
+	)
+	if not can_hold:
+		_pb_static_hold_active = false
+		return
+
+	var v_normal: float = state.linear_velocity.dot(up_dir)
+	var v_tangent: Vector3 = state.linear_velocity - up_dir * v_normal
+	var tangent_speed: float = v_tangent.length()
+
+	if not _pb_static_hold_active:
+		# 走行中に PB ON にした場合は通常の制動力で自然減速させ、低速域でのみ静止摩擦ロックへ移行
+		if tangent_speed <= PB_STATIC_HOLD_ENTER_SPEED_MPS:
+			_pb_static_hold_active = true
+			_pb_hold_anchor_pos = state.transform.origin
+		else:
+			return
+	elif tangent_speed >= PB_STATIC_HOLD_BREAKAWAY_SPEED_MPS:
+		_pb_static_hold_active = false
+		return
+
+	# 静止摩擦ロック相当: サスペンションの上下・ピッチ/ロール沈み込みは維持しつつ路面接線方向の微速移動とヨーのみ拘束
+	var pos_err: Vector3 = state.transform.origin - _pb_hold_anchor_pos
+	var err_fwd: float = pos_err.dot(fwd_dir)
+	var err_right: float = pos_err.dot(right_dir)
+	if absf(err_fwd) > 0.15 or absf(err_right) > 0.15:
+		_pb_hold_anchor_pos = state.transform.origin
+		err_fwd = 0.0
+		err_right = 0.0
+
+	var step_dt: float = maxf(state.step, 1.0 / 120.0)
+	var gain: float = minf((1.0 / step_dt) * 0.35, 18.0)
+	var hold_vel: Vector3 = (fwd_dir * (-err_fwd) + right_dir * (-err_right)) * gain
+	state.linear_velocity = up_dir * v_normal + hold_vel
+	var w_up: float = state.angular_velocity.dot(up_dir)
+	state.angular_velocity -= up_dir * w_up
+
+
 func _physics_process(delta: float) -> void:
 	if delta <= 0.0:
 		return
@@ -189,7 +265,11 @@ func _physics_process(delta: float) -> void:
 	_apply_anti_roll_stabilizer()
 	_update_stationary_state(input_state)
 	_update_safe_road_checkpoint()
-	var step_distance_m: float = _update_trip_meter()
+	var step_distance_m: float = 0.0
+	if _pending_teleport_frames > 0:
+		_last_position = global_position
+	else:
+		step_distance_m = _update_trip_meter()
 	_update_fuel_system(input_state, delta, step_distance_m)
 	_update_lights(delta)
 
@@ -317,6 +397,9 @@ func _update_powertrain_and_drivetrain(input_state: VehicleInputState, delta: fl
 		applied_brake = maxf(applied_brake, specs.handbrake_force)
 	if transmission.is_parking_locked() or _is_refueling_locked:
 		applied_brake = maxf(applied_brake, specs.parking_lock_force)
+	# 静止摩擦保持（PB 停車ロック）またはテレポート同期中は VehicleWheel3D.brake の微速オーバーシュート振動を抑止
+	if _pb_static_hold_active or _pending_teleport_frames > 0:
+		applied_brake = 0.0
 
 	# 4. 駆動力とエンジンブレーキの適用
 	var applied_engine_force: float = 0.0
@@ -436,9 +519,9 @@ func _sync_visuals() -> void:
 
 
 func _update_safe_road_checkpoint() -> void:
-	if _world_builder == null:
+	if _world_builder == null or _pending_teleport_frames > 0:
 		return
-	# 走行中かつ 4 輪接地・非横転・傾き 18 度未満・道路上のときのみ最新安全復帰地点を記録
+	# 走行中かつ 4 輪接地・非横転・傾き 18 度未満・道路内側マージン内のときのみ最新安全復帰地点を記録
 	if _is_stationary:
 		return
 	if get_grounded_wheel_count() < 4:
@@ -449,14 +532,53 @@ func _update_safe_road_checkpoint() -> void:
 	if tilt_deg >= ROAD_CHECKPOINT_MAX_TILT_DEG:
 		return
 
-	var surface: Dictionary = _world_builder.query_road_surface(global_position)
+	var veh_fwd: Vector3 = get_forward_direction()
+	var surface: Dictionary = _world_builder.query_road_surface(global_position, veh_fwd)
 	if not bool(surface.get("on_road", false)):
+		return
+	if not bool(surface.get("allow_recovery", true)):
+		return
+
+	# 道路端ギリギリ（脱輪直前）や道路終端での危険な記録を防止
+	var lat_margin: float = float(surface.get("lateral_margin_m", 0.0))
+	var long_margin: float = float(surface.get("longitudinal_margin_m", 0.0))
+	var road_type: String = str(surface.get("road_type", ""))
+	if lat_margin < ROAD_CHECKPOINT_MIN_LATERAL_MARGIN_M:
+		return
+	if road_type != "curve" and long_margin < ROAD_CHECKPOINT_MIN_LONGITUDINAL_MARGIN_M:
 		return
 
 	var road_center: Vector3 = surface.get("road_center", global_position)
 	var road_forward: Vector3 = surface.get("road_forward", Vector3(0.0, 0.0, 1.0))
 	var road_y: float = float(surface.get("road_y", 0.0))
+	var lane_count: int = int(surface.get("lane_count", 1))
+	var road_width: float = float(surface.get("road_width", 0.0))
 
+	var candidate_xform: Transform3D = _build_lane_aligned_transform(
+		road_center,
+		road_forward,
+		road_y,
+		veh_fwd,
+		lane_count,
+		road_width
+	)
+	if not _world_builder.is_on_road(candidate_xform.origin):
+		return
+
+	_last_safe_road_transform = candidate_xform
+	_last_safe_road_segment_name = str(surface.get("segment_name", ""))
+	_last_safe_road_forward = candidate_xform.basis.z.normalized()
+	_has_safe_road_checkpoint = true
+
+
+func _build_lane_aligned_transform(
+	road_center: Vector3,
+	road_forward: Vector3,
+	road_y: float,
+	preferred_forward: Vector3,
+	lane_count: int,
+	road_width: float
+) -> Transform3D:
 	var horiz_road_fwd := Vector3(road_forward.x, 0.0, road_forward.z)
 	if horiz_road_fwd.length_squared() < 0.0001:
 		horiz_road_fwd = Vector3(0.0, 0.0, 1.0)
@@ -464,16 +586,23 @@ func _update_safe_road_checkpoint() -> void:
 		horiz_road_fwd = horiz_road_fwd.normalized()
 
 	# 道路進行方向ベクトルを車両の走行向きに合わせて正負整合させる
-	var veh_fwd: Vector3 = get_forward_direction()
-	var horiz_veh_fwd := Vector3(veh_fwd.x, 0.0, veh_fwd.z)
-	if horiz_veh_fwd.length_squared() > 0.0001 and horiz_veh_fwd.normalized().dot(horiz_road_fwd) < 0.0:
+	var horiz_pref_fwd := Vector3(preferred_forward.x, 0.0, preferred_forward.z)
+	if horiz_pref_fwd.length_squared() > 0.0001 and horiz_pref_fwd.normalized().dot(horiz_road_fwd) < 0.0:
 		horiz_road_fwd = -horiz_road_fwd
 
 	var target_yaw: float = atan2(horiz_road_fwd.x, horiz_road_fwd.z)
 	var level_basis: Basis = Basis.from_euler(Vector3(0.0, target_yaw, 0.0)).orthonormalized()
+
 	var target_pos := Vector3(road_center.x, road_y + ROAD_RECOVERY_CLEARANCE_Y, road_center.z)
-	_last_safe_road_transform = Transform3D(level_basis, target_pos)
-	_has_safe_road_checkpoint = true
+	# 対面 2 車線道路では日本仕様（左側通行・右ハンドル）に基づき進行方向の左側車線中央へ寄せて反対車線復帰を防止
+	if lane_count >= 2 and road_width >= 8.0:
+		var left_vec: Vector3 = Vector3.UP.cross(horiz_road_fwd).normalized()
+		var lane_offset: float = clampf(road_width * 0.22, 1.4, 2.2)
+		var lane_pos: Vector3 = target_pos + left_vec * lane_offset
+		if _world_builder == null or _world_builder.is_on_road(lane_pos):
+			target_pos = lane_pos
+
+	return Transform3D(level_basis, target_pos)
 
 
 func _update_trip_meter() -> float:
@@ -505,6 +634,8 @@ func toggle_parking_brake() -> bool:
 func set_parking_brake_engaged(engaged: bool) -> void:
 	var changed: bool = _is_handbrake_active != engaged
 	_is_handbrake_active = engaged
+	if not engaged:
+		_pb_static_hold_active = false
 	_last_input_state.handbrake = engaged
 	if _input_handler != null:
 		_input_handler.sync_handbrake_state(engaged)
@@ -514,6 +645,10 @@ func set_parking_brake_engaged(engaged: bool) -> void:
 
 func is_parking_brake_engaged() -> bool:
 	return _is_handbrake_active
+
+
+func is_parking_brake_static_hold_active() -> bool:
+	return _pb_static_hold_active
 
 
 func _is_engine_interlock_stopped() -> bool:
@@ -810,20 +945,88 @@ func get_last_safe_road_transform() -> Transform3D:
 func clear_safe_road_checkpoint() -> void:
 	_has_safe_road_checkpoint = false
 	_last_safe_road_transform = Transform3D.IDENTITY
+	_last_safe_road_segment_name = ""
+	_last_safe_road_forward = Vector3(0.0, 0.0, 1.0)
 
 
 func set_spawn_transform(new_spawn: Transform3D) -> void:
 	_spawn_transform = new_spawn
 
 
-func reset_vehicle() -> void:
-	# 注意: 道路復帰リセットでは燃料残量・所持金は一切回復させない
-	var used_road_checkpoint: bool = _has_safe_road_checkpoint
-	var base_xform: Transform3D = _last_safe_road_transform if used_road_checkpoint else _spawn_transform
-	var recovery_xform: Transform3D = _compute_safe_recovery_transform(base_xform)
+func get_road_recovery_debug_state() -> Dictionary:
+	var cur_pos: Vector3 = global_position
+	var on_road_now: bool = false
+	var cur_seg_name: String = ""
+	var cur_road_fwd: Vector3 = _last_safe_road_forward if _has_safe_road_checkpoint else Vector3(0.0, 0.0, 1.0)
+	var overlay_vis: bool = false
+	if _world_builder != null:
+		var surf: Dictionary = _world_builder.query_road_surface(cur_pos, get_forward_direction())
+		on_road_now = bool(surf.get("on_road", false))
+		if on_road_now:
+			cur_seg_name = str(surf.get("segment_name", ""))
+			cur_road_fwd = surf.get("road_forward", cur_road_fwd)
+		if _world_builder.has_method("is_road_debug_overlay_visible"):
+			overlay_vis = bool(_world_builder.call("is_road_debug_overlay_visible"))
+	return {
+		"on_road": on_road_now,
+		"vehicle_pos": cur_pos,
+		"has_safe_checkpoint": _has_safe_road_checkpoint,
+		"safe_checkpoint_pos": _last_safe_road_transform.origin if _has_safe_road_checkpoint else Vector3.ZERO,
+		"safe_checkpoint_segment": _last_safe_road_segment_name,
+		"road_forward": cur_road_fwd,
+		"road_segment_name": cur_seg_name,
+		"last_reset_pos": _last_reset_pos,
+		"last_reset_reason_key": _last_reset_reason_key,
+		"last_reset_verified_on_road": _last_reset_verified_on_road,
+		"road_debug_overlay_visible": overlay_vis,
+	}
 
-	linear_velocity = Vector3.ZERO
-	angular_velocity = Vector3.ZERO
+
+func reset_vehicle() -> void:
+	# 注意: 道路復帰リセットでは燃料残量・所持金・ゲーム内時刻・走行距離は一切変更しない
+	var recovery_xform: Transform3D
+	var reason_key: String = "FEEDBACK_SPAWN_RESET_DONE"
+	var fallback_msg: String = "Reset to initial spawn"
+
+	if _has_safe_road_checkpoint:
+		var cp_candidate: Transform3D = _compute_safe_recovery_transform(_last_safe_road_transform)
+		var cp_valid: bool = (
+			(_world_builder == null or _world_builder.is_on_road(cp_candidate.origin))
+			and _is_recovery_transform_clear(cp_candidate)
+		)
+		if cp_valid:
+			recovery_xform = cp_candidate
+			reason_key = "FEEDBACK_ROAD_RECOVERY_DONE"
+			fallback_msg = "Recovered to safe road"
+		else:
+			# 記録済み地点が復帰不能（道路外/障害物干渉）の場合は最寄りの安全道路を探索
+			var nearest_ok: bool = false
+			if _world_builder != null and _world_builder.has_method("find_nearest_safe_road"):
+				var nearest: Dictionary = _world_builder.call("find_nearest_safe_road", global_position, get_forward_direction())
+				if bool(nearest.get("found", false)):
+					var nearest_base: Transform3D = _build_lane_aligned_transform(
+						nearest.get("road_center", Vector3.ZERO),
+						nearest.get("road_forward", Vector3(0.0, 0.0, 1.0)),
+						float(nearest.get("road_y", 0.0)),
+						get_forward_direction(),
+						int(nearest.get("lane_count", 2)),
+						float(nearest.get("road_width", 10.0))
+					)
+					var nearest_candidate: Transform3D = _compute_safe_recovery_transform(nearest_base)
+					if _world_builder.is_on_road(nearest_candidate.origin) and _is_recovery_transform_clear(nearest_candidate):
+						recovery_xform = nearest_candidate
+						reason_key = "FEEDBACK_ROAD_RECOVERY_FALLBACK_NEAREST"
+						fallback_msg = "Recovered to nearest safe road"
+						nearest_ok = true
+			if not nearest_ok:
+				recovery_xform = _compute_safe_recovery_transform(_spawn_transform)
+				reason_key = "FEEDBACK_SPAWN_RESET_DONE"
+				fallback_msg = "Reset to initial spawn"
+	else:
+		recovery_xform = _compute_safe_recovery_transform(_spawn_transform)
+		reason_key = "FEEDBACK_SPAWN_RESET_DONE"
+		fallback_msg = "Reset to initial spawn"
+
 	engine_force = 0.0
 	steering = 0.0
 	_current_steer_rad = 0.0
@@ -831,6 +1034,7 @@ func reset_vehicle() -> void:
 	_is_assist_brake_light_requested = false
 	_is_reversing = false
 	_is_stationary = true
+	_pb_static_hold_active = false
 
 	if transmission != null:
 		transmission.shift_position = TransmissionBase.ShiftPosition.P
@@ -841,25 +1045,79 @@ func reset_vehicle() -> void:
 			at.reset_shift_memory()
 
 	set_parking_brake_engaged(true)
-	var lock_force: float = specs.parking_lock_force if specs != null else 115.0
-	var pb_force: float = specs.handbrake_force if specs != null else 95.0
-	brake = maxf(lock_force, pb_force)
+	brake = 0.0
 
 	if _input_handler != null and not _input_handler.use_external_input:
 		_input_handler.reset_keyboard_throttle()
 
-	global_transform = recovery_xform
+	# Node3D と PhysicsServer3D の両方を即時同期し、次物理ステップでも巻き戻らないよう確定適用
+	_teleport_body_immediate(recovery_xform)
 	_last_position = global_position
-	sleeping = false
+
+	# 復帰後の実座標・物理サーバー座標・道路上判定を実検証してからメッセージを決定
+	var verified_on_road: bool = _verify_post_teleport_on_road(recovery_xform.origin)
+	_last_reset_pos = global_position
+	_last_reset_verified_on_road = verified_on_road
+	if not verified_on_road:
+		reason_key = "FEEDBACK_ROAD_RECOVERY_FAILED"
+		fallback_msg = "Road recovery verification failed"
+	_last_reset_reason_key = reason_key
 
 	_update_lights(0.0)
 	_sync_visuals()
-
-	if used_road_checkpoint:
-		_set_feedback_message("Recovered to safe road", 2.8, "FEEDBACK_ROAD_RECOVERY_DONE")
-	else:
-		_set_feedback_message("Reset to initial spawn", 2.8, "FEEDBACK_SPAWN_RESET_DONE")
+	_set_feedback_message(fallback_msg, 2.8, reason_key)
 	vehicle_reset_completed.emit()
+
+
+func _teleport_body_immediate(target_xform: Transform3D) -> void:
+	var clean_xform := Transform3D(target_xform.basis.orthonormalized(), target_xform.origin)
+	global_transform = clean_xform
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	if is_inside_tree():
+		var rid: RID = get_rid()
+		if rid.is_valid():
+			PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_TRANSFORM, clean_xform)
+			PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, Vector3.ZERO)
+			PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY, Vector3.ZERO)
+			PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_SLEEPING, false)
+	sleeping = false
+	_pb_static_hold_active = false
+	_pending_teleport_xform = clean_xform
+	_pending_teleport_frames = 1
+
+
+func _verify_post_teleport_on_road(expected_origin: Vector3) -> bool:
+	var node_pos: Vector3 = global_position
+	var phys_pos: Vector3 = node_pos
+	if is_inside_tree():
+		var rid: RID = get_rid()
+		if rid.is_valid():
+			var phys_xform: Variant = PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_TRANSFORM)
+			if phys_xform is Transform3D:
+				phys_pos = (phys_xform as Transform3D).origin
+	if node_pos.distance_to(expected_origin) > 0.25 or phys_pos.distance_to(expected_origin) > 0.25:
+		return false
+	if _world_builder != null:
+		return _world_builder.is_on_road(phys_pos)
+	return true
+
+
+func _is_recovery_transform_clear(xform: Transform3D) -> bool:
+	if not is_inside_tree() or get_world_3d() == null:
+		return true
+	var space_state: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space_state == null:
+		return true
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.55, 0.72, 3.70)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = shape
+	# 車体底面が坂道や路面に干渉しない高さ (+0.88m 中心、底面 +0.52m) で障害物のみ検査
+	query.transform = xform * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.88, 0.0))
+	query.exclude = [get_rid()]
+	var hits: Array[Dictionary] = space_state.intersect_shape(query, 1)
+	return hits.is_empty()
 
 
 func _compute_safe_recovery_transform(base_xform: Transform3D) -> Transform3D:
@@ -1003,9 +1261,8 @@ func apply_save_state(data: Dictionary) -> void:
 		if at != null:
 			at.reset_shift_memory()
 
-	global_transform = Transform3D(safe_basis, safe_pos)
+	_teleport_body_immediate(Transform3D(safe_basis, safe_pos))
 	_last_position = global_position
-	sleeping = false
 	_update_lights(0.0)
 	_sync_visuals()
 	headlights_changed.emit(_headlights_on)

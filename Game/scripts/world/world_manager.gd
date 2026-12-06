@@ -206,29 +206,47 @@ func _unhandled_input(event: InputEvent) -> void:
 	if hud != null and hud.is_settings_open():
 		return
 
-	if event.is_action_pressed("game_pause"):
+	if event.is_action_pressed("game_pause", false):
 		toggle_pause()
+		get_viewport().set_input_as_handled()
 		return
 
 	if get_tree().paused:
-		if event.is_action_pressed("ui_cancel_action"):
+		if event.is_action_pressed("ui_cancel_action", false) or event.is_action_pressed("ui_cancel", false):
 			toggle_pause()
+			get_viewport().set_input_as_handled()
 		return
 
-	if event.is_action_pressed("hud_debug_toggle"):
+	# 給油メニュー表示中は運転入力・ゲームパッド A（UI 決定と競合する refuel_menu）を遮断する
+	if hud != null and hud.is_refuel_menu_visible():
+		if event.is_action_pressed("ui_cancel_action", false) or event.is_action_pressed("ui_cancel", false):
+			handle_cancel_action()
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventKey and event.is_action_pressed("refuel_menu", false):
+			toggle_refuel_menu()
+			get_viewport().set_input_as_handled()
+			return
+		return
+
+	if event.is_action_pressed("hud_debug_toggle", false):
 		toggle_debug_hud()
+		get_viewport().set_input_as_handled()
 		return
 
-	if event.is_action_pressed("vehicle_reset"):
+	if event.is_action_pressed("vehicle_reset", false):
 		reset_player_vehicle()
+		get_viewport().set_input_as_handled()
 		return
 
-	if event.is_action_pressed("refuel_menu"):
+	if event.is_action_pressed("refuel_menu", false):
 		toggle_refuel_menu()
+		get_viewport().set_input_as_handled()
 		return
 
-	if event.is_action_pressed("ui_cancel_action"):
+	if event.is_action_pressed("ui_cancel_action", false):
 		handle_cancel_action()
+		get_viewport().set_input_as_handled()
 		return
 
 	# 開発用テストキー（通常プレイで押さない限り影響しない）
@@ -237,6 +255,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key_ev.pressed and not key_ev.echo:
 			var kc: Key = key_ev.keycode if key_ev.keycode != KEY_NONE else key_ev.physical_keycode
 			match kc:
+				KEY_F4:
+					toggle_road_debug_overlay()
 				KEY_F6:
 					dev_set_low_fuel()
 				KEY_F7:
@@ -272,6 +292,15 @@ func toggle_debug_hud() -> void:
 		return
 	var shown: bool = hud.toggle_debug_hud()
 	hud.show_dev_notice(tr("DEV_NOTICE_DEBUG_HUD_ON") if shown else tr("DEV_NOTICE_DEBUG_HUD_OFF"))
+
+
+func toggle_road_debug_overlay() -> bool:
+	if world_builder == null or not world_builder.has_method("toggle_road_debug_overlay"):
+		return false
+	var shown: bool = bool(world_builder.call("toggle_road_debug_overlay"))
+	if hud != null:
+		hud.show_dev_notice(tr("DEV_NOTICE_ROAD_OVERLAY_ON") if shown else tr("DEV_NOTICE_ROAD_OVERLAY_OFF"))
+	return shown
 
 
 func toggle_refuel_menu() -> void:
