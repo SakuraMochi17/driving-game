@@ -31,11 +31,12 @@ var _headlight_spot_r: SpotLight3D
 var _steering_wheel_pivot: Node3D
 var _has_high_mount_stop_mesh: bool = false
 var _is_built: bool = false
+var _raycast_wheel_entries: Array[Dictionary] = []
 
 
 func setup_visuals(
 	_vehicle_root: Node3D,
-	wheels: Array[VehicleWheel3D],
+	wheels: Array,
 	wheel_radius: float,
 	p_light_profile: VehicleLightProfile = null
 ) -> void:
@@ -89,6 +90,7 @@ func apply_light_state(light_state: Dictionary, steer_rad: float = 0.0) -> void:
 	if _steering_wheel_pivot != null:
 		# 前輪舵角に連動して簡易ステアリングホイールを回転させる
 		_steering_wheel_pivot.rotation.z = -steer_rad * 2.4
+	sync_wheel_visuals()
 
 
 func update_visuals(
@@ -350,7 +352,20 @@ func _build_simple_interior() -> void:
 	_add_box_to(_steering_wheel_pivot, "SteeringSpokeV", Vector3(0.026, 0.12, 0.022), Vector3(0.0, -0.06, 0.0), wheel_mat, LAYER_COMMON)
 
 
-func _build_wheel_meshes(wheels: Array[VehicleWheel3D], wheel_radius: float) -> void:
+func sync_wheel_visuals() -> void:
+	for entry in _raycast_wheel_entries:
+		var rw: RaycastWheelSuspension = entry.get("wheel", null) as RaycastWheelSuspension
+		var steer_pivot: Node3D = entry.get("steer_pivot", null) as Node3D
+		var spin_pivot: Node3D = entry.get("spin_pivot", null) as Node3D
+		if rw == null or not is_instance_valid(rw) or steer_pivot == null or spin_pivot == null:
+			continue
+		steer_pivot.position = Vector3(0.0, rw.hub_local_y - rw.position.y, 0.0)
+		steer_pivot.rotation = Vector3(0.0, rw.steer_angle_rad, 0.0)
+		spin_pivot.rotation = Vector3(rw.spin_angle_rad, 0.0, 0.0)
+
+
+func _build_wheel_meshes(wheels: Array, wheel_radius: float) -> void:
+	_raycast_wheel_entries.clear()
 	var tire_mat := StandardMaterial3D.new()
 	tire_mat.albedo_color = Color(0.1, 0.1, 0.11)
 	tire_mat.roughness = 0.88
@@ -364,44 +379,76 @@ func _build_wheel_meshes(wheels: Array[VehicleWheel3D], wheel_radius: float) -> 
 	spoke_mat.albedo_color = Color(0.25, 0.27, 0.3)
 	spoke_mat.roughness = 0.5
 
-	for wheel in wheels:
-		if wheel == null:
+	for wheel_var in wheels:
+		if wheel_var == null or not (wheel_var is Node3D):
 			continue
-		var wheel_visual := Node3D.new()
-		wheel_visual.name = "WheelMeshRoot"
-		wheel.add_child(wheel_visual)
+		var wheel_node := wheel_var as Node3D
+		var eff_radius: float = wheel_radius
+		var eff_width: float = 0.21
+		var mesh_parent: Node3D = null
+
+		if wheel_node is RaycastWheelSuspension:
+			var rw := wheel_node as RaycastWheelSuspension
+			if rw.wheel_radius_m > 0.05:
+				eff_radius = rw.wheel_radius_m
+			if rw.wheel_width_m > 0.05:
+				eff_width = rw.wheel_width_m
+			var steer_pivot := Node3D.new()
+			steer_pivot.name = "WheelMeshRoot"
+			steer_pivot.position = Vector3(0.0, rw.hub_local_y - rw.position.y, 0.0)
+			steer_pivot.rotation = Vector3(0.0, rw.steer_angle_rad, 0.0)
+			rw.add_child(steer_pivot)
+
+			var spin_pivot := Node3D.new()
+			spin_pivot.name = "WheelSpinPivot"
+			spin_pivot.rotation = Vector3(rw.spin_angle_rad, 0.0, 0.0)
+			steer_pivot.add_child(spin_pivot)
+			mesh_parent = spin_pivot
+			_raycast_wheel_entries.append({
+				"wheel": rw,
+				"steer_pivot": steer_pivot,
+				"spin_pivot": spin_pivot,
+			})
+		else:
+			var wheel_visual := Node3D.new()
+			wheel_visual.name = "WheelMeshRoot"
+			wheel_node.add_child(wheel_visual)
+			mesh_parent = wheel_visual
 
 		var tire := MeshInstance3D.new()
+		tire.name = "TireMesh"
 		var tire_mesh := CylinderMesh.new()
-		tire_mesh.top_radius = wheel_radius
-		tire_mesh.bottom_radius = wheel_radius
-		tire_mesh.height = 0.21
+		tire_mesh.top_radius = eff_radius
+		tire_mesh.bottom_radius = eff_radius
+		tire_mesh.height = eff_width
 		tire_mesh.radial_segments = 20
 		tire.mesh = tire_mesh
 		tire.material_override = tire_mat
 		tire.rotation_degrees = Vector3(0.0, 0.0, 90.0)
 		tire.layers = LAYER_COMMON
-		wheel_visual.add_child(tire)
+		mesh_parent.add_child(tire)
 
 		var rim := MeshInstance3D.new()
+		rim.name = "RimMesh"
 		var rim_mesh := CylinderMesh.new()
-		rim_mesh.top_radius = wheel_radius * 0.62
-		rim_mesh.bottom_radius = wheel_radius * 0.62
-		rim_mesh.height = 0.225
+		rim_mesh.top_radius = eff_radius * 0.62
+		rim_mesh.bottom_radius = eff_radius * 0.62
+		rim_mesh.height = eff_width + 0.015
 		rim_mesh.radial_segments = 16
 		rim.mesh = rim_mesh
 		rim.material_override = rim_mat
 		rim.rotation_degrees = Vector3(0.0, 0.0, 90.0)
 		rim.layers = LAYER_COMMON
-		wheel_visual.add_child(rim)
+		mesh_parent.add_child(rim)
 
 		var spoke := MeshInstance3D.new()
+		spoke.name = "SpokeMesh"
 		var spoke_mesh := BoxMesh.new()
-		spoke_mesh.size = Vector3(0.24, wheel_radius * 1.1, 0.05)
+		spoke_mesh.size = Vector3(eff_width + 0.03, eff_radius * 1.1, 0.05)
 		spoke.mesh = spoke_mesh
 		spoke.material_override = spoke_mat
 		spoke.layers = LAYER_COMMON
-		wheel_visual.add_child(spoke)
+		mesh_parent.add_child(spoke)
 
 
 func _add_headlight_spot(node_name: String, pos: Vector3) -> SpotLight3D:

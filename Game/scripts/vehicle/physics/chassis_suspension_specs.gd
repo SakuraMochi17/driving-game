@@ -125,6 +125,16 @@ enum TransmissionArchitecture {
 ## 後軸トーションビーム相当ロール剛性 k_arb,r [N/m]
 @export var arb_stiffness_rear_n_per_m: float = 3200.0
 
+@export_group("Safety Clamps & Validation")
+## 前軸バネ上荷重配分の安全クランプ下限 [無次元]
+@export var front_weight_fraction_min: float = 0.15
+## 前軸バネ上荷重配分の安全クランプ上限 [無次元]
+@export var front_weight_fraction_max: float = 0.85
+## 車体コライダー底面の最低地上高からの追加安全余白 [m]
+@export var collider_bottom_margin_m: float = 0.04
+## 極端な落下衝撃時のバンプストップ超過ストローク許容上限 [m]
+@export var max_bottoming_overshoot_m: float = 0.08
+
 
 ## -----------------------------------------------------------------------------
 ## 物理理論値・導出パラメータ計算 API（すべて SI 単位・厳密数式）
@@ -142,9 +152,51 @@ func get_wheelbase_m() -> float:
 	return maxf(wheel_front_z_m - wheel_rear_z_m, 0.5)
 
 
+func get_raw_front_weight_fraction() -> float:
+	# モーメント釣合い（未クランプ理論値）: F_front * L = m_s * g * (z_com - z_rear)
+	return (sprung_com_local_m.z - wheel_rear_z_m) / get_wheelbase_m()
+
+
 func get_front_weight_fraction() -> float:
-	# モーメント釣合い: F_front * L = m_s * g * (z_com - z_rear)
-	return clampf((sprung_com_local_m.z - wheel_rear_z_m) / get_wheelbase_m(), 0.15, 0.85)
+	var lo: float = clampf(minf(front_weight_fraction_min, front_weight_fraction_max), 0.01, 0.99)
+	var hi: float = clampf(maxf(front_weight_fraction_min, front_weight_fraction_max), lo, 0.99)
+	return clampf(get_raw_front_weight_fraction(), lo, hi)
+
+
+func validate_specs(emit_warnings: bool = false) -> PackedStringArray:
+	var warnings := PackedStringArray()
+	if front_weight_fraction_min > front_weight_fraction_max:
+		warnings.append("front_weight_fraction_min (%.3f) > front_weight_fraction_max (%.3f)" % [
+			front_weight_fraction_min, front_weight_fraction_max
+		])
+	var raw_fw: float = get_raw_front_weight_fraction()
+	var lo_fw: float = minf(front_weight_fraction_min, front_weight_fraction_max)
+	var hi_fw: float = maxf(front_weight_fraction_min, front_weight_fraction_max)
+	if raw_fw < lo_fw or raw_fw > hi_fw:
+		warnings.append("Raw front weight fraction (%.3f) is outside safety clamp range [%.3f, %.3f]" % [
+			raw_fw, lo_fw, hi_fw
+		])
+	if collider_bottom_margin_m < 0.0:
+		warnings.append("collider_bottom_margin_m (%.4f m) must be >= 0.0" % collider_bottom_margin_m)
+	if max_bottoming_overshoot_m < 0.0:
+		warnings.append("max_bottoming_overshoot_m (%.4f m) must be >= 0.0" % max_bottoming_overshoot_m)
+	var raw_sprung_kg: float = total_curb_mass_kg - get_total_unsprung_mass_kg()
+	if raw_sprung_kg < 100.0:
+		warnings.append("Sprung mass (%.1f kg) is below minimum 100.0 kg" % raw_sprung_kg)
+	if wheel_front_z_m - wheel_rear_z_m < 0.5:
+		warnings.append("Wheelbase (%.3f m) is below minimum 0.5 m" % (wheel_front_z_m - wheel_rear_z_m))
+	if bump_stop_start_travel_front_m > max_travel_front_m:
+		warnings.append("Front bump_stop_start_travel (%.3f m) exceeds max_travel_front_m (%.3f m)" % [
+			bump_stop_start_travel_front_m, max_travel_front_m
+		])
+	if bump_stop_start_travel_rear_m > max_travel_rear_m:
+		warnings.append("Rear bump_stop_start_travel (%.3f m) exceeds max_travel_rear_m (%.3f m)" % [
+			bump_stop_start_travel_rear_m, max_travel_rear_m
+		])
+	if emit_warnings:
+		for msg in warnings:
+			push_warning("ChassisSuspensionSpecs[%s]: %s" % [specs_id, msg])
+	return warnings
 
 
 func get_rear_weight_fraction() -> float:
@@ -221,13 +273,17 @@ func get_theoretical_roll_stiffness_nm_per_rad(include_arb: bool = true) -> floa
 	return k_springs + k_arb
 
 
-func get_theoretical_roll_gradient_deg_per_g(include_arb: bool = true, gravity_mps2: float = 9.8) -> float:
+func get_theoretical_roll_gradient_rad_per_g(include_arb: bool = true, gravity_mps2: float = 9.8) -> float:
 	var m_s: float = get_sprung_mass_kg()
 	var h_cg: float = maxf(sprung_com_local_m.y, 0.01)
 	var m_1g: float = m_s * gravity_mps2 * h_cg
 	var k_phi: float = get_theoretical_roll_stiffness_nm_per_rad(include_arb)
 	var denom: float = maxf(k_phi - m_1g, 1.0)
-	return rad_to_deg(m_1g / denom)
+	return m_1g / denom
+
+
+func get_theoretical_roll_gradient_deg_per_g(include_arb: bool = true, gravity_mps2: float = 9.8) -> float:
+	return rad_to_deg(get_theoretical_roll_gradient_rad_per_g(include_arb, gravity_mps2))
 
 
 func get_theoretical_pitch_stiffness_nm_per_rad() -> float:
@@ -236,13 +292,17 @@ func get_theoretical_pitch_stiffness_nm_per_rad() -> float:
 	return 2.0 * spring_stiffness_front_n_per_m * a_f * a_f + 2.0 * spring_stiffness_rear_n_per_m * a_r * a_r
 
 
-func get_theoretical_pitch_gradient_deg_per_g(gravity_mps2: float = 9.8) -> float:
+func get_theoretical_pitch_gradient_rad_per_g(gravity_mps2: float = 9.8) -> float:
 	var m_s: float = get_sprung_mass_kg()
 	var h_cg: float = maxf(sprung_com_local_m.y, 0.01)
 	var m_1g: float = m_s * gravity_mps2 * h_cg
 	var k_theta: float = get_theoretical_pitch_stiffness_nm_per_rad()
 	var denom: float = maxf(k_theta - m_1g, 1.0)
-	return rad_to_deg(m_1g / denom)
+	return m_1g / denom
+
+
+func get_theoretical_pitch_gradient_deg_per_g(gravity_mps2: float = 9.8) -> float:
+	return rad_to_deg(get_theoretical_pitch_gradient_rad_per_g(gravity_mps2))
 
 
 func get_effective_inertia_kg_m2() -> Vector3:

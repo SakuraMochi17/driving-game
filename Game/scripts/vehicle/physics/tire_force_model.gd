@@ -193,7 +193,7 @@ func evaluate_step(input: Dictionary) -> Dictionary:
 		var match_force := _rolling_impulse(v.x + rr * dt / _mass, momentum, brake * dt, inertia) / dt
 		var traction := caps.x * _curve(relaxed_slip_ratio, _specs.peak_slip_ratio)
 		force.x = rr + _passive_force(traction, match_force)
-		var side := -caps.y * _curve(relaxed_slip_angle_rad, deg_to_rad(_specs.peak_slip_angle_deg))
+		var side := -caps.y * _curve(relaxed_slip_angle_rad, _specs.get_peak_slip_angle_rad())
 		force.y = _passive_force(side, -v.y * _mass / dt)
 	# Vector2 は単精度。境界近傍で丸め誤差分だけ内側へ投影する。
 	var scale_factor := minf(1.0, 0.9999995 / maxf(_ellipse_use(force, caps), 0.000001))

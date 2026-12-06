@@ -36,6 +36,7 @@ func _ready() -> void:
 
 func apply_chassis_specs(new_specs: ChassisSuspensionSpecs) -> void:
 	chassis_specs = new_specs if new_specs != null else ChassisSuspensionSpecs.new()
+	chassis_specs.validate_specs(true)
 	_arb_enabled = chassis_specs.arb_enabled
 
 	# バネ上質量・重心・慣性テンソルを SI 諸元から直接設定（人工減衰 0）
@@ -68,8 +69,9 @@ func _ensure_body_collision() -> void:
 	var col_h: float = maxf(chassis_specs.body_height_m * 0.72, 0.5)
 	box.size = Vector3(chassis_specs.body_width_m, col_h, chassis_specs.body_length_m)
 	_body_collision.shape = box
-	# 底面が最低地上高 + 0.04m 以上に来るよう配置し、最大バンプ時でも平坦路面へ不当干渉させない
-	_body_collision.position = Vector3(0.0, chassis_specs.ground_clearance_m + 0.04 + col_h * 0.5, 0.0)
+	# 底面が最低地上高 + collider_bottom_margin_m 以上に来るよう配置し、最大バンプ時でも平坦路面へ不当干渉させない
+	var bottom_margin: float = maxf(chassis_specs.collider_bottom_margin_m, 0.0)
+	_body_collision.position = Vector3(0.0, chassis_specs.ground_clearance_m + bottom_margin + col_h * 0.5, 0.0)
 
 
 func _ensure_wheels() -> void:
@@ -410,14 +412,22 @@ func get_com_height_above_ground_m() -> float:
 	return com_y
 
 
-func get_roll_angle_deg() -> float:
+func get_roll_angle_rad() -> float:
 	var left_vec: Vector3 = global_transform.basis.x.normalized()
-	return rad_to_deg(asin(clampf(left_vec.dot(Vector3.UP), -1.0, 1.0)))
+	return asin(clampf(left_vec.dot(Vector3.UP), -1.0, 1.0))
+
+
+func get_roll_angle_deg() -> float:
+	return rad_to_deg(get_roll_angle_rad())
+
+
+func get_pitch_angle_rad() -> float:
+	var fwd_vec: Vector3 = global_transform.basis.z.normalized()
+	return asin(clampf(fwd_vec.dot(Vector3.UP), -1.0, 1.0))
 
 
 func get_pitch_angle_deg() -> float:
-	var fwd_vec: Vector3 = global_transform.basis.z.normalized()
-	return rad_to_deg(asin(clampf(fwd_vec.dot(Vector3.UP), -1.0, 1.0)))
+	return rad_to_deg(get_pitch_angle_rad())
 
 
 func get_gravity_mps2() -> float:
@@ -468,6 +478,8 @@ func get_telemetry() -> Dictionary:
 		"origin": global_position,
 		"com_world": get_com_world_position(),
 		"com_height_above_ground_m": get_com_height_above_ground_m(),
+		"pitch_rad": get_pitch_angle_rad(),
+		"roll_rad": get_roll_angle_rad(),
 		"pitch_deg": get_pitch_angle_deg(),
 		"roll_deg": get_roll_angle_deg(),
 		"grounded_wheels": get_grounded_wheel_count(),

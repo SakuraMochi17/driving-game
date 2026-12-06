@@ -5,7 +5,7 @@ extends SceneTree
 ##   godot --headless --fixed-fps 60 --path Game --script res://tests/phase8d_powertrain_test.gd
 
 const PROTOTYPE_SCENE_PATH := "res://scenes/prototypes/phase8d_powertrain_prototype.tscn"
-const V007_CAR_SCENE_PATH := "res://scenes/vehicles/compact_car.tscn"
+const V007_CAR_SCENE_PATH := "res://scenes/vehicles/compact_car_legacy_v007.tscn"
 const CHASSIS_SPECS_PATH := "res://resources/vehicles/kaze_compact_chassis_specs.tres"
 const TIRE_SPECS_PATH := "res://resources/vehicles/kaze_compact_tire_specs.tres"
 const PT_SPECS_PATH := "res://resources/vehicles/kaze_compact_powertrain_specs.tres"
@@ -532,7 +532,7 @@ func _test_d8_same_radius_same_latg_vs_v007(c_specs: ChassisSuspensionSpecs, t_s
 	# (b) v0.0.7 旧物理 (compact_car.tscn) を同一半径・同一横G で計測
 	var world_old := _make_world()
 	var old_packed := load(V007_CAR_SCENE_PATH) as PackedScene
-	var old_car := old_packed.instantiate() as VehicleController
+	var old_car := old_packed.instantiate() as LegacyVehicleControllerV007
 	old_car.position = Vector3(0.0, 0.05, 0.0)
 	world_old.add_child(old_car)
 	await _step_frames(40)

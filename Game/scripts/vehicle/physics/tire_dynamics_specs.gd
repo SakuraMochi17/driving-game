@@ -75,12 +75,25 @@ func get_service_brake_torque_nm(is_front: bool, brake_input: float) -> float:
 	return maxf(capacity, 0.0) * clampf(brake_input, 0.0, 1.0)
 
 
+func get_peak_slip_angle_rad() -> float:
+	return deg_to_rad(maxf(peak_slip_angle_deg, 0.000001))
+
+
+func get_max_steer_angle_rad() -> float:
+	return deg_to_rad(clampf(max_steer_angle_deg, 0.0, 89.0))
+
+
+func get_min_high_speed_steer_rad() -> float:
+	var limit: float = get_max_steer_angle_rad()
+	return clampf(deg_to_rad(maxf(min_high_speed_steer_deg, 0.0)), 0.0, limit)
+
+
 func compute_speed_sensitive_max_steer_rad(speed_mps: float, wheelbase_m: float) -> float:
-	var limit := deg_to_rad(clampf(max_steer_angle_deg, 0.0, 89.0))
+	var limit := get_max_steer_angle_rad()
 	if is_zero_approx(speed_mps):
 		return limit
 	var angle := atan2(maxf(target_max_lat_accel_mps2, 0.0) * maxf(wheelbase_m, 0.0), speed_mps * speed_mps)
-	return clampf(angle, deg_to_rad(clampf(min_high_speed_steer_deg, 0.0, rad_to_deg(limit))), limit)
+	return clampf(angle, get_min_high_speed_steer_rad(), limit)
 
 
 func compute_ackermann_angles_rad(center_steer_rad: float, wheelbase_m: float, track_front_m: float) -> Vector2:

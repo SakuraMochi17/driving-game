@@ -1,9 +1,12 @@
 class_name VehicleController
-extends VehicleBody3D
-## 車両物理制御（v0.0.7: パーキングブレーキトグル・エンジン始動/停止インターロック・道路復帰リセット・灯火類統合・キーボードアクセル改善）
-## 車両諸元(VehicleSpecs)・パワートレイン(PowertrainBase)・変速機(TransmissionBase)・
-## 燃料系(FuelSystem)・入力処理(VehicleInputHandler)・灯火制御(VehicleLightController)・
-## 表示処理(VehicleVisuals)・音声(VehicleAudioController)を分離する。
+extends RigidBody3D
+## 車両制御・ゲーム進行統合コントローラ（Phase 8-E: 新物理システム統合版）
+##
+## - 物理ステップ計算（4輪独立レイキャストサス・ARB・速度感応アッカーマン・TireForceModel 摩擦楕円/転がり抵抗/独立 FB/PB/P 保持・
+##   GasolineAtPowertrain トルコン/4AT 双方向結合・空気抵抗・微速距離積算）は `IntegratedVehiclePhysics` へ完全分離。
+## - 本クラスは公開 API 契約とゲーム進行（入力・始動/停止インターロック・クランキング遷移・シフトゲート/フィードバック・
+##   実パワートレイン連動燃料消費・給油ロック・灯火・車輪/サス視覚同期・エンジン音同期・道路復帰・セーブ/ロード互換）を担う。
+## - 旧 `GasolineEngine.step` および `AutomaticTransmission.update_gear` による二重駆動力・二重回転数計算は一切行わない。
 
 signal vehicle_reset_completed
 signal shift_feedback_changed(message: String)
@@ -13,27 +16,27 @@ signal parking_brake_changed(engaged: bool)
 ## 停車判定用ヒステリシスしきい値（水平速度 m/s）
 const STATIONARY_ENTER_SPEED_MPS: float = 0.18
 const STATIONARY_EXIT_SPEED_MPS: float = 0.32
-const TRIP_MIN_HORIZONTAL_STEP_M: float = 0.004
 ## エンジン始動・停止インターロックしきい値
 const ENGINE_INTERLOCK_MAX_SPEED_MPS: float = 0.3
 const ENGINE_START_MIN_BRAKE_INPUT: float = 0.05
-## 道路復帰チェックポイント判定・安全クリアランス定数
+## 道路復帰チェックポイント判定・1G 車高基準安全クリアランス定数（路面 y=0 で 1G 原点 y≈0.00m）
 const ROAD_CHECKPOINT_MAX_TILT_DEG: float = 18.0
 const ROAD_CHECKPOINT_MIN_LATERAL_MARGIN_M: float = 1.1
 const ROAD_CHECKPOINT_MIN_LONGITUDINAL_MARGIN_M: float = 1.5
-const ROAD_RECOVERY_CLEARANCE_Y: float = 0.08
-## パーキングブレーキ静止摩擦保持（停車時のみ作動・走行中の瞬間停止禁止）
-const PB_STATIC_HOLD_ENTER_SPEED_MPS: float = 0.35
-const PB_STATIC_HOLD_BREAKAWAY_SPEED_MPS: float = 1.50
-const PB_STATIC_HOLD_MAX_SLOPE_COS: float = 0.94
-## セーブ復元時の安全位置クランプ範囲（テストワールド 440x440m 基準）
+const ROAD_RECOVERY_CLEARANCE_Y: float = 0.015
+## セーブ復元時の安全位置クランプ範囲（テストワールド 440x440m 基準・旧 v0.0.7 セーブ互換接地）
 const SAFE_WORLD_HALF_EXTENT_M: float = 210.0
-const SAFE_MIN_Y_M: float = 0.25
+const SAFE_MIN_Y_M: float = 0.0
+const SAFE_RESTORE_CLEARANCE_Y: float = 0.015
 const SAFE_MAX_Y_M: float = 12.0
 
 @export var specs: VehicleSpecs
+@export var chassis_specs: ChassisSuspensionSpecs
+@export var tire_specs: TireDynamicsSpecs
+@export var powertrain_specs: PowertrainDrivetrainSpecs
 @export var light_profile: VehicleLightProfile
 @export var owned_vehicle_id: String = "owned_compact_01"
+@export_range(1, 8) var suspension_substeps: int = 1
 @export var input_handler_path: NodePath = NodePath("InputHandler")
 @export var visuals_path: NodePath = NodePath("Visuals")
 @export var audio_controller_path: NodePath = NodePath("AudioController")
@@ -41,22 +44,37 @@ const SAFE_MAX_Y_M: float = 12.0
 @onready var _input_handler: VehicleInputHandler = get_node_or_null(input_handler_path) as VehicleInputHandler
 @onready var _visuals: VehicleVisuals = get_node_or_null(visuals_path) as VehicleVisuals
 @onready var _audio_controller: VehicleAudioController = get_node_or_null(audio_controller_path) as VehicleAudioController
-
-@onready var _wheel_fl: VehicleWheel3D = get_node_or_null("WheelFL") as VehicleWheel3D
-@onready var _wheel_fr: VehicleWheel3D = get_node_or_null("WheelFR") as VehicleWheel3D
-@onready var _wheel_rl: VehicleWheel3D = get_node_or_null("WheelRL") as VehicleWheel3D
-@onready var _wheel_rr: VehicleWheel3D = get_node_or_null("WheelRR") as VehicleWheel3D
 @onready var _driver_seat_marker: Marker3D = get_node_or_null("DriverSeatMarker") as Marker3D
 @onready var _driver_camera_rig: Node3D = get_node_or_null("DriverSeatMarker/DriverCameraRig") as Node3D
 @onready var _driver_camera: Camera3D = get_node_or_null("DriverSeatMarker/DriverCameraRig/DriverCamera") as Camera3D
 @onready var _follow_anchor_marker: Marker3D = get_node_or_null("FollowAnchorMarker") as Marker3D
 
+## 旧 VehicleBody3D 互換プロパティ（外部テストのリセット・テレメトリ参照用、物理二重適用なし）
+var engine_force: float = 0.0
+var brake: float = 0.0
+var steering: float = 0.0:
+	set(value):
+		steering = value
+		if not _updating_compat_fields and is_zero_approx(value) and _physics != null:
+			_physics.reset_steering()
+
+## 状態参照互換アダプタ（step / update_gear は呼ばず、新物理の実状態を一方向ミラーリングする）
 var powertrain: PowertrainBase
 var transmission: TransmissionBase
 var fuel_system: FuelSystem
+
+var _physics: IntegratedVehiclePhysics
 var _light_controller: VehicleLightController
 var _world_builder: TestWorldBuilder
+var _updating_compat_fields: bool = false
+var _last_synced_at_gear: int = 0
 
+# 始動クランキング管理（STARTING ~0.4s -> RUNNING）
+var _ignition_state: PowertrainBase.IgnitionState = PowertrainBase.IgnitionState.OFF
+var _starter_timer: float = 0.0
+var _cranking_rpm: float = 0.0
+
+# 道路復帰・スポーン管理
 var _spawn_transform: Transform3D
 var _has_safe_road_checkpoint: bool = false
 var _last_safe_road_transform: Transform3D = Transform3D.IDENTITY
@@ -65,10 +83,7 @@ var _last_safe_road_forward: Vector3 = Vector3(0.0, 0.0, 1.0)
 var _last_reset_pos: Vector3 = Vector3.ZERO
 var _last_reset_reason_key: String = ""
 var _last_reset_verified_on_road: bool = false
-var _pending_teleport_frames: int = 0
-var _pending_teleport_xform: Transform3D = Transform3D.IDENTITY
-var _pb_static_hold_active: bool = false
-var _pb_hold_anchor_pos: Vector3 = Vector3.ZERO
+
 var _current_steer_rad: float = 0.0
 var _last_input_state: VehicleInputState = VehicleInputState.new()
 
@@ -82,11 +97,8 @@ var _high_mount_stop_on: bool = false
 var _reverse_light_on: bool = false
 var _headlights_on: bool = false
 
-# 停車判定・トリップ/オドメーター・シフト/燃料/給油通知・メニュー入力遮断
+# 停車判定・シフト/燃料/給油通知・メニュー入力遮断
 var _is_stationary: bool = true
-var _trip_distance_m: float = 0.0
-var _odometer_m: float = 0.0
-var _last_position: Vector3 = Vector3.ZERO
 var _shift_feedback_message: String = ""
 var _shift_feedback_key: String = ""
 var _shift_feedback_timer: float = 0.0
@@ -96,7 +108,21 @@ var _is_input_blocked: bool = false
 
 func _ready() -> void:
 	if specs == null:
+		specs = load("res://resources/vehicles/compact_gasoline_car.tres") as VehicleSpecs
+	if specs == null:
 		specs = VehicleSpecs.new()
+	if chassis_specs == null:
+		chassis_specs = load("res://resources/vehicles/kaze_compact_chassis_specs.tres") as ChassisSuspensionSpecs
+	if chassis_specs == null:
+		chassis_specs = ChassisSuspensionSpecs.new()
+	if tire_specs == null:
+		tire_specs = load("res://resources/vehicles/kaze_compact_tire_specs.tres") as TireDynamicsSpecs
+	if tire_specs == null:
+		tire_specs = TireDynamicsSpecs.new()
+	if powertrain_specs == null:
+		powertrain_specs = load("res://resources/vehicles/kaze_compact_powertrain_specs.tres") as PowertrainDrivetrainSpecs
+	if powertrain_specs == null:
+		powertrain_specs = PowertrainDrivetrainSpecs.new()
 
 	if light_profile == null and _visuals != null and _visuals.get("light_profile") is VehicleLightProfile:
 		light_profile = _visuals.get("light_profile") as VehicleLightProfile
@@ -107,15 +133,18 @@ func _ready() -> void:
 	_light_controller.configure(light_profile)
 
 	_spawn_transform = global_transform
-	_last_position = global_position
-	_init_powertrain_and_transmission()
-	_apply_specs_to_body()
+	_init_adapters_and_fuel()
+
+	_physics = IntegratedVehiclePhysics.new()
+	_physics.suspension_substeps = suspension_substeps
+	_physics.configure(self, chassis_specs, tire_specs, powertrain_specs)
+	_sync_adapters_from_physics(0.0)
 
 	if _visuals != null:
 		_visuals.setup_visuals(
 			self,
-			[_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr],
-			specs.wheel_radius_m,
+			_physics.get_wheels(),
+			chassis_specs.wheel_radius_m,
 			light_profile
 		)
 	if _audio_controller != null:
@@ -125,8 +154,8 @@ func _ready() -> void:
 	_sync_visuals()
 
 
-func _init_powertrain_and_transmission() -> void:
-	# 将来的に specs.powertrain_type / specs.transmission_type に応じて具体クラスを差し替え可能
+func _init_adapters_and_fuel() -> void:
+	# 互換状態保持用インスタンス（step / update_gear は絶対に呼ばない）
 	powertrain = GasolineEngine.new()
 	powertrain.configure(specs)
 
@@ -135,40 +164,9 @@ func _init_powertrain_and_transmission() -> void:
 
 	fuel_system = FuelSystem.new()
 	fuel_system.configure(specs)
-	# 初期状態: P レンジ、エンジン停止（OFF）、燃料満タン（40L）
-
-
-func _apply_specs_to_body() -> void:
-	mass = specs.mass_kg
-	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
-	linear_damp = specs.rolling_linear_damp
-
-	var all_wheels: Array[VehicleWheel3D] = [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]
-	for w in all_wheels:
-		if w != null:
-			w.wheel_radius = specs.wheel_radius_m
-
-	var front_traction: bool = (
-		specs.drivetrain == VehicleSpecs.DrivetrainType.FWD
-		or specs.drivetrain == VehicleSpecs.DrivetrainType.AWD
-	)
-	var rear_traction: bool = (
-		specs.drivetrain == VehicleSpecs.DrivetrainType.RWD
-		or specs.drivetrain == VehicleSpecs.DrivetrainType.AWD
-	)
-
-	if _wheel_fl != null:
-		_wheel_fl.use_as_steering = true
-		_wheel_fl.use_as_traction = front_traction
-	if _wheel_fr != null:
-		_wheel_fr.use_as_steering = true
-		_wheel_fr.use_as_traction = front_traction
-	if _wheel_rl != null:
-		_wheel_rl.use_as_steering = false
-		_wheel_rl.use_as_traction = rear_traction
-	if _wheel_rr != null:
-		_wheel_rr.use_as_steering = false
-		_wheel_rr.use_as_traction = rear_traction
+	_ignition_state = PowertrainBase.IgnitionState.OFF
+	_starter_timer = 0.0
+	_cranking_rpm = 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -193,84 +191,52 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
-	if _pending_teleport_frames > 0:
-		state.transform = _pending_teleport_xform
-		state.linear_velocity = Vector3.ZERO
-		state.angular_velocity = Vector3.ZERO
-		_pending_teleport_frames -= 1
-		_pb_static_hold_active = false
+	if _physics == null:
 		return
-
-	_apply_parking_brake_hold_in_integrator(state)
-
-
-func _apply_parking_brake_hold_in_integrator(state: PhysicsDirectBodyState3D) -> void:
-	if not _is_handbrake_active:
-		_pb_static_hold_active = false
-		return
-
-	var up_dir: Vector3 = state.transform.basis.y.normalized()
-	var fwd_dir: Vector3 = state.transform.basis.z.normalized()
-	var right_dir: Vector3 = state.transform.basis.x.normalized()
-
-	var can_hold: bool = (
-		get_grounded_wheel_count() >= 2
-		and up_dir.dot(Vector3.UP) >= PB_STATIC_HOLD_MAX_SLOPE_COS
-	)
-	if not can_hold:
-		_pb_static_hold_active = false
-		return
-
-	var v_normal: float = state.linear_velocity.dot(up_dir)
-	var v_tangent: Vector3 = state.linear_velocity - up_dir * v_normal
-	var tangent_speed: float = v_tangent.length()
-
-	if not _pb_static_hold_active:
-		# 走行中に PB ON にした場合は通常の制動力で自然減速させ、低速域でのみ静止摩擦ロックへ移行
-		if tangent_speed <= PB_STATIC_HOLD_ENTER_SPEED_MPS:
-			_pb_static_hold_active = true
-			_pb_hold_anchor_pos = state.transform.origin
-		else:
-			return
-	elif tangent_speed >= PB_STATIC_HOLD_BREAKAWAY_SPEED_MPS:
-		_pb_static_hold_active = false
-		return
-
-	# 静止摩擦ロック相当: サスペンションの上下・ピッチ/ロール沈み込みは維持しつつ路面接線方向の微速移動とヨーのみ拘束
-	var pos_err: Vector3 = state.transform.origin - _pb_hold_anchor_pos
-	var err_fwd: float = pos_err.dot(fwd_dir)
-	var err_right: float = pos_err.dot(right_dir)
-	if absf(err_fwd) > 0.15 or absf(err_right) > 0.15:
-		_pb_hold_anchor_pos = state.transform.origin
-		err_fwd = 0.0
-		err_right = 0.0
-
-	var step_dt: float = maxf(state.step, 1.0 / 120.0)
-	var gain: float = minf((1.0 / step_dt) * 0.35, 18.0)
-	var hold_vel: Vector3 = (fwd_dir * (-err_fwd) + right_dir * (-err_right)) * gain
-	state.linear_velocity = up_dir * v_normal + hold_vel
-	var w_up: float = state.angular_velocity.dot(up_dir)
-	state.angular_velocity -= up_dir * w_up
+	_physics.suspension_substeps = suspension_substeps
+	_physics.integrate_forces(self, state)
 
 
 func _physics_process(delta: float) -> void:
-	if delta <= 0.0:
+	if delta <= 0.0 or _physics == null:
 		return
+
+	# テストが transmission.current_gear = 1 を直接書き換えた場合（_place_vehicle 等）を検知して同期
+	if transmission != null and transmission.current_gear != _last_synced_at_gear:
+		if transmission.shift_position == TransmissionBase.ShiftPosition.D and transmission.current_gear >= 1:
+			_physics.force_drive_gear_for_test(transmission.current_gear)
 
 	var input_state: VehicleInputState = _sample_input(delta)
 	_copy_last_input_state(input_state)
 
-	_update_steering(input_state.steer, delta)
-	_update_powertrain_and_drivetrain(input_state, delta)
-	_apply_anti_roll_stabilizer()
+	_is_foot_braking = input_state.foot_brake > 0.01
+	var effective_throttle: float = 0.0 if _is_refueling_locked else input_state.throttle
+	if _is_refueling_locked and input_state.throttle > 0.05 and _shift_feedback_timer <= 0.0:
+		_set_feedback_message("Refueling in progress: cannot drive", 1.8, "FEEDBACK_CANNOT_DRIVE_REFUELING")
+
+	# 燃料切れチェック（始動中・稼働中なら即時停止）
+	if fuel_system != null and fuel_system.is_empty() and (_ignition_state == PowertrainBase.IgnitionState.RUNNING or _ignition_state == PowertrainBase.IgnitionState.STARTING):
+		_force_stop_engine_internal()
+		_set_feedback_message("Fuel empty! Engine stopped", 3.5, "FEEDBACK_FUEL_EMPTY_STOPPED")
+
+	# 始動クランキング（STARTING -> RUNNING）および物理モジュールへの制御入力供給
+	_step_ignition_state(delta)
+	_physics.set_refueling_park_lock_override(_is_refueling_locked)
+	_physics.set_parking_brake_engaged(_is_handbrake_active)
+	_physics.set_drive_controls(effective_throttle, input_state.foot_brake, input_state.steer)
+
+	# 実物理結果からアダプタ・停車状態・チェックポイント・燃料・灯火・視覚・音声を更新
+	_sync_adapters_from_physics(effective_throttle)
 	_update_stationary_state(input_state)
 	_update_safe_road_checkpoint()
+
 	var step_distance_m: float = 0.0
-	if _pending_teleport_frames > 0:
-		_last_position = global_position
+	if _physics.is_teleport_pending():
+		_physics.consume_step_distance_m()
 	else:
-		step_distance_m = _update_trip_meter()
-	_update_fuel_system(input_state, delta, step_distance_m)
+		step_distance_m = _physics.consume_step_distance_m()
+
+	_update_fuel_system(effective_throttle, delta, step_distance_m)
 	_update_lights(delta)
 
 	if _shift_feedback_timer > 0.0:
@@ -290,6 +256,102 @@ func _physics_process(delta: float) -> void:
 			get_speed_kmh(),
 			get_grounded_wheel_count()
 		)
+
+
+func _step_ignition_state(delta: float) -> void:
+	match _ignition_state:
+		PowertrainBase.IgnitionState.OFF:
+			_cranking_rpm = move_toward(_cranking_rpm, 0.0, 2600.0 * delta)
+			_physics.set_engine_running(false)
+		PowertrainBase.IgnitionState.STARTING:
+			_starter_timer -= delta
+			_cranking_rpm = move_toward(_cranking_rpm, 320.0, 1800.0 * delta)
+			_physics.set_engine_running(false)
+			if _starter_timer <= 0.0:
+				_ignition_state = PowertrainBase.IgnitionState.RUNNING
+				_starter_timer = 0.0
+				_physics.set_engine_running(true)
+		PowertrainBase.IgnitionState.RUNNING:
+			_physics.set_engine_running(true)
+			_cranking_rpm = 0.0
+
+
+func _force_stop_engine_internal() -> void:
+	_ignition_state = PowertrainBase.IgnitionState.OFF
+	_starter_timer = 0.0
+	_cranking_rpm = 0.0
+	if _physics != null:
+		_physics.set_engine_running(false)
+	_sync_adapters_from_physics(0.0)
+
+
+func _sync_adapters_from_physics(effective_throttle: float) -> void:
+	if _physics == null:
+		return
+	var pt_out: Dictionary = _physics.get_powertrain_telemetry()
+	var shift_r: PowertrainUnitBase.ShiftRange = _physics.get_shift_range()
+	var pt_gear: int = int(pt_out.get("current_gear", 0))
+	_is_reversing = (shift_r == PowertrainUnitBase.ShiftRange.R)
+	_current_steer_rad = _physics.get_current_center_steer_rad()
+
+	# Transmission アダプタへの一方向ミラーリング
+	if transmission != null:
+		transmission.shift_position = int(shift_r) as TransmissionBase.ShiftPosition
+		match shift_r:
+			PowertrainUnitBase.ShiftRange.P, PowertrainUnitBase.ShiftRange.N:
+				transmission.current_gear = 0
+			PowertrainUnitBase.ShiftRange.R:
+				transmission.current_gear = -1
+			PowertrainUnitBase.ShiftRange.D:
+				transmission.current_gear = maxi(pt_gear, 1)
+		_last_synced_at_gear = transmission.current_gear
+
+	# Powertrain アダプタへの一方向ミラーリング（実 GasAtPowertrain の回転数・トルク・負荷）
+	if powertrain != null:
+		powertrain.ignition_state = _ignition_state
+		powertrain.throttle_position = clampf(effective_throttle, 0.0, 1.0)
+		if _ignition_state == PowertrainBase.IgnitionState.RUNNING:
+			var real_rpm: float = float(pt_out.get("engine_rpm", powertrain_specs.idle_rpm))
+			var real_eng_torque: float = float(pt_out.get("engine_torque_nm", 0.0))
+			var wot_nm: float = maxf(powertrain_specs.sample_wot_torque_nm(real_rpm), 1.0)
+			var drive_connected: bool = (shift_r == PowertrainUnitBase.ShiftRange.D or shift_r == PowertrainUnitBase.ShiftRange.R) and not _is_refueling_locked
+			powertrain.current_rpm = real_rpm
+			powertrain.output_torque_nm = maxf(real_eng_torque, 0.0)
+			powertrain.engine_brake_torque_nm = maxf(-real_eng_torque, 0.0)
+			var torque_ratio_load: float = clampf(maxf(real_eng_torque, 0.0) / wot_nm, 0.0, 1.0)
+			if not drive_connected:
+				powertrain.engine_load = clampf(maxf(torque_ratio_load, effective_throttle * 0.55), 0.05, 0.75)
+			else:
+				powertrain.engine_load = clampf(maxf(torque_ratio_load, 0.08 + effective_throttle * 0.85 if effective_throttle > 0.01 else 0.08), 0.0, 1.0)
+			powertrain.is_rev_limited = real_rpm >= powertrain_specs.rev_limit_rpm - 25.0
+		elif _ignition_state == PowertrainBase.IgnitionState.STARTING:
+			powertrain.current_rpm = _cranking_rpm
+			powertrain.output_torque_nm = 0.0
+			powertrain.engine_brake_torque_nm = 0.0
+			powertrain.engine_load = 0.25
+			powertrain.is_rev_limited = false
+		else:
+			powertrain.current_rpm = _cranking_rpm
+			powertrain.output_torque_nm = 0.0
+			powertrain.engine_brake_torque_nm = 0.0
+			powertrain.engine_load = 0.0
+			powertrain.is_rev_limited = false
+
+	# 旧 VehicleBody3D 互換テレメトリフィールド更新
+	_updating_compat_fields = true
+	steering = _current_steer_rad
+	var total_wheel_t: float = float(pt_out.get("total_wheel_torque_nm", 0.0))
+	var wheel_r: float = maxf(chassis_specs.wheel_radius_m, 0.1)
+	engine_force = (total_wheel_t / wheel_r) if (_ignition_state == PowertrainBase.IgnitionState.RUNNING and not _is_refueling_locked) else 0.0
+	var compat_brake: float = 0.0
+	if _is_foot_braking and specs != null:
+		compat_brake = maxf(compat_brake, specs.max_brake_force * _last_input_state.foot_brake)
+	if _is_handbrake_active and specs != null:
+		compat_brake = maxf(compat_brake, specs.handbrake_force)
+	if (is_parking_locked() or _is_refueling_locked) and specs != null:
+		compat_brake = maxf(compat_brake, specs.parking_lock_force)
+	brake = compat_brake
+	_updating_compat_fields = false
 
 
 func _sample_input(delta: float = 0.0) -> VehicleInputState:
@@ -324,138 +386,24 @@ func _copy_last_input_state(src: VehicleInputState) -> void:
 	_last_input_state.keyboard_throttle_active = src.keyboard_throttle_active
 
 
-func _update_steering(steer_input: float, delta: float) -> void:
-	var speed_kmh: float = get_speed_kmh()
-	var speed_factor: float = specs.get_speed_steer_factor(speed_kmh)
-	var target_steer: float = steer_input * specs.get_max_steer_rad() * speed_factor
-	_current_steer_rad = move_toward(_current_steer_rad, target_steer, specs.steer_speed_rad * delta)
-	steering = _current_steer_rad
-
-
-func _apply_anti_roll_stabilizer() -> void:
-	var grounded_wheels: int = get_grounded_wheel_count()
-	if grounded_wheels == 0:
-		return
-
-	var up_vec: Vector3 = global_transform.basis.y.normalized()
-	var forward_vec: Vector3 = global_transform.basis.z.normalized()
-	var right_vec: Vector3 = global_transform.basis.x.normalized()
-
-	var tilt_cos: float = up_vec.dot(Vector3.UP)
-	if tilt_cos < 0.57:
-		return
-
-	var roll_sin: float = clampf(right_vec.dot(Vector3.UP), -1.0, 1.0)
-	var roll_angle_rad: float = asin(roll_sin)
-	var roll_angular_vel: float = angular_velocity.dot(forward_vec)
-
-	var ground_ratio: float = float(grounded_wheels) / 4.0
-	var restoring_torque: float = (
-		-roll_angle_rad * specs.anti_roll_stiffness
-		- roll_angular_vel * specs.anti_roll_damping
-	) * ground_ratio
-	apply_torque(forward_vec * restoring_torque)
-
-
-func _update_powertrain_and_drivetrain(input_state: VehicleInputState, delta: float) -> void:
-	var forward_speed_mps: float = get_forward_speed_mps()
-	var abs_speed_mps: float = absf(forward_speed_mps)
-	var wheel_circumference: float = maxf(TAU * specs.wheel_radius_m, 0.1)
-	var wheel_rpm: float = (abs_speed_mps / wheel_circumference) * 60.0
-
-	_is_foot_braking = input_state.foot_brake > 0.01
-	_is_reversing = transmission.is_reverse()
-
-	var effective_throttle: float = 0.0 if _is_refueling_locked else input_state.throttle
-	if _is_refueling_locked and input_state.throttle > 0.05 and _shift_feedback_timer <= 0.0:
-		_set_feedback_message("Refueling in progress: cannot drive", 1.8, "FEEDBACK_CANNOT_DRIVE_REFUELING")
-
-	# 燃料が空の場合は即座にエンジンを停止させる
-	if fuel_system != null and fuel_system.is_empty() and (powertrain.is_running() or powertrain.is_starting()):
-		powertrain.stop_engine()
-		_set_feedback_message("Fuel empty! Engine stopped", 3.5, "FEEDBACK_FUEL_EMPTY_STOPPED")
-
-	var drive_engaged: bool = transmission.is_drive_engaged() and powertrain.is_running() and not _is_refueling_locked
-	var gear_ratio: float = transmission.get_active_gear_ratio()
-
-	# 1. パワートレイン更新（始動・停止・アイドル・空ぶかし・トルク曲線・レブリミット・エンブレ）
-	powertrain.step(delta, effective_throttle, wheel_rpm, drive_engaged, gear_ratio, specs.final_drive_ratio)
-
-	# 2. 自動変速更新（D レンジ時、負荷・勾配・ブレーキ状態を渡す）
-	if powertrain.is_running() and not _is_refueling_locked:
-		var at := transmission as AutomaticTransmission
-		if at != null:
-			at.set_driving_context(powertrain.get_load(), get_forward_direction().y, _is_foot_braking)
-		transmission.update_gear(delta, forward_speed_mps, effective_throttle, powertrain.get_rpm())
-		gear_ratio = transmission.get_active_gear_ratio()
-
-	# 3. 制動力の合算（フットブレーキ / パーキングブレーキ / パーキングロックはすべて独立系統）
-	var applied_brake: float = 0.0
-	if _is_foot_braking:
-		applied_brake = maxf(applied_brake, specs.max_brake_force * input_state.foot_brake)
-	if _is_handbrake_active:
-		applied_brake = maxf(applied_brake, specs.handbrake_force)
-	if transmission.is_parking_locked() or _is_refueling_locked:
-		applied_brake = maxf(applied_brake, specs.parking_lock_force)
-	# 静止摩擦保持（PB 停車ロック）またはテレポート同期中は VehicleWheel3D.brake の微速オーバーシュート振動を抑止
-	if _pb_static_hold_active or _pending_teleport_frames > 0:
-		applied_brake = 0.0
-
-	# 4. 駆動力とエンジンブレーキの適用
-	var applied_engine_force: float = 0.0
-
-	if _is_refueling_locked or not powertrain.is_running() or not transmission.is_drive_engaged():
-		# 給油中・エンジン停止中・P / N レンジでは駆動力を完全に遮断
-		applied_engine_force = 0.0
-	elif not _is_foot_braking and not _is_handbrake_active:
-		var is_rev: bool = transmission.is_reverse()
-		var speed_limit_mps: float = (specs.max_reverse_speed_kmh if is_rev else specs.max_speed_kmh) / 3.6
-		var directional_speed_mps: float = -forward_speed_mps if is_rev else forward_speed_mps
-
-		if effective_throttle > 0.01:
-			if directional_speed_mps < speed_limit_mps:
-				var wheel_torque_nm: float = powertrain.get_output_torque_nm() * gear_ratio * specs.final_drive_ratio
-				var raw_force: float = (wheel_torque_nm / maxf(specs.wheel_radius_m, 0.1)) * specs.drivetrain_force_scale
-				# 最高速付近でのみ緩やかに減衰
-				var speed_fade: float = clampf(1.0 - maxf(directional_speed_mps, 0.0) / maxf(speed_limit_mps, 1.0) * 0.25, 0.35, 1.0)
-				applied_engine_force = raw_force * speed_fade * (-1.0 if is_rev else 1.0)
-		else:
-			# アクセルオフ時: 低速域ではクリープ現象、中高速域ではエンジンブレーキ
-			var creep_target_mps: float = specs.creep_target_speed_kmh / 3.6
-			if directional_speed_mps < creep_target_mps:
-				var creep_ratio: float = clampf(1.0 - maxf(directional_speed_mps, 0.0) / maxf(creep_target_mps, 0.1), 0.15, 1.0)
-				applied_engine_force = specs.creep_force * creep_ratio * (-1.0 if is_rev else 1.0)
-			else:
-				var eb_torque_nm: float = powertrain.get_engine_brake_torque_nm() * gear_ratio * specs.final_drive_ratio
-				var eb_brake_force: float = (eb_torque_nm / maxf(specs.wheel_radius_m, 0.1)) * specs.engine_brake_force_scale * 0.018
-				applied_brake = maxf(applied_brake, clampf(eb_brake_force, 0.35, 10.0))
-
-	# N レンジ無入力・微速時の自然停止抵抗のみ極小で付与
-	if transmission.get_shift_position() == TransmissionBase.ShiftPosition.N and applied_brake == 0.0 and abs_speed_mps < 0.15:
-		applied_brake = 0.5
-
-	# 簡易空気抵抗（速度の二乗に比例、高速域の自然な最高速バランスと 4 速巡航を両立）
-	var speed_mps: float = linear_velocity.length()
-	if speed_mps > 0.5 and specs.aero_drag_coeff > 0.0:
-		var aero_force: Vector3 = -linear_velocity.normalized() * (specs.aero_drag_coeff * speed_mps * speed_mps)
-		apply_central_force(aero_force)
-
-	engine_force = applied_engine_force
-	brake = applied_brake
-
-
-func _update_fuel_system(input_state: VehicleInputState, delta: float, step_distance_m: float) -> void:
+func _update_fuel_system(effective_throttle: float, delta: float, step_distance_m: float) -> void:
 	if fuel_system == null or powertrain == null or transmission == null:
 		return
 
-	var effective_throttle: float = 0.0 if _is_refueling_locked else input_state.throttle
-	var drive_engaged: bool = transmission.is_drive_engaged() and powertrain.is_running() and not _is_refueling_locked
+	var drive_engaged: bool = (
+		transmission.is_drive_engaged()
+		and _ignition_state == PowertrainBase.IgnitionState.RUNNING
+		and not _is_refueling_locked
+	)
+	var throttle_for_fuel: float = effective_throttle
+	if _physics != null and _physics.is_cruise_control_enabled() and _physics.powertrain_unit is GasolineAtPowertrain:
+		throttle_for_fuel = (_physics.powertrain_unit as GasolineAtPowertrain).throttle_effective
 
 	fuel_system.step(
 		delta,
-		powertrain.ignition_state,
+		_ignition_state,
 		powertrain.get_rpm(),
-		effective_throttle,
+		throttle_for_fuel,
 		powertrain.get_load(),
 		powertrain.get_output_torque_nm(),
 		drive_engaged,
@@ -464,17 +412,20 @@ func _update_fuel_system(input_state: VehicleInputState, delta: float, step_dist
 		step_distance_m
 	)
 
-	if fuel_system.is_empty() and (powertrain.is_running() or powertrain.is_starting()):
-		powertrain.stop_engine()
-		engine_force = 0.0
+	if fuel_system.is_empty() and (_ignition_state == PowertrainBase.IgnitionState.RUNNING or _ignition_state == PowertrainBase.IgnitionState.STARTING):
+		_force_stop_engine_internal()
 		_set_feedback_message("Fuel empty! Engine stopped", 3.5, "FEEDBACK_FUEL_EMPTY_STOPPED")
 
 
 func _update_stationary_state(input_state: VehicleInputState) -> void:
+	if _physics != null and _physics.is_vehicle_holding_stationary(self):
+		_is_stationary = true
+		return
+
 	var horiz_speed_mps: float = get_horizontal_speed_mps()
 	var is_actively_driving: bool = (
-		powertrain.is_running()
-		and transmission.is_drive_engaged()
+		_ignition_state == PowertrainBase.IgnitionState.RUNNING
+		and transmission != null and transmission.is_drive_engaged()
 		and not _is_refueling_locked
 		and not _is_handbrake_active
 		and not _is_foot_braking
@@ -519,9 +470,8 @@ func _sync_visuals() -> void:
 
 
 func _update_safe_road_checkpoint() -> void:
-	if _world_builder == null or _pending_teleport_frames > 0:
+	if _world_builder == null or (_physics != null and _physics.is_teleport_pending()):
 		return
-	# 走行中かつ 4 輪接地・非横転・傾き 18 度未満・道路内側マージン内のときのみ最新安全復帰地点を記録
 	if _is_stationary:
 		return
 	if get_grounded_wheel_count() < 4:
@@ -539,7 +489,6 @@ func _update_safe_road_checkpoint() -> void:
 	if not bool(surface.get("allow_recovery", true)):
 		return
 
-	# 道路端ギリギリ（脱輪直前）や道路終端での危険な記録を防止
 	var lat_margin: float = float(surface.get("lateral_margin_m", 0.0))
 	var long_margin: float = float(surface.get("longitudinal_margin_m", 0.0))
 	var road_type: String = str(surface.get("road_type", ""))
@@ -585,7 +534,6 @@ func _build_lane_aligned_transform(
 	else:
 		horiz_road_fwd = horiz_road_fwd.normalized()
 
-	# 道路進行方向ベクトルを車両の走行向きに合わせて正負整合させる
 	var horiz_pref_fwd := Vector3(preferred_forward.x, 0.0, preferred_forward.z)
 	if horiz_pref_fwd.length_squared() > 0.0001 and horiz_pref_fwd.normalized().dot(horiz_road_fwd) < 0.0:
 		horiz_road_fwd = -horiz_road_fwd
@@ -594,7 +542,6 @@ func _build_lane_aligned_transform(
 	var level_basis: Basis = Basis.from_euler(Vector3(0.0, target_yaw, 0.0)).orthonormalized()
 
 	var target_pos := Vector3(road_center.x, road_y + ROAD_RECOVERY_CLEARANCE_Y, road_center.z)
-	# 対面 2 車線道路では日本仕様（左側通行・右ハンドル）に基づき進行方向の左側車線中央へ寄せて反対車線復帰を防止
 	if lane_count >= 2 and road_width >= 8.0:
 		var left_vec: Vector3 = Vector3.UP.cross(horiz_road_fwd).normalized()
 		var lane_offset: float = clampf(road_width * 0.22, 1.4, 2.2)
@@ -603,21 +550,6 @@ func _build_lane_aligned_transform(
 			target_pos = lane_pos
 
 	return Transform3D(level_basis, target_pos)
-
-
-func _update_trip_meter() -> float:
-	var current_pos: Vector3 = global_position
-	var delta_vec: Vector3 = current_pos - _last_position
-	var horiz_dist: float = Vector2(delta_vec.x, delta_vec.z).length()
-	var total_dist: float = delta_vec.length()
-	var added_dist: float = 0.0
-
-	if not _is_stationary and horiz_dist >= TRIP_MIN_HORIZONTAL_STEP_M and total_dist < 5.0:
-		_trip_distance_m += total_dist
-		_odometer_m += total_dist
-		added_dist = total_dist
-	_last_position = current_pos
-	return added_dist
 
 
 ## -----------------------------------------------------------------------------
@@ -634,8 +566,8 @@ func toggle_parking_brake() -> bool:
 func set_parking_brake_engaged(engaged: bool) -> void:
 	var changed: bool = _is_handbrake_active != engaged
 	_is_handbrake_active = engaged
-	if not engaged:
-		_pb_static_hold_active = false
+	if _physics != null:
+		_physics.set_parking_brake_engaged(engaged)
 	_last_input_state.handbrake = engaged
 	if _input_handler != null:
 		_input_handler.sync_handbrake_state(engaged)
@@ -648,7 +580,7 @@ func is_parking_brake_engaged() -> bool:
 
 
 func is_parking_brake_static_hold_active() -> bool:
-	return _pb_static_hold_active
+	return _is_handbrake_active and _physics != null and _physics.is_rear_wheel_static_holding()
 
 
 func _is_engine_interlock_stopped() -> bool:
@@ -658,7 +590,7 @@ func _is_engine_interlock_stopped() -> bool:
 func toggle_engine() -> void:
 	if powertrain == null or _is_input_blocked:
 		return
-	if powertrain.ignition_state == PowertrainBase.IgnitionState.OFF:
+	if _ignition_state == PowertrainBase.IgnitionState.OFF:
 		try_start_engine()
 	else:
 		try_stop_engine()
@@ -667,7 +599,7 @@ func toggle_engine() -> void:
 func try_start_engine() -> Dictionary:
 	if powertrain == null or _is_input_blocked:
 		return {"ok": false, "reason_key": ""}
-	if powertrain.is_running() or powertrain.is_starting():
+	if _ignition_state == PowertrainBase.IgnitionState.RUNNING or _ignition_state == PowertrainBase.IgnitionState.STARTING:
 		return {"ok": true, "reason_key": ""}
 	if _is_refueling_locked:
 		_set_feedback_message("Cannot start engine while refueling", 2.2, "FEEDBACK_CANNOT_START_REFUELING")
@@ -678,7 +610,7 @@ func try_start_engine() -> Dictionary:
 	if not _is_engine_interlock_stopped():
 		_set_feedback_message("Stop vehicle before starting engine", 2.4, "FEEDBACK_ENGINE_START_NEED_STOP")
 		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_START_NEED_STOP"}
-	if transmission != null and transmission.get_shift_position() != TransmissionBase.ShiftPosition.P:
+	if not is_parking_locked():
 		_set_feedback_message("Shift to P to start engine", 2.4, "FEEDBACK_ENGINE_START_NEED_P")
 		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_START_NEED_P"}
 	var input_state: VehicleInputState = _sample_input(0.0)
@@ -686,7 +618,12 @@ func try_start_engine() -> Dictionary:
 		_set_feedback_message("Press Brake (S) to start engine", 2.4, "FEEDBACK_ENGINE_START_NEED_BRAKE")
 		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_START_NEED_BRAKE"}
 
-	powertrain.start_engine()
+	_ignition_state = PowertrainBase.IgnitionState.STARTING
+	_starter_timer = specs.starter_duration_sec if specs != null else 0.40
+	_cranking_rpm = 0.0
+	if _physics != null:
+		_physics.set_engine_running(false)
+	_sync_adapters_from_physics(0.0)
 	_shift_feedback_message = ""
 	_shift_feedback_key = ""
 	_shift_feedback_timer = 0.0
@@ -696,16 +633,16 @@ func try_start_engine() -> Dictionary:
 func try_stop_engine() -> Dictionary:
 	if powertrain == null or _is_input_blocked:
 		return {"ok": false, "reason_key": ""}
-	if powertrain.ignition_state == PowertrainBase.IgnitionState.OFF:
+	if _ignition_state == PowertrainBase.IgnitionState.OFF:
 		return {"ok": true, "reason_key": ""}
 	if not _is_engine_interlock_stopped():
 		_set_feedback_message("Stop vehicle before stopping engine", 2.4, "FEEDBACK_ENGINE_STOP_NEED_STOP")
 		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_STOP_NEED_STOP"}
-	if transmission != null and transmission.get_shift_position() != TransmissionBase.ShiftPosition.P:
+	if not is_parking_locked():
 		_set_feedback_message("Shift to P to stop engine", 2.4, "FEEDBACK_ENGINE_STOP_NEED_P")
 		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_STOP_NEED_P"}
 
-	powertrain.stop_engine()
+	_force_stop_engine_internal()
 	_shift_feedback_message = ""
 	_shift_feedback_key = ""
 	_shift_feedback_timer = 0.0
@@ -842,6 +779,8 @@ func is_input_blocked() -> bool:
 
 func set_refueling_locked(locked: bool) -> void:
 	_is_refueling_locked = locked
+	if _physics != null:
+		_physics.set_refueling_park_lock_override(locked)
 	if locked:
 		engine_force = 0.0
 
@@ -859,35 +798,73 @@ func request_shift_towards_d() -> bool:
 
 
 func request_shift_position(target_pos: TransmissionBase.ShiftPosition) -> bool:
-	if transmission == null or _is_input_blocked:
+	if transmission == null or _physics == null or _is_input_blocked:
 		return false
 	if _is_refueling_locked:
 		_set_feedback_message("Cannot shift gear while refueling", 2.2, "FEEDBACK_CANNOT_SHIFT_REFUELING")
 		return false
+
+	var cur_pos: TransmissionBase.ShiftPosition = int(_physics.get_shift_range()) as TransmissionBase.ShiftPosition
+	if target_pos == cur_pos:
+		return false
+
 	var input_state: VehicleInputState = _sample_input()
-	var ok: bool = (transmission as AutomaticTransmission).request_shift_position(
-		target_pos,
-		get_forward_speed_mps(),
-		input_state.foot_brake > 0.05
-	)
-	_handle_shift_result(ok)
-	return ok
+	var foot_brake_pressed: bool = input_state.foot_brake > 0.05
+	var fwd_spd: float = get_forward_speed_mps()
+	var horiz_spd: float = get_horizontal_speed_mps()
+
+	# 1. P レンジからの解除にはフットブレーキ操作と低速/停止を必須とする
+	if cur_pos == TransmissionBase.ShiftPosition.P and target_pos != TransmissionBase.ShiftPosition.P:
+		if not foot_brake_pressed:
+			transmission.last_shift_feedback = "Press Brake (S) to shift out of P"
+			_handle_shift_result(false)
+			return false
+		if horiz_spd >= AutomaticTransmission.MAX_SAFE_SHIFT_SPEED_MPS:
+			transmission.last_shift_feedback = "Stop vehicle before shifting out of P"
+			_handle_shift_result(false)
+			return false
+
+	# 2. 走行中（横滑りを含む水平速度 > park_shift_max_horiz_speed_mps）の P レンジ切替を拒否
+	if target_pos == TransmissionBase.ShiftPosition.P and not _physics.can_shift_to_park(horiz_spd):
+		transmission.last_shift_feedback = "Stop vehicle to shift into P"
+		_handle_shift_result(false)
+		return false
+
+	# 3. 前進走行中の R レンジ切替を拒否
+	if target_pos == TransmissionBase.ShiftPosition.R and fwd_spd > AutomaticTransmission.MAX_SAFE_SHIFT_SPEED_MPS:
+		transmission.last_shift_feedback = "Cannot shift to R while moving forward"
+		_handle_shift_result(false)
+		return false
+
+	# 4. 後退走行中の D レンジ切替を拒否
+	if target_pos == TransmissionBase.ShiftPosition.D and fwd_spd < -AutomaticTransmission.MAX_SAFE_SHIFT_SPEED_MPS:
+		transmission.last_shift_feedback = "Cannot shift to D while reversing"
+		_handle_shift_result(false)
+		return false
+
+	var applied: bool = _physics.apply_shift_range(int(target_pos) as PowertrainUnitBase.ShiftRange, horiz_spd)
+	if not applied:
+		transmission.last_shift_feedback = "Stop vehicle to shift into P"
+		_handle_shift_result(false)
+		return false
+
+	transmission.last_shift_feedback = ""
+	_sync_adapters_from_physics(input_state.throttle)
+	_handle_shift_result(true)
+	return true
 
 
 func _perform_shift_step(direction: int) -> bool:
-	if transmission == null or _is_input_blocked:
+	if transmission == null or _physics == null or _is_input_blocked:
 		return false
 	if _is_refueling_locked:
 		_set_feedback_message("Cannot shift gear while refueling", 2.2, "FEEDBACK_CANNOT_SHIFT_REFUELING")
 		return false
-	var input_state: VehicleInputState = _sample_input()
-	var ok: bool = transmission.request_shift_step(
-		direction,
-		get_forward_speed_mps(),
-		input_state.foot_brake > 0.05
-	)
-	_handle_shift_result(ok)
-	return ok
+	var current_idx: int = int(_physics.get_shift_range())
+	var target_idx: int = clampi(current_idx + direction, int(TransmissionBase.ShiftPosition.P), int(TransmissionBase.ShiftPosition.D))
+	if target_idx == current_idx:
+		return false
+	return request_shift_position(target_idx as TransmissionBase.ShiftPosition)
 
 
 func _handle_shift_result(ok: bool) -> void:
@@ -923,7 +900,7 @@ func _set_feedback_message(message: String, duration_sec: float = 2.2, feedback_
 
 
 ## -----------------------------------------------------------------------------
-## 公開インターフェース（カメラ・HUD・ワールド・テストから利用）
+## 道路復帰リセット・スポーン管理インターフェース
 ## -----------------------------------------------------------------------------
 
 func bind_world_builder(builder: TestWorldBuilder) -> void:
@@ -999,7 +976,6 @@ func reset_vehicle() -> void:
 			reason_key = "FEEDBACK_ROAD_RECOVERY_DONE"
 			fallback_msg = "Recovered to safe road"
 		else:
-			# 記録済み地点が復帰不能（道路外/障害物干渉）の場合は最寄りの安全道路を探索
 			var nearest_ok: bool = false
 			if _world_builder != null and _world_builder.has_method("find_nearest_safe_road"):
 				var nearest: Dictionary = _world_builder.call("find_nearest_safe_road", global_position, get_forward_direction())
@@ -1027,14 +1003,14 @@ func reset_vehicle() -> void:
 		reason_key = "FEEDBACK_SPAWN_RESET_DONE"
 		fallback_msg = "Reset to initial spawn"
 
-	engine_force = 0.0
-	steering = 0.0
 	_current_steer_rad = 0.0
 	_is_foot_braking = false
 	_is_assist_brake_light_requested = false
 	_is_reversing = false
 	_is_stationary = true
-	_pb_static_hold_active = false
+
+	if _physics != null:
+		_physics.force_park_on_reset_or_load()
 
 	if transmission != null:
 		transmission.shift_position = TransmissionBase.ShiftPosition.P
@@ -1043,18 +1019,21 @@ func reset_vehicle() -> void:
 		var at := transmission as AutomaticTransmission
 		if at != null:
 			at.reset_shift_memory()
+		_last_synced_at_gear = 0
 
 	set_parking_brake_engaged(true)
-	brake = 0.0
 
 	if _input_handler != null and not _input_handler.use_external_input:
 		_input_handler.reset_keyboard_throttle()
 
-	# Node3D と PhysicsServer3D の両方を即時同期し、次物理ステップでも巻き戻らないよう確定適用
 	_teleport_body_immediate(recovery_xform)
-	_last_position = global_position
+	_sync_adapters_from_physics(0.0)
+	_updating_compat_fields = true
+	engine_force = 0.0
+	brake = 0.0
+	steering = 0.0
+	_updating_compat_fields = false
 
-	# 復帰後の実座標・物理サーバー座標・道路上判定を実検証してからメッセージを決定
 	var verified_on_road: bool = _verify_post_teleport_on_road(recovery_xform.origin)
 	_last_reset_pos = global_position
 	_last_reset_verified_on_road = verified_on_road
@@ -1070,21 +1049,13 @@ func reset_vehicle() -> void:
 
 
 func _teleport_body_immediate(target_xform: Transform3D) -> void:
+	if _physics != null:
+		_physics.teleport_body(self, target_xform)
+		return
 	var clean_xform := Transform3D(target_xform.basis.orthonormalized(), target_xform.origin)
 	global_transform = clean_xform
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
-	if is_inside_tree():
-		var rid: RID = get_rid()
-		if rid.is_valid():
-			PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_TRANSFORM, clean_xform)
-			PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, Vector3.ZERO)
-			PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY, Vector3.ZERO)
-			PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_SLEEPING, false)
-	sleeping = false
-	_pb_static_hold_active = false
-	_pending_teleport_xform = clean_xform
-	_pending_teleport_frames = 1
 
 
 func _verify_post_teleport_on_road(expected_origin: Vector3) -> bool:
@@ -1113,7 +1084,7 @@ func _is_recovery_transform_clear(xform: Transform3D) -> bool:
 	shape.size = Vector3(1.55, 0.72, 3.70)
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = shape
-	# 車体底面が坂道や路面に干渉しない高さ (+0.88m 中心、底面 +0.52m) で障害物のみ検査
+	# 1G 車高基準（路面 y=0）で坂道や路面に干渉しない高さ (+0.88m 中心、底面 +0.52m) で障害物のみ検査
 	query.transform = xform * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.88, 0.0))
 	query.exclude = [get_rid()]
 	var hits: Array[Dictionary] = space_state.intersect_shape(query, 1)
@@ -1121,7 +1092,6 @@ func _is_recovery_transform_clear(xform: Transform3D) -> bool:
 
 
 func _compute_safe_recovery_transform(base_xform: Transform3D) -> Transform3D:
-	# 水平化・道路進行方向へ整合
 	var raw_fwd: Vector3 = base_xform.basis.z
 	var horiz_fwd := Vector3(raw_fwd.x, 0.0, raw_fwd.z)
 	if horiz_fwd.length_squared() < 0.0001:
@@ -1132,23 +1102,23 @@ func _compute_safe_recovery_transform(base_xform: Transform3D) -> Transform3D:
 
 	var px: float = clampf(base_xform.origin.x, -SAFE_WORLD_HALF_EXTENT_M, SAFE_WORLD_HALF_EXTENT_M)
 	var pz: float = clampf(base_xform.origin.z, -SAFE_WORLD_HALF_EXTENT_M, SAFE_WORLD_HALF_EXTENT_M)
-	var base_y: float = clampf(base_xform.origin.y, SAFE_MIN_Y_M, SAFE_MAX_Y_M)
-	var safe_y: float = maxf(base_y, ROAD_RECOVERY_CLEARANCE_Y)
+	var base_y: float = clampf(base_xform.origin.y, -0.5, SAFE_MAX_Y_M)
+	var safe_y: float = clampf(maxf(base_y, ROAD_RECOVERY_CLEARANCE_Y), ROAD_RECOVERY_CLEARANCE_Y, SAFE_MAX_Y_M)
 
-	# 車両接地面 5 点で下向きレイキャストを行い、路面・坂道・障害物への埋没を防止する
+	# 車両接地面 5 点で下向きレイキャストを行い、1G 基準車高（hit_y + 0.015m）へ安全接地させる
 	if is_inside_tree() and get_world_3d() != null:
 		var space_state: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 		if space_state != null:
 			var sample_offsets: Array[Vector3] = [
 				Vector3.ZERO,
-				Vector3(0.0, 0.0, 1.5),
-				Vector3(0.0, 0.0, -1.5),
+				Vector3(0.0, 0.0, 1.2),
+				Vector3(0.0, 0.0, -1.2),
 				Vector3(0.7, 0.0, 0.0),
 				Vector3(-0.7, 0.0, 0.0),
 			]
 			var found_hit: bool = false
 			var max_hit_y: float = -INF
-			var ray_top_y: float = base_y + 2.5
+			var ray_top_y: float = maxf(base_y, 0.0) + 2.5
 			var ray_bottom_y: float = -2.0
 			for local_off in sample_offsets:
 				var world_off: Vector3 = level_basis * local_off
@@ -1162,7 +1132,7 @@ func _compute_safe_recovery_transform(base_xform: Transform3D) -> Transform3D:
 				var hit: Dictionary = space_state.intersect_ray(query)
 				if not hit.is_empty():
 					var hy: float = (hit["position"] as Vector3).y
-					if hy <= base_y + 2.0:
+					if hy <= maxf(base_y, 0.0) + 2.0:
 						found_hit = true
 						max_hit_y = maxf(max_hit_y, hy)
 			if found_hit:
@@ -1172,7 +1142,7 @@ func _compute_safe_recovery_transform(base_xform: Transform3D) -> Transform3D:
 
 
 ## -----------------------------------------------------------------------------
-## セーブ・ロード連携インターフェース（v0.0.6）
+## セーブ・ロード連携インターフェース（schema_version = 1 完全互換）
 ## -----------------------------------------------------------------------------
 
 func export_save_state() -> Dictionary:
@@ -1190,8 +1160,8 @@ func export_save_state() -> Dictionary:
 			"z": global_rotation.z,
 		},
 		"fuel_state": fuel_system.export_save_state() if fuel_system != null else {},
-		"odometer_m": _odometer_m,
-		"trip_m": _trip_distance_m,
+		"odometer_m": get_odometer_m(),
+		"trip_m": get_trip_m(),
 		"handbrake_active": _is_handbrake_active,
 		"headlights_on": _headlights_on,
 	}
@@ -1204,13 +1174,14 @@ func apply_save_state(data: Dictionary) -> void:
 	if data.has("owned_vehicle_id"):
 		owned_vehicle_id = str(data.get("owned_vehicle_id", owned_vehicle_id))
 
-	var saved_odo: float = float(data.get("odometer_m", _odometer_m))
-	if not (is_nan(saved_odo) or is_inf(saved_odo)):
-		_odometer_m = maxf(saved_odo, 0.0)
-
-	var saved_trip: float = float(data.get("trip_m", _trip_distance_m))
-	if not (is_nan(saved_trip) or is_inf(saved_trip)):
-		_trip_distance_m = maxf(saved_trip, 0.0)
+	var cur_odo: float = get_odometer_m()
+	var cur_trip: float = get_trip_m()
+	var saved_odo: float = float(data.get("odometer_m", cur_odo))
+	if is_nan(saved_odo) or is_inf(saved_odo):
+		saved_odo = cur_odo
+	var saved_trip: float = float(data.get("trip_m", cur_trip))
+	if is_nan(saved_trip) or is_inf(saved_trip):
+		saved_trip = cur_trip
 
 	if fuel_system != null:
 		var fuel_state_val: Variant = data.get("fuel_state", {})
@@ -1225,18 +1196,11 @@ func apply_save_state(data: Dictionary) -> void:
 	if _light_controller != null:
 		_light_controller.clear_blinkers()
 
-	# 安全な位置・姿勢を算出（ワールド範囲クランプ・埋没/空中防止・極端な傾き補正）
+	# 安全な位置・姿勢を算出（旧 v0.0.7 の y≈0.09〜0.25 も含め hit_y + 0.015m へ安全接地）
 	var safe_pos: Vector3 = _compute_safe_restore_position(data.get("position", {}))
 	var safe_basis: Basis = _compute_safe_restore_basis(data.get("rotation_euler", {}))
 
 	# ロード直後は必ず安全状態（速度ゼロ・角速度ゼロ・エンジンOFF・Pレンジ）で復元
-	linear_velocity = Vector3.ZERO
-	angular_velocity = Vector3.ZERO
-	engine_force = 0.0
-	var lock_force: float = specs.parking_lock_force if specs != null else 115.0
-	var pb_force: float = specs.handbrake_force if specs != null else 95.0
-	brake = maxf(lock_force, pb_force) if _is_handbrake_active else lock_force
-	steering = 0.0
 	_current_steer_rad = 0.0
 	_is_foot_braking = false
 	_is_assist_brake_light_requested = false
@@ -1249,9 +1213,13 @@ func apply_save_state(data: Dictionary) -> void:
 	if _input_handler != null and not _input_handler.use_external_input:
 		_input_handler.reset_keyboard_throttle()
 
-	if powertrain != null:
-		powertrain.stop_engine()
-		powertrain.current_rpm = 0.0
+	_ignition_state = PowertrainBase.IgnitionState.OFF
+	_starter_timer = 0.0
+	_cranking_rpm = 0.0
+	if _physics != null:
+		_physics.set_refueling_park_lock_override(false)
+		_physics.set_engine_running(false)
+		_physics.force_park_on_reset_or_load()
 
 	if transmission != null:
 		transmission.shift_position = TransmissionBase.ShiftPosition.P
@@ -1260,9 +1228,12 @@ func apply_save_state(data: Dictionary) -> void:
 		var at := transmission as AutomaticTransmission
 		if at != null:
 			at.reset_shift_memory()
+		_last_synced_at_gear = 0
 
 	_teleport_body_immediate(Transform3D(safe_basis, safe_pos))
-	_last_position = global_position
+	if _physics != null:
+		_physics.set_odometer_and_trip_m(saved_odo, saved_trip)
+	_sync_adapters_from_physics(0.0)
 	_update_lights(0.0)
 	_sync_visuals()
 	headlights_changed.emit(_headlights_on)
@@ -1281,25 +1252,23 @@ func _compute_safe_restore_position(pos_variant: Variant) -> Vector3:
 
 	px = clampf(px, -SAFE_WORLD_HALF_EXTENT_M, SAFE_WORLD_HALF_EXTENT_M)
 	pz = clampf(pz, -SAFE_WORLD_HALF_EXTENT_M, SAFE_WORLD_HALF_EXTENT_M)
-	py = clampf(py, SAFE_MIN_Y_M, SAFE_MAX_Y_M)
+	py = clampf(py, -0.5, SAFE_MAX_Y_M)
 
-	# 地面レイキャストで埋没・空中出現を防止（スロープ上の復元にも対応）
+	# 地面レイキャストで埋没・旧 v0.0.7 セーブ(y≈0.09〜0.25)の空中浮上を防止し hit_y + 0.015m へ安全接地
 	if is_inside_tree() and get_world_3d() != null:
 		var space_state: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 		if space_state != null:
-			var ray_from := Vector3(px, py + 2.5, pz)
-			var ray_to := Vector3(px, -2.0, pz)
+			var ray_from := Vector3(px, maxf(py, 0.0) + 2.5, pz)
+			var ray_to := Vector3(px, -5.0, pz)
 			var query := PhysicsRayQueryParameters3D.create(ray_from, ray_to)
 			query.exclude = [get_rid()]
 			var hit: Dictionary = space_state.intersect_ray(query)
 			if not hit.is_empty():
 				var hit_y: float = (hit["position"] as Vector3).y
-				if py < hit_y + SAFE_MIN_Y_M:
-					py = hit_y + SAFE_MIN_Y_M
-				elif py > hit_y + 1.5:
-					py = hit_y + 0.28
+				py = clampf(hit_y + SAFE_RESTORE_CLEARANCE_Y, -0.5, SAFE_MAX_Y_M)
+				return Vector3(px, py, pz)
 
-	return Vector3(px, py, pz)
+	return Vector3(px, clampf(py, SAFE_RESTORE_CLEARANCE_Y, SAFE_MAX_Y_M), pz)
 
 
 func _compute_safe_restore_basis(rot_variant: Variant) -> Basis:
@@ -1311,10 +1280,61 @@ func _compute_safe_restore_basis(rot_variant: Variant) -> Basis:
 	var rz: float = float(d.get("z", 0.0))
 	if is_nan(rx) or is_inf(rx) or is_nan(ry) or is_inf(ry) or is_nan(rz) or is_inf(rz):
 		return _spawn_transform.basis.orthonormalized()
-	# 横転や極端な傾斜状態でセーブ/破損していた場合は水平へ安全補正（通常坂道のみ許容）
 	var safe_pitch: float = 0.0 if absf(rx) > 0.45 else clampf(rx, -0.22, 0.22)
 	var safe_roll: float = 0.0 if absf(rz) > 0.45 else clampf(rz, -0.15, 0.15)
 	return Basis.from_euler(Vector3(safe_pitch, ry, safe_roll)).orthonormalized()
+
+
+## -----------------------------------------------------------------------------
+## 公開状態・物理テレメトリ・カメラ・HUD 参照 API
+## -----------------------------------------------------------------------------
+
+func get_physics() -> IntegratedVehiclePhysics:
+	return _physics
+
+
+func get_wheels() -> Array[RaycastWheelSuspension]:
+	return _physics.get_wheels() if _physics != null else []
+
+
+func get_wheel(index: int) -> RaycastWheelSuspension:
+	return _physics.get_wheel(index) if _physics != null else null
+
+
+func get_physics_telemetry() -> Dictionary:
+	return _physics.get_telemetry(self) if _physics != null else {}
+
+
+func get_powertrain_telemetry() -> Dictionary:
+	return _physics.get_powertrain_telemetry() if _physics != null else {}
+
+
+func get_tire_telemetry(index: int) -> Dictionary:
+	return _physics.get_tire_telemetry(index) if _physics != null else {}
+
+
+func is_tc_locked() -> bool:
+	return bool(get_powertrain_telemetry().get("tc_locked", false))
+
+
+func get_tc_lockup_ratio() -> float:
+	return float(get_powertrain_telemetry().get("tc_lockup_ratio", 0.0))
+
+
+func set_cruise_target_speed_mps(target_speed_mps: float) -> void:
+	if _physics != null:
+		_physics.set_cruise_target_speed_mps(target_speed_mps)
+
+
+func clear_cruise_target_speed() -> void:
+	if _physics != null:
+		_physics.clear_cruise_target_speed()
+
+
+func prime_running_speed_mps(forward_speed_mps: float) -> void:
+	if _physics != null:
+		_physics.prime_running_speed_mps(self, forward_speed_mps)
+		_sync_adapters_from_physics(_last_input_state.throttle)
 
 
 func get_fuel_system() -> FuelSystem:
@@ -1376,7 +1396,7 @@ func get_engine_load() -> float:
 
 
 func is_engine_running() -> bool:
-	return powertrain != null and powertrain.is_running()
+	return _ignition_state == PowertrainBase.IgnitionState.RUNNING
 
 
 func get_engine_state_name() -> String:
@@ -1412,23 +1432,23 @@ func get_owned_vehicle_id() -> String:
 
 
 func get_odometer_km() -> float:
-	return _odometer_m / 1000.0
+	return get_odometer_m() / 1000.0
 
 
 func get_odometer_m() -> float:
-	return _odometer_m
+	return _physics.get_odometer_m() if _physics != null else 0.0
 
 
 func is_parking_locked() -> bool:
-	return transmission != null and transmission.is_parking_locked()
+	return _physics != null and _physics.get_shift_range() == PowertrainUnitBase.ShiftRange.P
 
 
 func get_trip_km() -> float:
-	return _trip_distance_m / 1000.0
+	return get_trip_m() / 1000.0
 
 
 func get_trip_m() -> float:
-	return _trip_distance_m
+	return _physics.get_trip_distance_m() if _physics != null else 0.0
 
 
 func is_handbrake_active() -> bool:
@@ -1451,9 +1471,22 @@ func set_assist_brake_light_request(active: bool) -> void:
 	_is_assist_brake_light_requested = active
 
 
+func get_roll_angle_rad() -> float:
+	var left_vec: Vector3 = global_transform.basis.x.normalized()
+	return asin(clampf(left_vec.dot(Vector3.UP), -1.0, 1.0))
+
+
 func get_roll_angle_deg() -> float:
-	var right_vec: Vector3 = global_transform.basis.x.normalized()
-	return rad_to_deg(asin(clampf(right_vec.dot(Vector3.UP), -1.0, 1.0)))
+	return rad_to_deg(get_roll_angle_rad())
+
+
+func get_pitch_angle_rad() -> float:
+	var fwd_vec: Vector3 = global_transform.basis.z.normalized()
+	return asin(clampf(fwd_vec.dot(Vector3.UP), -1.0, 1.0))
+
+
+func get_pitch_angle_deg() -> float:
+	return rad_to_deg(get_pitch_angle_rad())
 
 
 func get_up_alignment() -> float:
@@ -1465,23 +1498,19 @@ func is_rolled_over() -> bool:
 
 
 func get_grounded_wheel_count() -> int:
-	var count: int = 0
-	for wheel in [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]:
-		if wheel != null and wheel.is_in_contact():
-			count += 1
-	return count
+	return _physics.get_grounded_wheel_count() if _physics != null else 0
 
 
 func get_drivetrain_summary() -> Dictionary:
 	return {
-		"fl_traction": _wheel_fl != null and _wheel_fl.use_as_traction,
-		"fr_traction": _wheel_fr != null and _wheel_fr.use_as_traction,
-		"rl_traction": _wheel_rl != null and _wheel_rl.use_as_traction,
-		"rr_traction": _wheel_rr != null and _wheel_rr.use_as_traction,
-		"fl_steering": _wheel_fl != null and _wheel_fl.use_as_steering,
-		"fr_steering": _wheel_fr != null and _wheel_fr.use_as_steering,
-		"rl_steering": _wheel_rl != null and _wheel_rl.use_as_steering,
-		"rr_steering": _wheel_rr != null and _wheel_rr.use_as_steering,
+		"fl_traction": _physics != null and _physics.is_driven_wheel_index(0),
+		"fr_traction": _physics != null and _physics.is_driven_wheel_index(1),
+		"rl_traction": _physics != null and _physics.is_driven_wheel_index(2),
+		"rr_traction": _physics != null and _physics.is_driven_wheel_index(3),
+		"fl_steering": true,
+		"fr_steering": true,
+		"rl_steering": false,
+		"rr_steering": false,
 	}
 
 

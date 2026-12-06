@@ -23,8 +23,8 @@ const INSTANT_ECON_SMOOTH_TAU_SEC: float = 0.35
 const RANGE_ECON_SMOOTH_TAU_SEC: float = 18.0
 ## 推定航続距離自体の平滑化時定数 (s)
 const RANGE_DISPLAY_SMOOTH_TAU_SEC: float = 1.8
-## ガソリン BSFC 相当係数 (L / kWh)（1.3L 自然吸気ガソリン車の巡航域 18.5 km/L 基準）
-const BASE_BSFC_L_PER_KWH: float = 0.235
+## ガソリン増分燃料消費率係数 (L / kWh)（1.3L NA ガソリンエンジン実軸出力・D4 ロックアップ巡航整合値）
+const BASE_BSFC_L_PER_KWH: float = 0.320
 ## 基準燃費リファレンス値 (km/L)（Kaze Compact 1.3 の 18.5 km/L を 1.0 基準とする）
 const REFERENCE_ECONOMY_KM_PER_L: float = 18.5
 ## 燃料カットを許可する最低車速 (km/h)（極低速クリープ時の誤発動を防止）
@@ -226,8 +226,8 @@ func _compute_natural_consumption_l_per_h(
 		# 急加速（アクセル急踏み込み）時の過渡増量補正
 		var transient_enrichment: float = 1.0 + 0.12 * clampf(throttle_rate / 4.0, 0.0, 1.0)
 		load_l_per_h = output_power_kw * BASE_BSFC_L_PER_KWH * wot_enrichment * transient_enrichment * economy_scale
-		# D/R レンジでアクセルオフ・低速（クリープ・信号待ち D 保持）のトルコン負荷分
-		if throttle <= 0.01:
+		# D/R レンジでアクセルオフ・低速かつ実エンジントルク未反映時のトルコン負荷フォールバック（二重計上防止）
+		if throttle <= 0.01 and output_torque_nm <= 0.5:
 			load_l_per_h += 0.28 * economy_scale
 	else:
 		# P / N レンジでの空ぶかし消費（出力トルクは 0 だが回転数とスロットルに応じて消費）

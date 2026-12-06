@@ -33,6 +33,7 @@ var bump_stop_linear_stiffness_n_per_m: float = 45000.0
 var bump_stop_quadratic_stiffness_n_per_m2: float = 2200000.0
 var damper_compression_ns_per_m: float = 1225.0
 var damper_rebound_ns_per_m: float = 1905.0
+var max_bottoming_overshoot_m: float = 0.08
 
 # 将来 Phase 8-C/D 連携用ステア・回転状態
 var steer_angle_rad: float = 0.0
@@ -56,6 +57,7 @@ var damper_force_n: float = 0.0
 var arb_force_n: float = 0.0
 var suspension_force_n: float = 0.0
 var tire_normal_load_n: float = 0.0
+var hub_local_y: float = 0.237
 var hub_world_position: Vector3 = Vector3.ZERO
 
 var _ray_query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.new()
@@ -100,6 +102,7 @@ func configure_from_specs(
 
 	bump_stop_linear_stiffness_n_per_m = maxf(specs.bump_stop_linear_stiffness_n_per_m, 0.0)
 	bump_stop_quadratic_stiffness_n_per_m2 = maxf(specs.bump_stop_quadratic_stiffness_n_per_m2, 0.0)
+	max_bottoming_overshoot_m = maxf(specs.max_bottoming_overshoot_m, 0.0)
 
 	var half_track: float = (specs.track_front_m if is_front else specs.track_rear_m) * 0.5
 	var local_x: float = half_track if is_left else -half_track
@@ -119,6 +122,7 @@ func reset_state() -> void:
 	contact_normal_world = Vector3.UP
 	contact_collider = null
 	strut_length_m = max_droop_length_m
+	hub_local_y = position.y - strut_length_m
 	raw_droop_travel_m = 0.0
 	droop_travel_m = 0.0
 	free_compression_m = spring_preload_m
@@ -217,6 +221,7 @@ func sample_contact(
 		contact_normal_world = chassis_up
 		contact_collider = null
 		strut_length_m = max_droop_length_m
+		hub_local_y = position.y - strut_length_m
 		raw_droop_travel_m = 0.0
 		droop_travel_m = 0.0
 		free_compression_m = spring_preload_m
@@ -237,10 +242,11 @@ func sample_contact(
 	contact_collider = hit.get("collider", null)
 
 	# 物理ストローク算出（極端な落下時の底突き貫通を防ぐため、ハードストップ超過分も漸進剛性へ反映）
-	raw_droop_travel_m = clampf(max_droop_length_m - raw_strut_len, 0.0, max_travel_m + 0.08)
+	raw_droop_travel_m = clampf(max_droop_length_m - raw_strut_len, 0.0, max_travel_m + max_bottoming_overshoot_m)
 	droop_travel_m = clampf(raw_droop_travel_m, 0.0, max_travel_m)
 	# ビジュアル用ストラット長は物理許容範囲 [min_strut_len, max_droop_length_m] 内に厳密クランプし路面貫通を防止
 	strut_length_m = clampf(raw_strut_len, min_strut_len, max_droop_length_m)
+	hub_local_y = position.y - strut_length_m
 	free_compression_m = spring_preload_m + raw_droop_travel_m
 	bump_stop_compression_m = maxf(0.0, raw_droop_travel_m - bump_stop_start_travel_m)
 	hub_world_position = mount_world - chassis_up * strut_length_m

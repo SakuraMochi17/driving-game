@@ -1,0 +1,94 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicle/legacy_vehicle_controller_v007.gd" id="1_controller"]
+[ext_resource type="Resource" path="res://resources/vehicles/compact_gasoline_car.tres" id="2_specs"]
+[ext_resource type="Script" path="res://scripts/vehicle/vehicle_input_handler.gd" id="3_input"]
+[ext_resource type="Script" path="res://scripts/vehicle/vehicle_visuals.gd" id="4_visuals"]
+[ext_resource type="Script" path="res://scripts/vehicle/audio/vehicle_audio_controller.gd" id="5_audio"]
+[ext_resource type="Resource" path="res://resources/vehicles/kaze_compact_light_profile.tres" id="6_light_profile"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_body"]
+size = Vector3(1.68, 0.88, 3.95)
+
+[node name="CompactCar" type="VehicleBody3D"]
+mass = 1050.0
+center_of_mass_mode = 1
+center_of_mass = Vector3(0, 0.14, 0.2)
+script = ExtResource("1_controller")
+specs = ExtResource("2_specs")
+
+[node name="BodyCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.82, 0)
+shape = SubResource("BoxShape3D_body")
+
+[node name="InputHandler" type="Node" parent="."]
+script = ExtResource("3_input")
+
+[node name="Visuals" type="Node3D" parent="."]
+script = ExtResource("4_visuals")
+light_profile = ExtResource("6_light_profile")
+
+[node name="AudioController" type="Node" parent="."]
+script = ExtResource("5_audio")
+
+[node name="DriverSeatMarker" type="Marker3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -0.36, 1.25, 0.08)
+
+[node name="DriverCameraRig" type="Node3D" parent="DriverSeatMarker"]
+
+[node name="DriverCamera" type="Camera3D" parent="DriverSeatMarker/DriverCameraRig"]
+cull_mask = 1048573
+fov = 74.0
+near = 0.05
+far = 1000.0
+
+[node name="FollowAnchorMarker" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.35, 0)
+
+[node name="WheelFL" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.82, 0.44, 1.26)
+use_as_traction = true
+use_as_steering = true
+wheel_roll_influence = 0.12
+wheel_radius = 0.31
+wheel_rest_length = 0.17
+wheel_friction_slip = 1.75
+suspension_travel = 0.16
+suspension_stiffness = 70.0
+damping_compression = 5.0
+damping_relaxation = 5.8
+
+[node name="WheelFR" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.82, 0.44, 1.26)
+use_as_traction = true
+use_as_steering = true
+wheel_roll_influence = 0.12
+wheel_radius = 0.31
+wheel_rest_length = 0.17
+wheel_friction_slip = 1.75
+suspension_travel = 0.16
+suspension_stiffness = 70.0
+damping_compression = 5.0
+damping_relaxation = 5.8
+
+[node name="WheelRL" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.82, 0.44, -1.24)
+wheel_roll_influence = 0.12
+wheel_radius = 0.31
+wheel_rest_length = 0.17
+wheel_friction_slip = 1.9
+suspension_travel = 0.16
+suspension_stiffness = 70.0
+damping_compression = 5.0
+damping_relaxation = 5.8
+
+[node name="WheelRR" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.82, 0.44, -1.24)
+wheel_roll_influence = 0.12
+wheel_radius = 0.31
+wheel_rest_length = 0.17
+wheel_friction_slip = 1.9
+suspension_travel = 0.16
+suspension_stiffness = 70.0
+damping_compression = 5.0
+damping_relaxation = 5.8

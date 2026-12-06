@@ -49,3 +49,7 @@ damper_override_rebound_rear_ns_per_m = 0.0
 arb_enabled = true
 arb_stiffness_front_n_per_m = 8000.0
 arb_stiffness_rear_n_per_m = 3200.0
+front_weight_fraction_min = 0.15
+front_weight_fraction_max = 0.85
+collider_bottom_margin_m = 0.04
+max_bottoming_overshoot_m = 0.08
