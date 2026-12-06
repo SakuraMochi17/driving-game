@@ -2809,6 +2809,37 @@ func _run_all_tests() -> void:
 		"fallback_key=%s, fallback_ok=%s, curve_rec=%s" % [fallback_key, str(fallback_on_road), str(curve_rec_ok)]
 	)
 
+	# Q4: 4 系統フィードバックキー（成功/最寄り代替/初期スポーン/検証失敗）と実復帰結果の厳密一致
+	var orig_spawn_q4: Transform3D = vehicle._spawn_transform
+	vehicle.clear_safe_road_checkpoint()
+	world.reset_player_vehicle()
+	var q4_spawn_key: String = vehicle.get_shift_feedback_key()
+	var q4_spawn_rd: Dictionary = vehicle.get_road_recovery_debug_state()
+	var q4_spawn_ok: bool = q4_spawn_key == "FEEDBACK_SPAWN_RESET_DONE" and bool(q4_spawn_rd["last_reset_verified_on_road"]) and wb.is_on_road(vehicle.global_position)
+	# 道路外の復帰先（検証不可条件）では決して成功メッセージを出さず FEEDBACK_ROAD_RECOVERY_FAILED になること
+	vehicle.set_spawn_transform(Transform3D(Basis.IDENTITY, Vector3(45.0, 0.25, 45.0)))
+	vehicle.clear_safe_road_checkpoint()
+	world.reset_player_vehicle()
+	var q4_fail_key: String = vehicle.get_shift_feedback_key()
+	var q4_fail_rd: Dictionary = vehicle.get_road_recovery_debug_state()
+	var q4_fail_ok: bool = (
+		q4_fail_key == "FEEDBACK_ROAD_RECOVERY_FAILED"
+		and q4_fail_key != "FEEDBACK_ROAD_RECOVERY_DONE"
+		and not bool(q4_fail_rd["last_reset_verified_on_road"])
+		and not wb.is_on_road(vehicle.global_position)
+	)
+	vehicle.set_spawn_transform(orig_spawn_q4)
+	vehicle.clear_safe_road_checkpoint()
+	world.reset_player_vehicle()
+	await _step_physics_frames(5)
+	_assert(
+		q4_spawn_ok and q4_fail_ok,
+		"v0.0.7-fix Road recovery feedback key strictly matches verified outcome (DONE / FALLBACK_NEAREST / SPAWN / FAILED)",
+		"spawn=%s(verified=%s), offroad_fail=%s(verified=%s)" % [
+			q4_spawn_key, str(q4_spawn_rd["last_reset_verified_on_road"]), q4_fail_key, str(q4_fail_rd["last_reset_verified_on_road"])
+		]
+	)
+
 	# =========================================================================
 	# Part R: v0.0.7 リリース前修正 — パーキングブレーキ停車保持（不具合 B）
 	# 許容移動量定義: 平坦10s/坂道10s <= 0.02m (2cm), 平坦30s <= 0.03m (3cm), max_hspd <= 0.05m/s, freeze=false
@@ -2882,6 +2913,53 @@ func _run_all_tests() -> void:
 		pb_no_instant_stop and pb_settled_stop and pb_release_unlocked and pb_relaunched_spd > 15.0,
 		"v0.0.7-fix Parking brake decelerates naturally while moving (no instant freeze), locks when stopped, and releases cleanly to drive",
 		"entry=%.1f->5f=%.1fkm/h, settled=%s, relaunch=%.1fkm/h" % [pb_run_entry, pb_run_5f_spd, str(pb_settled_stop), pb_relaunched_spd]
+	)
+
+	# R4: 静止摩擦保持と (a) PB ON+アクセル入力（振動なし）/(b) PB 解除+アクセル即発進/(c) 外部強衝撃（追突相当）時の物理応答＆再静止
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -100.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
+	vehicle.set_parking_brake_engaged(true)
+	await _step_physics_frames(20)
+	# (a) PB ON + アクセル 80%: 車体固定/不自然な振動なく静止保持
+	var r4_thr_start: Vector3 = vehicle.global_position
+	vehicle.set_external_input(0.8, 0.0, 0.0)
+	var r4_thr_max_hspd: float = 0.0
+	for _i in range(60):
+		await physics_frame
+		r4_thr_max_hspd = maxf(r4_thr_max_hspd, vehicle.get_horizontal_speed_mps())
+	var r4_thr_disp: float = Vector2(vehicle.global_position.x - r4_thr_start.x, vehicle.global_position.z - r4_thr_start.z).length()
+	var r4_pb_on_thr_ok: bool = r4_thr_disp <= 0.02 and r4_thr_max_hspd <= 0.05 and is_equal_approx(vehicle.engine_force, 0.0) and vehicle.is_parking_brake_static_hold_active()
+	# (b) PB 解除 + アクセル 80% のまま即座発進
+	vehicle.set_parking_brake_engaged(false)
+	var r4_imm_unlock: bool = not vehicle.is_parking_brake_static_hold_active()
+	await _step_physics_frames(60)
+	var r4_launch_spd: float = vehicle.get_speed_kmh()
+	vehicle.set_external_input(0.0, 0.0, 0.0)
+	# (c) PB ON 停車中への強い外部衝撃（追突相当 3500 N*s -> dv ~3.33 m/s）で不自然な固定にならず物理応答→減速→再静止
+	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -80.0), 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.N)
+	vehicle.set_parking_brake_engaged(true)
+	await _step_physics_frames(25)
+	var r4_imp_start: Vector3 = vehicle.global_position
+	var r4_hold_before_imp: bool = vehicle.is_parking_brake_static_hold_active()
+	vehicle.apply_central_impulse(Vector3(0.0, 0.0, 3500.0))
+	var r4_broke_away: bool = false
+	var r4_imp_peak_mps: float = 0.0
+	for _i in range(180):
+		await physics_frame
+		var hs: float = vehicle.get_horizontal_speed_mps()
+		r4_imp_peak_mps = maxf(r4_imp_peak_mps, hs)
+		if not vehicle.is_parking_brake_static_hold_active():
+			r4_broke_away = true
+	var r4_imp_disp: float = Vector2(vehicle.global_position.x - r4_imp_start.x, vehicle.global_position.z - r4_imp_start.z).length()
+	var r4_resettled: bool = vehicle.is_parking_brake_static_hold_active() and vehicle.get_speed_kmh() < 0.5
+	_assert(
+		r4_pb_on_thr_ok and r4_imm_unlock and r4_launch_spd > 10.0
+		and r4_hold_before_imp and r4_broke_away and r4_imp_peak_mps > 2.0 and r4_imp_disp > 0.25 and r4_resettled,
+		"v0.0.7-fix Parking brake static hold handles throttle cleanly, releases immediately, and yields physically to strong external impulse before re-locking",
+		"pb+thr=%.5fm(%.4fm/s), launch=%.1fkm/h, impact_peak=%.2fm/s(disp=%.2fm, broke=%s, resettled=%s)" % [
+			r4_thr_disp, r4_thr_max_hspd, r4_launch_spd, r4_imp_peak_mps, r4_imp_disp, str(r4_broke_away), str(r4_resettled)
+		]
 	)
 
 	# =========================================================================
@@ -2991,6 +3069,89 @@ func _run_all_tests() -> void:
 			str(refuel_opened_f), refuel_init_focus.name if refuel_init_focus != null else "NULL",
 			str(r5_focusable), str(refuel_started_by_a), str(refuel_cancelled_by_b), str(refuel_closed_by_b)
 		]
+	)
+
+	# S4: 全メニュー（ポーズ/設定/給油）表示中および閉じた同一フレームでのゲームパッド入力→車両/カメラ非競合確認
+	await _place_vehicle(world, vehicle, lane_pos_s, 0.0)
+	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
+	vehicle.clear_external_input()
+	vehicle.set_headlights_on(false)
+	vehicle.clear_blinkers()
+	vehicle.set_parking_brake_engaged(false)
+	camera.set_mode(FollowCamera.CameraMode.CHASE)
+	await _step_physics_frames(3)
+	var snap_ok_all_menus: bool = true
+	var menu_leak_detail: Array[String] = []
+	var test_joy_buttons: Array[JoyButton] = [
+		JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT,
+		JOY_BUTTON_X, JOY_BUTTON_Y, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_RIGHT_STICK
+	]
+	for menu_kind in ["pause", "settings", "refuel"]:
+		if menu_kind == "pause":
+			world.toggle_pause()
+		elif menu_kind == "settings":
+			world.toggle_pause()
+			await process_frame
+			hud.open_settings_panel()
+		elif menu_kind == "refuel":
+			world.toggle_refuel_menu()
+		await process_frame
+		var m_hl0: bool = vehicle.is_headlights_on()
+		var m_bl0: bool = vehicle.is_left_blinker_active()
+		var m_br0: bool = vehicle.is_right_blinker_active()
+		var m_hz0: bool = vehicle.is_hazard_active()
+		var m_pb0: bool = vehicle.is_parking_brake_engaged()
+		var m_eng0: String = vehicle.get_engine_state_name()
+		var m_sh0: String = vehicle.get_shift_position_name()
+		var m_cam0: String = camera.get_mode_name()
+		for jb in test_joy_buttons:
+			await _send_joy_button(jb)
+		for ax_pair in [[JOY_AXIS_TRIGGER_RIGHT, 0.85], [JOY_AXIS_TRIGGER_LEFT, 0.65], [JOY_AXIS_LEFT_X, 0.75]]:
+			var ev_m := InputEventJoypadMotion.new()
+			ev_m.axis = ax_pair[0]
+			ev_m.axis_value = float(ax_pair[1])
+			Input.parse_input_event(ev_m)
+			await process_frame
+			var ev_m0 := InputEventJoypadMotion.new()
+			ev_m0.axis = ax_pair[0]
+			ev_m0.axis_value = 0.0
+			Input.parse_input_event(ev_m0)
+			await process_frame
+		var dbg_m: Dictionary = vehicle.get_input_debug_state()
+		var unchanged: bool = (
+			vehicle.is_headlights_on() == m_hl0 and vehicle.is_left_blinker_active() == m_bl0
+			and vehicle.is_right_blinker_active() == m_br0 and vehicle.is_hazard_active() == m_hz0
+			and vehicle.is_parking_brake_engaged() == m_pb0 and vehicle.get_engine_state_name() == m_eng0
+			and vehicle.get_shift_position_name() == m_sh0 and camera.get_mode_name() == m_cam0
+			and float(dbg_m["throttle"]) == 0.0 and float(dbg_m["foot_brake"]) == 0.0 and float(dbg_m["steer"]) == 0.0
+		)
+		# メニューを A/B で閉じた瞬間の同一フレーム非リーク確認
+		var close_no_leak: bool = false
+		if menu_kind == "pause":
+			var btn_res_s4: Button = hud.get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnResume") as Button
+			if btn_res_s4 != null:
+				btn_res_s4.grab_focus()
+			await process_frame
+			await _send_joy_button(JOY_BUTTON_A)
+			close_no_leak = not paused and not hud.is_refuel_menu_visible() and camera.get_mode_name() == m_cam0
+		elif menu_kind == "settings":
+			await _send_joy_button(JOY_BUTTON_B)
+			await _send_joy_button(JOY_BUTTON_B)
+			close_no_leak = not hud.is_settings_open() and not paused and not hud.is_refuel_menu_visible()
+		elif menu_kind == "refuel":
+			var btn_cl_s4: Button = hud.get_node_or_null("RootControl/RefuelPanel/Margin/VBox/ActionRow/BtnClose") as Button
+			if btn_cl_s4 != null:
+				btn_cl_s4.grab_focus()
+			await process_frame
+			await _send_joy_button(JOY_BUTTON_A)
+			close_no_leak = not hud.is_refuel_menu_visible() and not vehicle.is_input_blocked() and camera.get_mode_name() == m_cam0
+		if not (unchanged and close_no_leak):
+			snap_ok_all_menus = false
+		menu_leak_detail.append("%s=%s/%s" % [menu_kind, str(unchanged), str(close_no_leak)])
+	_assert(
+		snap_ok_all_menus,
+		"v0.0.7-fix Gamepad inputs during Pause/Settings/Refuel menus and on menu close never leak to vehicle or camera",
+		", ".join(menu_leak_detail)
 	)
 
 	# 最終: エンジン停止クリーンアップ & テスト用一時ディレクトリ削除
