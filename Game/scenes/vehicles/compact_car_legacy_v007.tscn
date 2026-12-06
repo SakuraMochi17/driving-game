@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/vehicle/legacy_vehicle_controller_v007.gd" id="1_controller"]
 [ext_resource type="Resource" path="res://resources/vehicles/compact_gasoline_car.tres" id="2_specs"]
@@ -6,6 +6,8 @@
 [ext_resource type="Script" path="res://scripts/vehicle/vehicle_visuals.gd" id="4_visuals"]
 [ext_resource type="Script" path="res://scripts/vehicle/audio/vehicle_audio_controller.gd" id="5_audio"]
 [ext_resource type="Resource" path="res://resources/vehicles/kaze_compact_light_profile.tres" id="6_light_profile"]
+
+[ext_resource type="Script" path="res://scripts/vehicle/playable_vehicle.gd" id="play_api"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_body"]
 size = Vector3(1.68, 0.88, 3.95)
@@ -92,3 +94,6 @@ suspension_travel = 0.16
 suspension_stiffness = 70.0
 damping_compression = 5.0
 damping_relaxation = 5.8
+
+[node name="PlayableVehicle" type="Node" parent="."]
+script = ExtResource("play_api")

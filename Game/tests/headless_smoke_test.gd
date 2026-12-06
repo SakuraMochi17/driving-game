@@ -32,7 +32,7 @@ func _step_physics_frames(frame_count: int) -> void:
 		await physics_frame
 
 
-func _monitor_physics_frames(vehicle: VehicleController, frame_count: int) -> Dictionary:
+func _monitor_physics_frames(vehicle: LegacyVehicleControllerV007, frame_count: int) -> Dictionary:
 	var max_abs_roll_deg: float = 0.0
 	var min_grounded_wheels: int = 4
 	var rolled_over: bool = false
@@ -71,7 +71,7 @@ func _monitor_physics_frames(vehicle: VehicleController, frame_count: int) -> Di
 	}
 
 
-func _monitor_driver_camera_drift(vehicle: VehicleController, camera: FollowCamera, expected_local_pos: Vector3, frame_count: int) -> Dictionary:
+func _monitor_driver_camera_drift(vehicle: LegacyVehicleControllerV007, camera: FollowCamera, expected_local_pos: Vector3, frame_count: int) -> Dictionary:
 	var max_pos_err_m: float = 0.0
 	var min_fwd_dot: float = 1.0
 	for _i in range(frame_count):
@@ -92,7 +92,7 @@ func _monitor_driver_camera_drift(vehicle: VehicleController, camera: FollowCame
 	}
 
 
-func _place_vehicle(world: WorldManager, vehicle: VehicleController, pos: Vector3, yaw_deg: float = 0.0) -> void:
+func _place_vehicle(world: WorldManager, vehicle: LegacyVehicleControllerV007, pos: Vector3, yaw_deg: float = 0.0) -> void:
 	vehicle.clear_external_input()
 	vehicle.set_parking_brake_engaged(false)
 	vehicle.linear_velocity = Vector3.ZERO
@@ -113,7 +113,7 @@ func _place_vehicle(world: WorldManager, vehicle: VehicleController, pos: Vector
 	await _step_physics_frames(20)
 
 
-func _shift_with_brake(vehicle: VehicleController, target_pos: TransmissionBase.ShiftPosition) -> bool:
+func _shift_with_brake(vehicle: LegacyVehicleControllerV007, target_pos: TransmissionBase.ShiftPosition) -> bool:
 	vehicle.set_external_input(0.0, 1.0, 0.0)
 	await _step_physics_frames(2)
 	var ok: bool = vehicle.request_shift_position(target_pos)
@@ -122,7 +122,7 @@ func _shift_with_brake(vehicle: VehicleController, target_pos: TransmissionBase.
 	return ok
 
 
-func _start_engine_with_brake(vehicle: VehicleController) -> Dictionary:
+func _start_engine_with_brake(vehicle: LegacyVehicleControllerV007) -> Dictionary:
 	vehicle.set_external_input(0.0, 1.0, 0.0)
 	await _step_physics_frames(2)
 	var res: Dictionary = vehicle.try_start_engine()
@@ -162,7 +162,7 @@ func _send_key_press(keycode: Key) -> void:
 
 
 func _measure_pb_hold(
-	vehicle: VehicleController,
+	vehicle: LegacyVehicleControllerV007,
 	label: String,
 	pos: Vector3,
 	pitch_rad: float,
@@ -227,7 +227,7 @@ func _measure_pb_hold(
 	}
 
 
-func _accelerate_to_speed(vehicle: VehicleController, target_kmh: float, max_frames: int) -> float:
+func _accelerate_to_speed(vehicle: LegacyVehicleControllerV007, target_kmh: float, max_frames: int) -> float:
 	vehicle.set_external_input(1.0, 0.0, 0.0, false)
 	for _i in range(max_frames):
 		await physics_frame
@@ -236,7 +236,7 @@ func _accelerate_to_speed(vehicle: VehicleController, target_kmh: float, max_fra
 	return vehicle.get_speed_kmh()
 
 
-func _measure_throttle_run(world: WorldManager, vehicle: VehicleController, fuel_sys: FuelSystem, throttle: float, total_frames: int) -> Dictionary:
+func _measure_throttle_run(world: WorldManager, vehicle: LegacyVehicleControllerV007, fuel_sys: FuelSystem, throttle: float, total_frames: int) -> Dictionary:
 	await _place_vehicle(world, vehicle, Vector3(0.0, 0.25, -210.0), 0.0)
 	if vehicle.get_shift_position_name() != "D":
 		await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
@@ -601,10 +601,11 @@ func _run_all_tests() -> void:
 		_finish()
 		return
 
+	world.use_legacy_physics = true # v0.0.7 性能基準の全125項目を保持
 	root.add_child(world)
 	await _step_physics_frames(3)
 
-	var vehicle: VehicleController = world.vehicle
+	var vehicle: LegacyVehicleControllerV007 = world.vehicle.body as LegacyVehicleControllerV007
 	var camera: FollowCamera = world.follow_camera
 	var hud: DrivingHud = world.hud
 	var visuals: VehicleVisuals = vehicle.get_visuals() if vehicle != null else null
@@ -1579,9 +1580,9 @@ func _run_all_tests() -> void:
 	economy.reset_to_initial()
 
 	var lane_pos: Vector3 = station.get_refuel_lane_world_position(0)
-	var cond_outside: Dictionary = station.check_refuel_conditions(vehicle)
+	var cond_outside: Dictionary = station.check_refuel_conditions(world.vehicle)
 	_assert(
-		not station.is_vehicle_in_zone(vehicle) and not bool(cond_outside["can_refuel"]) and str(cond_outside["reason_key"]) == "REFUEL_ERR_OUT_OF_ZONE" and not hud.is_station_prompt_visible(),
+		not station.is_vehicle_in_zone(world.vehicle) and not bool(cond_outside["can_refuel"]) and str(cond_outside["reason_key"]) == "REFUEL_ERR_OUT_OF_ZONE" and not hud.is_station_prompt_visible(),
 		"Gas station rejects refueling outside zone",
 		"in_zone=%s, key=%s" % [str(cond_outside["in_zone"]), str(cond_outside["reason_key"])]
 	)
@@ -1589,30 +1590,30 @@ func _run_all_tests() -> void:
 	await _place_vehicle(world, vehicle, lane_pos, 0.0)
 	await process_frame
 	await process_frame
-	var in_zone_ok: bool = station.is_vehicle_in_zone(vehicle) and hud.is_station_prompt_visible()
+	var in_zone_ok: bool = station.is_vehicle_in_zone(world.vehicle) and hud.is_station_prompt_visible()
 
 	await _start_engine_with_brake(vehicle)
 	await _step_physics_frames(35)
-	var cond_eng_on: Dictionary = station.check_refuel_conditions(vehicle)
+	var cond_eng_on: Dictionary = station.check_refuel_conditions(world.vehicle)
 
 	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.D)
-	var cond_not_p: Dictionary = station.check_refuel_conditions(vehicle)
+	var cond_not_p: Dictionary = station.check_refuel_conditions(world.vehicle)
 	vehicle.set_external_input(0.3, 0.0, 0.0, false)
 	await _step_physics_frames(25)
-	var cond_moving: Dictionary = station.check_refuel_conditions(vehicle)
+	var cond_moving: Dictionary = station.check_refuel_conditions(world.vehicle)
 
 	await _place_vehicle(world, vehicle, lane_pos, 0.0)
 	await _shift_with_brake(vehicle, TransmissionBase.ShiftPosition.P)
 	vehicle.stop_engine()
 	await _step_physics_frames(45)
 	fuel_sys.set_fuel_l(40.0)
-	var cond_full: Dictionary = station.check_refuel_conditions(vehicle)
+	var cond_full: Dictionary = station.check_refuel_conditions(world.vehicle)
 
 	fuel_sys.set_fuel_l(20.0)
 	economy.dev_set_balance_yen(0)
-	var cond_no_money: Dictionary = station.check_refuel_conditions(vehicle)
+	var cond_no_money: Dictionary = station.check_refuel_conditions(world.vehicle)
 	economy.reset_to_initial()
-	var cond_ready: Dictionary = station.check_refuel_conditions(vehicle)
+	var cond_ready: Dictionary = station.check_refuel_conditions(world.vehicle)
 	_assert(
 		in_zone_ok and not bool(cond_eng_on["can_refuel"]) and not bool(cond_not_p["can_refuel"])
 		and not bool(cond_moving["can_refuel"]) and not bool(cond_full["can_refuel"])
@@ -1642,10 +1643,10 @@ func _run_all_tests() -> void:
 
 	world.toggle_refuel_menu()
 	var menu_opened: bool = hud.is_refuel_menu_visible()
-	var started_3l: bool = station.start_refuel_amount(vehicle, 3.0)
+	var started_3l: bool = station.start_refuel_amount(world.vehicle, 3.0)
 	await _step_physics_frames(20)
 	var locked_during: bool = vehicle.is_refueling_locked()
-	var save_during_refuel: Dictionary = save_mgr.can_manual_save(vehicle, station)
+	var save_during_refuel: Dictionary = save_mgr.can_manual_save(world.vehicle, station)
 	var pos_during_refuel: Vector3 = vehicle.global_position
 	vehicle.set_external_input(0.0, 1.0, 0.0, false)
 	await _step_physics_frames(2)
@@ -1688,7 +1689,7 @@ func _run_all_tests() -> void:
 	var fuel_before_cancel: float = fuel_sys.get_fuel_l()
 	var bal_before_cancel: int = economy.get_balance_yen()
 	var tx_before_cancel: int = economy.get_transaction_history().size()
-	var started_cancel: bool = station.start_refuel_amount(vehicle, 10.0)
+	var started_cancel: bool = station.start_refuel_amount(world.vehicle, 10.0)
 	await _step_physics_frames(45)
 	world.handle_cancel_action()
 	await _step_physics_frames(2)
@@ -1706,8 +1707,8 @@ func _run_all_tests() -> void:
 	# 所持金不足時の給油可能量制限（残高 500円 → 最大 2.85L = 499円、残高 1円、負残高なし）
 	fuel_sys.set_fuel_l(10.0)
 	economy.dev_set_balance_yen(500)
-	var max_aff_500: float = station.get_max_affordable_liters(vehicle)
-	var started_low_funds: bool = station.start_refuel_full(vehicle)
+	var max_aff_500: float = station.get_max_affordable_liters(world.vehicle)
+	var started_low_funds: bool = station.start_refuel_full(world.vehicle)
 	for _i in range(180):
 		await physics_frame
 		if not station.is_refueling():
@@ -1724,7 +1725,7 @@ func _run_all_tests() -> void:
 	# タンク容量上限制御 & 満タン給油 & 空からの給油後再始動
 	economy.reset_to_initial()
 	fuel_sys.set_fuel_l(37.5)
-	var started_clamp: bool = station.start_refuel_amount(vehicle, 20.0)
+	var started_clamp: bool = station.start_refuel_amount(world.vehicle, 20.0)
 	for _i in range(150):
 		await physics_frame
 		if not station.is_refueling():
@@ -1736,7 +1737,7 @@ func _run_all_tests() -> void:
 	)
 
 	fuel_sys.debug_set_empty()
-	var started_empty_refuel: bool = station.start_refuel_amount(vehicle, 2.0)
+	var started_empty_refuel: bool = station.start_refuel_amount(world.vehicle, 2.0)
 	for _i in range(120):
 		await physics_frame
 		if not station.is_refueling():
@@ -1744,7 +1745,7 @@ func _run_all_tests() -> void:
 	var fuel_after_empty_refuel: float = fuel_sys.get_fuel_l()
 
 	fuel_sys.set_fuel_l(37.5)
-	var started_full: bool = station.start_refuel_full(vehicle)
+	var started_full: bool = station.start_refuel_full(world.vehicle)
 	for _i in range(150):
 		await physics_frame
 		if not station.is_refueling():

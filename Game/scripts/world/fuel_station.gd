@@ -55,10 +55,10 @@ var time_advance_hook: Callable = Callable()
 var _economy: EconomySystemScript = null
 var _clock: GameClockScript = null
 var _refuel_zone: Area3D
-var _overlapping_vehicles: Array[VehicleController] = []
+var _overlapping_vehicles: Array[PlayableVehicle] = []
 var _is_refueling: bool = false
 var _is_settling: bool = false
-var _active_vehicle: VehicleController
+var _active_vehicle: PlayableVehicle
 var _target_add_l: float = 0.0
 var _added_l: float = 0.0
 var _active_unit_price_yen: float = 175.0
@@ -132,13 +132,13 @@ func get_refuel_lane_world_position(lane_index: int = 0) -> Vector3:
 
 
 func _on_zone_body_entered(body: Node3D) -> void:
-	var veh := body as VehicleController
+	var veh := PlayableVehicle.from_body(body)
 	if veh != null and not _overlapping_vehicles.has(veh):
 		_overlapping_vehicles.append(veh)
 
 
 func _on_zone_body_exited(body: Node3D) -> void:
-	var veh := body as VehicleController
+	var veh := PlayableVehicle.from_body(body)
 	if veh != null:
 		_overlapping_vehicles.erase(veh)
 
@@ -159,13 +159,13 @@ func get_unit_price_yen(fuel_type_name: String = "Gasoline") -> float:
 	return float(fuel_prices_per_l.get("Gasoline", 175.0))
 
 
-func is_vehicle_in_zone(vehicle: VehicleController) -> bool:
+func is_vehicle_in_zone(vehicle: PlayableVehicle) -> bool:
 	if vehicle == null or not is_instance_valid(vehicle):
 		return false
 
 	# テレポート直後でも物理ステップ遅延なく正確に判定できるよう、ゾーン基準のローカル座標で判定する
 	if _refuel_zone != null and is_instance_valid(_refuel_zone):
-		var local_in_zone: Vector3 = _refuel_zone.to_local(vehicle.global_position)
+		var local_in_zone: Vector3 = _refuel_zone.to_local(vehicle.body.global_position)
 		return (
 			absf(local_in_zone.x) <= zone_half_extents.x
 			and absf(local_in_zone.z) <= zone_half_extents.z
@@ -173,7 +173,7 @@ func is_vehicle_in_zone(vehicle: VehicleController) -> bool:
 			and local_in_zone.y <= zone_half_extents.y + 1.5
 		)
 
-	var local_pos: Vector3 = to_local(vehicle.global_position)
+	var local_pos: Vector3 = to_local(vehicle.body.global_position)
 	return (
 		absf(local_pos.x) <= zone_half_extents.x
 		and absf(local_pos.z) <= zone_half_extents.z
@@ -183,7 +183,7 @@ func is_vehicle_in_zone(vehicle: VehicleController) -> bool:
 
 
 ## タンク空き容量と所持金上限の小さい方を算出（決済額が所持金を超えないことも厳密保証）
-func get_max_affordable_liters(vehicle: VehicleController) -> float:
+func get_max_affordable_liters(vehicle: PlayableVehicle) -> float:
 	if vehicle == null or not is_instance_valid(vehicle):
 		return 0.0
 	var fuel_sys: FuelSystem = vehicle.get_fuel_system()
@@ -218,7 +218,7 @@ func _compute_max_affordable_for_balance(max_cap_l: float, balance_yen: int, uni
 	return max_l
 
 
-func check_refuel_conditions(vehicle: VehicleController) -> Dictionary:
+func check_refuel_conditions(vehicle: PlayableVehicle) -> Dictionary:
 	var balance_yen: int = _economy.get_balance_yen() if _economy != null else -1
 	var result: Dictionary = {
 		"can_refuel": false,
@@ -308,7 +308,7 @@ func check_refuel_conditions(vehicle: VehicleController) -> Dictionary:
 	return result
 
 
-func estimate_refuel(vehicle: VehicleController, requested_l: float) -> Dictionary:
+func estimate_refuel(vehicle: PlayableVehicle, requested_l: float) -> Dictionary:
 	var balance_yen: int = _economy.get_balance_yen() if _economy != null else -1
 	if vehicle == null or not is_instance_valid(vehicle) or vehicle.get_fuel_system() == null:
 		return {
@@ -347,7 +347,7 @@ func estimate_refuel(vehicle: VehicleController, requested_l: float) -> Dictiona
 	}
 
 
-func start_refuel_amount(vehicle: VehicleController, liters: float) -> bool:
+func start_refuel_amount(vehicle: PlayableVehicle, liters: float) -> bool:
 	if _is_refueling or _is_settling or liters <= 0.0:
 		return false
 
@@ -399,7 +399,7 @@ func start_refuel_amount(vehicle: VehicleController, liters: float) -> bool:
 	return true
 
 
-func start_refuel_full(vehicle: VehicleController) -> bool:
+func start_refuel_full(vehicle: PlayableVehicle) -> bool:
 	if vehicle == null or not is_instance_valid(vehicle) or vehicle.get_fuel_system() == null:
 		return false
 	var max_l: float = get_max_affordable_liters(vehicle)
@@ -440,8 +440,8 @@ func get_refuel_progress() -> float:
 	return clampf(_added_l / _target_add_l, 0.0, 1.0)
 
 
-func get_refuel_state_summary(vehicle: VehicleController = null) -> Dictionary:
-	var target_vehicle: VehicleController = _active_vehicle if _is_refueling else vehicle
+func get_refuel_state_summary(vehicle: PlayableVehicle = null) -> Dictionary:
+	var target_vehicle: PlayableVehicle = _active_vehicle if _is_refueling else vehicle
 	var balance_yen: int = _economy.get_balance_yen() if _economy != null else -1
 	var unit_price: float = _active_unit_price_yen
 	if not _is_refueling and target_vehicle != null and is_instance_valid(target_vehicle) and target_vehicle.get_fuel_system() != null:
@@ -551,7 +551,7 @@ func _finish_session(cancelled: bool) -> void:
 	var final_added_l: float = _added_l
 	var final_cost_yen: int = calculate_cost_yen(final_added_l, _active_unit_price_yen)
 	var elapsed_game_sec: float = elapsed_refuel_time_sec * game_time_scale
-	var vehicle_ref: VehicleController = _active_vehicle
+	var vehicle_ref: PlayableVehicle = _active_vehicle
 	var tx_id: String = _active_tx_id
 
 	_is_refueling = false

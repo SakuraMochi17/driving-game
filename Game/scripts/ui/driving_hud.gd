@@ -76,7 +76,7 @@ signal menu_state_changed
 @onready var _pause_hint_label: Label = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/PauseHintLabel") as Label
 @onready var _settings_panel: SettingsPanel = get_node_or_null("RootControl/SettingsPanel") as SettingsPanel
 
-var _vehicle: VehicleController
+var _vehicle: PlayableVehicle
 var _camera: FollowCamera
 var _fuel_station: FuelStation
 var _game_clock: GameClock
@@ -179,7 +179,7 @@ func _connect_pause_buttons() -> void:
 
 
 func bind_sources(
-	vehicle: VehicleController,
+	vehicle: PlayableVehicle,
 	camera: FollowCamera,
 	fuel_station: FuelStation = null,
 	game_clock: GameClock = null,
@@ -690,7 +690,7 @@ func _update_world_info() -> void:
 		_headlights_label.add_theme_color_override("font_color", hl_col)
 
 	if _blinker_label != null and _vehicle != null:
-		var light_state: Dictionary = _vehicle.call("get_light_state") if _vehicle.has_method("get_light_state") else {}
+		var light_state: Dictionary = _vehicle.get_light_state()
 		var hazard_active: bool = bool(light_state.get("hazard_active", false))
 		var left_active: bool = bool(light_state.get("left_blinker_active", false))
 		var right_active: bool = bool(light_state.get("right_blinker_active", false))
@@ -739,10 +739,10 @@ func _update_debug_panel() -> void:
 		var light_s: String = tr("HUD_ON") if bool(env.get("station_lights_on", false)) else tr("HUD_OFF")
 		_env_debug_label.text = tr("HUD_ENV_DEBUG") % [elev, night_s, light_s]
 
-	if _road_debug_label != null and _vehicle != null and _vehicle.has_method("get_road_recovery_debug_state"):
-		var rd: Dictionary = _vehicle.call("get_road_recovery_debug_state")
+	if _road_debug_label != null and _vehicle != null:
+		var rd: Dictionary = _vehicle.get_road_recovery_debug_state()
 		var on_road_s: String = tr("HUD_TRUE") if bool(rd.get("on_road", false)) else tr("HUD_FALSE")
-		var vpos: Vector3 = rd.get("vehicle_pos", _vehicle.global_position)
+		var vpos: Vector3 = rd.get("vehicle_pos", _vehicle.body.global_position)
 		var ov_s: String = tr("HUD_ON") if bool(rd.get("road_debug_overlay_visible", false)) else tr("HUD_OFF")
 		var has_cp: bool = bool(rd.get("has_safe_checkpoint", false))
 		var cp_pos: Vector3 = rd.get("safe_checkpoint_pos", Vector3.ZERO)

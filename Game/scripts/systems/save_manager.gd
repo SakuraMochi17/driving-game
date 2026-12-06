@@ -63,28 +63,20 @@ func has_backup() -> bool:
 	return FileAccess.file_exists(get_backup_path())
 
 
-func can_manual_save(vehicle: Node, fuel_station: Node = null) -> Dictionary:
+func can_manual_save(vehicle: PlayableVehicle, fuel_station: FuelStation = null) -> Dictionary:
 	if fuel_station != null and is_instance_valid(fuel_station):
-		if fuel_station.has_method("is_refueling") and bool(fuel_station.call("is_refueling")):
+		if fuel_station.is_refueling():
 			return {"allowed": false, "reason_key": "SAVE_ERR_REFUELING"}
-		if fuel_station.has_method("is_settling") and bool(fuel_station.call("is_settling")):
+		if fuel_station.is_settling():
 			return {"allowed": false, "reason_key": "SAVE_ERR_SETTLING"}
 
 	if vehicle == null or not is_instance_valid(vehicle):
 		return {"allowed": false, "reason_key": "SAVE_ERR_NO_VEHICLE"}
 
-	if vehicle.has_method("is_refueling_locked") and bool(vehicle.call("is_refueling_locked")):
+	if vehicle.is_refueling_locked():
 		return {"allowed": false, "reason_key": "SAVE_ERR_REFUELING"}
 
-	var is_stopped: bool = true
-	if vehicle.has_method("is_stationary"):
-		is_stopped = bool(vehicle.call("is_stationary"))
-	if is_stopped and vehicle.has_method("get_horizontal_speed_mps"):
-		var horiz_speed: float = float(vehicle.call("get_horizontal_speed_mps"))
-		if horiz_speed >= MAX_SAVE_STATIONARY_SPEED_MPS:
-			is_stopped = false
-
-	if not is_stopped:
+	if not vehicle.is_stationary() or vehicle.get_horizontal_speed_mps() >= MAX_SAVE_STATIONARY_SPEED_MPS:
 		return {"allowed": false, "reason_key": "SAVE_ERR_MOVING"}
 
 	return {"allowed": true, "reason_key": ""}

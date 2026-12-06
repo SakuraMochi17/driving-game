@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/vehicle/vehicle_controller.gd" id="1_controller"]
 [ext_resource type="Resource" path="res://resources/vehicles/compact_gasoline_car.tres" id="2_specs"]
@@ -10,6 +10,8 @@
 [ext_resource type="Resource" path="res://resources/vehicles/kaze_compact_tire_specs.tres" id="8_tire_specs"]
 [ext_resource type="Resource" path="res://resources/vehicles/kaze_compact_powertrain_specs.tres" id="9_pt_specs"]
 [ext_resource type="Script" path="res://scripts/vehicle/physics/raycast_wheel_suspension.gd" id="10_wheel_susp"]
+
+[ext_resource type="Script" path="res://scripts/vehicle/playable_vehicle.gd" id="play_api"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_body"]
 size = Vector3(1.69, 0.9792, 3.7)
@@ -84,3 +86,6 @@ script = ExtResource("10_wheel_susp")
 wheel_id = "RR"
 is_front = false
 is_left = false
+
+[node name="PlayableVehicle" type="Node" parent="."]
+script = ExtResource("play_api")

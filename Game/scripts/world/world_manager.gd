@@ -8,7 +8,11 @@ const TITLE_SCENE_PATH: String = "res://scenes/ui/title_screen.tscn"
 const DEV_FUEL_MULTIPLIERS: Array[float] = [1.0, 20.0, 100.0]
 const DEV_TIME_SCALES: Array[float] = [4.0, 60.0, 300.0]
 
-@onready var vehicle: VehicleController = get_node_or_null("PlayerVehicle") as VehicleController
+const INTEGRATED_CAR := preload("res://scenes/vehicles/compact_car.tscn")
+const LEGACY_CAR := preload("res://scenes/vehicles/compact_car_legacy_v007.tscn")
+
+var use_legacy_physics := "--legacy-physics" in OS.get_cmdline_user_args()
+var vehicle: PlayableVehicle
 @onready var follow_camera: FollowCamera = get_node_or_null("FollowCamera") as FollowCamera
 @onready var hud: DrivingHud = get_node_or_null("DrivingHud") as DrivingHud
 @onready var world_builder: TestWorldBuilder = get_node_or_null("TestWorldGeometry") as TestWorldBuilder
@@ -33,6 +37,17 @@ func _ready() -> void:
 		world_builder.process_mode = Node.PROCESS_MODE_PAUSABLE
 	if follow_camera != null:
 		follow_camera.process_mode = Node.PROCESS_MODE_PAUSABLE
+
+	var scene := LEGACY_CAR if use_legacy_physics else INTEGRATED_CAR
+	var body := scene.instantiate() as RigidBody3D
+	body.name = "PlayerVehicle"
+	body.transform = $VehicleSpawn.transform
+	if use_legacy_physics:
+		body.position.y += 0.23 # v0.0.7 のスポーン高 0.25 m
+	add_child(body)
+	# 車両の物理更新後に追従カメラと HUD を更新する従来のツリー順を保つ。
+	move_child(body, $VehicleSpawn.get_index() + 1)
+	vehicle = PlayableVehicle.from_body(body)
 
 	# 1. 設定・言語の読み込みと即時適用
 	_settings_manager = SettingsManager.new()
@@ -75,10 +90,10 @@ func _ready() -> void:
 
 	# 6. 車両・カメラ・オーディオ音量・HUD バインド
 	if vehicle != null:
-		vehicle.process_mode = Node.PROCESS_MODE_PAUSABLE
-		vehicle.set_spawn_transform(vehicle.global_transform)
-		if world_builder != null and vehicle.has_method("bind_world_builder"):
-			vehicle.call("bind_world_builder", world_builder)
+		vehicle.body.process_mode = Node.PROCESS_MODE_PAUSABLE
+		vehicle.set_spawn_transform(vehicle.body.global_transform)
+		if world_builder != null:
+			vehicle.bind_world_builder(world_builder)
 		_apply_audio_settings_to_vehicle(_settings_manager.get_all())
 		if follow_camera != null:
 			follow_camera.set_target_vehicle(vehicle)

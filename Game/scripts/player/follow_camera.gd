@@ -25,7 +25,7 @@ signal camera_mode_changed(mode_name: String)
 @export var chase_near: float = 0.15
 @export var driver_near: float = 0.05
 
-var _target_vehicle: VehicleController
+var _target_vehicle: PlayableVehicle
 var _driver_camera: Camera3D
 var _mode: CameraMode = CameraMode.CHASE
 var _initialized: bool = false
@@ -33,13 +33,15 @@ var _initialized: bool = false
 
 func _ready() -> void:
 	if not target_vehicle_path.is_empty():
-		_target_vehicle = get_node_or_null(target_vehicle_path) as VehicleController
+		var body := get_node_or_null(target_vehicle_path) as RigidBody3D
+		if body != null:
+			_target_vehicle = PlayableVehicle.from_body(body)
 	_bind_driver_camera()
 	_apply_mode_camera_settings()
 	snap_to_target()
 
 
-func set_target_vehicle(vehicle: VehicleController) -> void:
+func set_target_vehicle(vehicle: PlayableVehicle) -> void:
 	_target_vehicle = vehicle
 	_bind_driver_camera()
 	_apply_mode_camera_settings()
