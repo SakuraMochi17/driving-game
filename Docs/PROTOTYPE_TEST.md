@@ -65,7 +65,8 @@
 ### v0.0.7 リリース前修正 Linux ヘッドレス自動テスト結果（2026-12-06 実行）
 - `./Tools/run-headless-tests.sh`（Step 4 タイムアウト `480 s`）:
   - Step 1 (Headless Import): **PASS** / Step 2 (全 **26** GDScript 構文チェック): **PASS (0 エラー)** / Step 3 (Main Scene 30f): **PASS (0 エラー)**
-  - Step 4 (`headless_smoke_test.gd`): **全 122 / 122 アサーション PASS（`failures=0`、実行時エラー 0 件）**
+  - Step 4 (`headless_smoke_test.gd`): **全 125 / 125 アサーション PASS（`failures=0`、実行時エラー 0 件）**
+  - 追加確認 3 項目も自動テストで PASS: (1) PB 静止保持中のアクセル入力（`0.00042 m` 静止）・PB 解除即発進（`14.2 km/h`）・外部強衝撃（`3500 N·s`, peak `3.33 m/s`, `0.34 m` 移動後に自然減速→再静止）、(2) 道路復帰 4 系統フィードバックキー（`DONE` / `FALLBACK_NEAREST` / `SPAWN_RESET_DONE` / 検証不可時 `FAILED`）の厳密一致、(3) ポーズ/設定/給油メニュー表示中および閉鎖同一フレームでのゲームパッド入力→車両/カメラ非競合（`FollowCamera._unhandled_input` のメニュー中遮断修正込み）。
   - 既存物理パラメータ完全不変、`translations.csv` **176 キー**（欠落/空/重複/フォーマット不一致 0 件）、1280×720 HUD 非重複、車両動的ライト `SpotLight3D` 2 灯維持を確認済み。
 
 ### v0.0.7 Windows 再実機検証待ち項目（自動テスト通過とは厳密に区別・未確認）
