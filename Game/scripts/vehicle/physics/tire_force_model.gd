@@ -16,6 +16,7 @@ var _front: bool
 var _radius: float
 var _mass: float
 var _displacement_world_m := Vector3.ZERO
+var _anchor_world_m := Vector3.ZERO
 var _last_hold_saturated: bool = false
 
 
@@ -81,7 +82,7 @@ func _passive_force(request: float, equilibrium: float) -> float:
 
 
 ## 暗黙 Euler の接線ばね＋ダンパー。アンカー変位は世界座標で保持し、舵角に追従回転させない。
-func _hold_force(v: Vector2, fwd: Vector3, right: Vector3, caps: Vector2, dt: float) -> Vector2:
+func _hold_force(v: Vector2, fwd: Vector3, right: Vector3, caps: Vector2, dt: float, contact_point: Variant) -> Vector2:
 	_last_hold_saturated = false
 	var k := maxf(_specs.static_hold_stiffness_n_per_m, 0.0)
 	var c := 2.0 * maxf(_specs.static_hold_damping_ratio, 0.0) * sqrt(k * _mass)
@@ -90,6 +91,10 @@ func _hold_force(v: Vector2, fwd: Vector3, right: Vector3, caps: Vector2, dt: fl
 	var disp := Vector2(_displacement_world_m.dot(fwd), _displacement_world_m.dot(right))
 	var max_disp := maxf(_specs.static_hold_max_disp_m, 0.0)
 	var next_disp := disp + v * dt
+	# 本車両は接地点を観測できる。速度積分の丸め誤差をばねの自然長へ蓄積しない。
+	if contact_point is Vector3:
+		var offset: Vector3 = contact_point - _anchor_world_m
+		next_disp = Vector2(offset.dot(fwd), offset.dot(right))
 	if max_disp > 0.0 and next_disp.length() > max_disp:
 		_last_hold_saturated = true
 	disp = next_disp.limit_length(max_disp)
@@ -163,13 +168,14 @@ func evaluate_step(input: Dictionary) -> Dictionary:
 	if is_static_holding:
 		var hold_caps := Vector2(minf(caps.x, brake / _radius), caps.y)
 		if had_anchor:
-			force = _hold_force(v, fwd, right, hold_caps, dt)
+			force = _hold_force(v, fwd, right, hold_caps, dt, input.get("contact_point_world"))
 			if _last_hold_saturated:
 				# 摩擦楕円上限を超過して滑走したフレームは保持フラグを確実に解除する（飽和摩擦力は維持）
 				is_static_holding = false
 				_displacement_world_m = Vector3.ZERO
 				hold_saturated_force_ready = true
 		else:
+			_anchor_world_m = input.get("contact_point_world", Vector3.ZERO)
 			# 捕捉時は残留運動量を散逸させる。容量不足なら動摩擦のまま減速する。
 			force = -v * (_mass / dt)
 			is_static_holding = _ellipse_use(force, hold_caps) <= 1.0 and (hold_caps.y > 0.0 or force.y == 0.0)
