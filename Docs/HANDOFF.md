@@ -1,6 +1,6 @@
-# Phase 8-E3 引き継ぎ
+# Phase 8-F 準備・Windows 実機テスト引き継ぎ
 
-2026-12-07。統合候補はローカル `feature/phase8-e3` の先端。起点は `feature/phase8-e2` / `0d9c167`。v0.0.8 は Windows 実機確認待ち。main／develop と正式安定版 v0.0.7 は `400b91d`。
+2026-12-07。developを `400b91d` からE3候補 `d8c7ced` にfast-forwardした。公開用の先端はこの引き継ぎを含む直後の文書コミット。候補と同じゲーム・ツールを収録し、最終全回帰の対象コードは `60300c7`。mainと正式安定版v0.0.7は `400b91d`。
 
 ## 今回の変更・検証
 
@@ -13,4 +13,4 @@
 
 1. `AGENTS.md`、本書を読み、`git worktree list`、`git status --short --branch`、`git log -1 --oneline feature/phase8-e3` で候補を特定する。元の Antigravity ツリーは `feature/physics-integration` / `c56bce2`（追跡済み変更12件・未追跡3件）、保全コミットは `3ced8d4`。
 2. Linuxでの再実行は `./Tools/run-headless-tests.sh`。個別実測は末尾に `e2` を付ける。XDGは使い捨て領域。Windowsの取得・専用ユーザーでの移行・新旧切替・記録は[実機チェックリスト](WINDOWS_SETUP.md#windows-e3)を使う。
-3. Windowsの結果をコミットIDとともに記録する。旧物理で横滑り中にPが受理される比較差、音声終了警告、実機の操作感・描画同期・昼夜性能が引き継ぎ事項。develop統合・push、Phase 8-F開始はユーザー承認待ち。本番サイト・開発ブログの反映はdevelop統合承認後。
+3. Windowsでは専用ユーザーで既存セーブのコピーを用意し、クリーンなリポジトリで `Tools\update-windows.bat` を実行する。`git rev-parse HEAD origin/develop` と公開報告のSHAを照合し、`git lfs fsck` を確認する。新旧の起動・判定項目は上記チェックリストを使用する。実機結果を受け取るまで安定版昇格・次バージョンの開発は保留。

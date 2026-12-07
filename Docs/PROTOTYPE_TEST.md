@@ -1,7 +1,7 @@
 # PROTOTYPE_TEST.md — プロトタイプ検証・自動テスト記録（v0.0.1〜v0.0.8 Phase 8-E3）
 
 最終更新日: 2026-12-07
-最新ブランチ: `feature/phase8-e3`（Phase 8-E3 Linux 最終検証・未統合。安定版 `main` / `develop` は `v0.0.7` `400b91d`）
+検証ブランチ: `feature/phase8-e3`（`develop` のWindows実機テスト候補に統合。正式安定版は `main` / `v0.0.7` / `400b91d`）
 採用エンジン: Godot `4.7.2.stable.official.ed1daf0bf`（Standard 版 / GDScript / Compatibility Renderer — **正式採用済み**）
 
 ---
