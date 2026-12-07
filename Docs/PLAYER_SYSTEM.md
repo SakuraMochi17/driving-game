@@ -53,27 +53,29 @@
 - `Game/scripts/player/player_specs.gd`（`Resource` クラス `PlayerSpecs`）
 - `Game/resources/player/default_player_specs.tres`
 
-### 1.3 【暫定パラメータ】`PlayerSpecs` Resource 初期値案
-※ `mass_kg = 65.0` は将来の事故・衝突運動量計算用の基準値であり、`CharacterBody3D` の剛体質量（車両を押す物理質量）としては使用しない。
+### 1.3 【実装済み・暫定パラメータ】`PlayerSpecs` Resource 初期値
+※ `reference_mass_kg = 65.0` は将来の事故・衝突運動量計算用の基準値であり、`CharacterBody3D` の剛体質量（車両を押す物理質量）としては使用しない。
 
 | パラメータ | 値（SI / 単位） | 根拠・備考 |
 | :--- | :--- | :--- |
-| `height_m` | `1.70 m` | 確定要件初期案（カプセル全高） |
+| `height_m` | `1.70 m` | 確定要件（カプセル全高） |
 | `collision_radius_m` | `0.28 m` | 肩幅・車両脇通り抜け考慮（直径 `0.56 m`） |
 | `eye_height_m` | `1.56 m` | 身長 `1.70 m` に対する目線高さ |
-| `mass_kg` | `65.0 kg` | 確定要件初期案（将来の事故・衝突計算用基準値、物理剛体質量ではない） |
-| `walk_speed_mps` | `1.25 m/s`（`4.5 km/h`） | 確定要件初期案 |
-| `run_speed_mps` | `3.333 m/s`（`12.0 km/h`） | 確定要件初期案 |
-| `ground_accel_mps2` | `14.0 m/s²` | 応答性と自然な加減速のバランス |
-| `ground_decel_mps2` | `20.0 m/s²` | 停止時のキレ（不自然な滑りを防止） |
+| `reference_mass_kg` | `65.0 kg` | 確定要件（将来の事故・衝突計算用基準値、物理剛体質量ではない） |
+| `walk_speed_mps` | `1.25 m/s`（`4.5 km/h`） | 確定要件（実測 `1.2500 m/s`） |
+| `run_speed_mps` | `3.333 m/s`（`12.0 km/h`） | 確定要件（実測 `3.3330 m/s`） |
+| `ground_accel_mps2` | `16.0 m/s²` | 応答性と自然な加減速のバランス |
+| `ground_decel_mps2` | `22.0 m/s²` | 停止時のキレ（不自然な滑りを防止） |
 | `air_control_ratio` | `0.25` | 空中の微調整のみ許可 |
-| `jump_height_m` | `0.40 m` | 確定要件初期案（初速 $v_0 = \sqrt{2gh} \approx 2.80\text{ m/s}$） |
+| `jump_height_m` | `0.40 m` | 確定要件（60Hz 離散積分補正込み初速 `~2.72 m/s`・実測到達高 `0.4028 m`） |
 | `gravity_mps2` | `9.8 m/s²` | プロジェクト既定重力と統一 |
 | `max_floor_angle_deg` | `46.0°` | 最大歩行可能斜度（テスト坂道 5.7°〜急坂対応） |
-| `floor_snap_length_m` | `0.20 m` | 下り坂の浮き上がり防止＋微小段差対応 |
-| `max_hp` | `100` | 確定要件初期案 |
+| `floor_snap_length_m` | `0.20 m` | 下り坂の浮き上がり防止 |
+| `step_assist_height_m` | `0.22 m` | 小段差乗り越え上限（高い壁・車両には無効） |
 | `third_person_distance_m` | `2.8 m` | 三人称カメラ標準距離（`SpringArm3D`） |
-| `third_person_height_m` | `1.56 m` | `CameraPivot` 基準高さ |
+| `third_person_height_m` | `1.52 m` | `CameraPivot` 相対配置高さ |
+| `third_person_spring_margin_m` | `0.20 m` | 壁・建物へのカメラ貫通防止余白 |
+| `first_person_fov` / `third_person_fov` | `74.0°` / `70.0°` | 車両カメラと統一 |
 | `mouse_sensitivity` | `0.0022 rad/px` | `SettingsManager` 将来連動余地を残す |
 | `gamepad_look_speed_rad_s` | `2.4 rad/s` | 右スティック視点回転速度 |
 | `look_stick_deadzone` | `0.15` | 右スティックドリフト対策デッドゾーン |

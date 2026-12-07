@@ -6,8 +6,8 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../Game" && pwd)"
 godot_bin="${GODOT_BIN:-${HOME}/.local/opt/godot/godot}"
 suite="${1:-all}"
 case "$suite" in
-  all|syntax|boot|smoke|b|c|d|e1|e2) ;;
-  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2]" >&2; exit 2 ;;
+  all|syntax|boot|smoke|b|c|d|e1|e2|p9b) ;;
+  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2|p9b]" >&2; exit 2 ;;
 esac
 if [[ ! -x "$godot_bin" ]]; then
   echo "Set GODOT_BIN to the Godot executable" >&2
@@ -75,6 +75,7 @@ if selected boot; then
   run title 30 '' --quit-after 30
   run integrated-world 30 '' res://scenes/world/main_test_world.tscn --quit-after 30
   run legacy-world 30 '' res://scenes/world/main_test_world.tscn --quit-after 30 -- --legacy-physics
+  run walk-world 30 '' res://scenes/world/player_walk_test_world.tscn --quit-after 30
 fi
 limit="${RUN_TIMEOUT_SEC:-480}"
 if selected smoke; then
@@ -92,4 +93,7 @@ if selected e2; then
   run integrated-E2 "$limit" 'E2 failures=0' --fixed-fps 60 --script res://tests/phase8e2_vehicle_test.gd
   run legacy-E2 "$limit" 'E2 failures=0' --fixed-fps 60 --script res://tests/phase8e2_vehicle_test.gd -- --legacy-physics
   run hold-E2 "$limit" 'E2 failures=0' --fixed-fps 60 --script res://tests/phase8e2_vehicle_test.gd -- --hold
+fi
+if selected p9b; then
+  run player-9B "$limit" 'FAIL=0' --fixed-fps 60 --script res://tests/phase9b_player_test.gd
 fi

@@ -1,8 +1,32 @@
-# PROTOTYPE_TEST.md — プロトタイプ検証・自動テスト記録（v0.0.1〜v0.0.8）
+# PROTOTYPE_TEST.md — プロトタイプ検証・自動テスト記録（v0.0.1〜v0.0.9）
 
 最終更新日: 2026-12-07
-検証ブランチ: `develop` / `main`（`9fe25ce` 実機確認済み → `v0.0.8` 正式安定版リリース）
+検証ブランチ: `feature/phase9-b-player`（v0.0.8 安定版 `develop`/`main` = `cc94d76` ベース）
 採用エンジン: Godot `4.7.2.stable.official.ed1daf0bf`（Standard 版 / GDScript / Compatibility Renderer — **正式採用済み**）
+
+---
+
+## Phase 9-B 徒歩プレイヤー・カメラ・入力基盤テスト記録（2026-12-07）
+
+- **対象ブランチ**: `feature/phase9-b-player`（`60 Hz` 固定ティック、実セーブ/設定非干渉）
+- **今回実行した自動テスト（すべて最終編集後に実行・PASS）**:
+  - `./Tools/run-headless-tests.sh syntax`: **51 / 51 GDScript ファイル構文チェック PASS**
+  - `./Tools/run-headless-tests.sh boot`: **4 / 4 PASS**（`title`, `integrated-world`, `legacy-world`, `walk-world`）
+  - `./Tools/run-headless-tests.sh p9b`（`phase9b_player_test.gd`）: **47 / 47 アサーション PASS（`FAIL=0`）**
+  - `./Tools/run-headless-tests.sh smoke`: **125 / 125 PASS（`failures=0`）**
+  - `./Tools/run-headless-tests.sh e1`: **integrated-E1 19/19 PASS・legacy-E1 17/17 PASS**
+  - ※ B/C/D/E2 スイートは本フェーズの無変更箇所であり、統合フェーズ（Phase 9-M）で全 938 アサーション一括再実行を実施する（過去記録は下記 Phase 8-E3 を参照）。
+- **Phase 9-B 主な実測値**:
+  - 歩行速度（45f 外部入力）: **`1.2500 m/s`**（`4.50 km/h`、目標 `1.25 m/s ±5%`）
+  - 走行速度（45f 外部入力）: **`3.3330 m/s`**（`12.00 km/h`、目標 `3.333 m/s ±5%`）
+  - 斜め移動上限: 歩行 `1.2500 m/s` / 走行 `3.3330 m/s`、停止時 `0.00000 m/s`
+  - ジャンプ到達高: **`0.4028 m`**（許容 `0.35〜0.45 m`）、着地直前垂直速度 `2.998 m/s`、天井 `0.20 m` 隙間時 `0.1999 m`、二段ジャンプ・長押し連続ジャンプ抑止 PASS
+  - 坂道・段差・壁・車両接触: 坂道登坂 `y = 3.17 m`（接地維持）、`0.16 m` 段差乗り越え＋`1.40 m` 壁停止、940 kg 車両衝突時 `car_shift = 0.000000 m`（車両押し出しなし＋接触記録あり）
+  - 既知警告: `player_walk_test_world` には駐車車両（`CompactCar`）を含むため、Linux ヘッドレス終了時に既存の `AudioStreamGeneratorPlayback` 1 件リーク警告（[技術設計 §4.5](TECHNICAL_DESIGN.md)）が出力される。
+- **Windows 実機確認待ち項目（Phase 9-B 時点）**:
+  - 簡易人型モデル・1人称頭部非表示・3人称カメラ追従/壁回避の実機視覚品質
+  - 実マウス（`MOUSE_MODE_CAPTURED` ↔ ポーズ `VISIBLE`）および実 Xbox ゲームパッド（LS 移動 / L3 走行 / X ジャンプ / RS 見回し / R3 視点切替）の操作感
+  - 徒歩テスト環境（`Game/scenes/world/player_walk_test_world.tscn`）での実機 60 FPS
 
 ---
 

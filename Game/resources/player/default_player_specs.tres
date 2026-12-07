@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="PlayerSpecs" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/player/player_specs.gd" id="1_player_specs"]
+
+[resource]
+script = ExtResource("1_player_specs")
+height_m = 1.7
+collision_radius_m = 0.28
+eye_height_m = 1.56
+reference_mass_kg = 65.0
+max_hp = 100
+walk_speed_mps = 1.25
+run_speed_mps = 3.333
+ground_accel_mps2 = 16.0
+ground_decel_mps2 = 22.0
+air_control_ratio = 0.25
+jump_height_m = 0.4
+gravity_mps2 = 9.8
+max_floor_angle_deg = 46.0
+floor_snap_length_m = 0.2
+step_assist_height_m = 0.22
+third_person_distance_m = 2.8
+third_person_height_m = 1.52
+third_person_spring_margin_m = 0.2
+first_person_fov = 74.0
+third_person_fov = 70.0
+mouse_sensitivity = 0.0022
+gamepad_look_speed_rad_s = 2.4
+move_stick_deadzone = 0.15
+look_stick_deadzone = 0.15
+pitch_min_deg = -80.0
+pitch_max_deg = 80.0

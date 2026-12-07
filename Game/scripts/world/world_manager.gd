@@ -23,6 +23,7 @@ var _day_night_controller: DayNightController
 var _economy_system: EconomySystem
 var _save_manager: SaveManager
 var _settings_manager: SettingsManager
+var _input_mode_manager: InputModeManager
 
 var _dev_multiplier_index: int = 0
 var _dev_time_scale_index: int = 0
@@ -32,6 +33,8 @@ func _ready() -> void:
 	# ポーズ中でも Esc / Start で再開できるよう WorldManager 自身は常時処理にし、
 	# ワールド配下のゲーム進行ノードは明示的に PAUSABLE にする
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_input_mode_manager = InputModeManager.new()
+	_input_mode_manager.set_mode(InputModeManager.PlayMode.DRIVING)
 
 	if world_builder != null:
 		world_builder.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -190,11 +193,24 @@ func get_settings_manager() -> SettingsManager:
 	return _settings_manager
 
 
+func get_input_mode_manager() -> InputModeManager:
+	return _input_mode_manager
+
+
 func get_day_night_controller() -> DayNightController:
 	return _day_night_controller
 
 
 func _sync_vehicle_input_block() -> void:
+	if _input_mode_manager != null:
+		var paused_now: bool = get_tree().paused
+		var modal_open: bool = hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible())
+		if paused_now:
+			_input_mode_manager.enter_pause()
+		elif modal_open:
+			_input_mode_manager.enter_modal_ui()
+		else:
+			_input_mode_manager.set_mode(InputModeManager.PlayMode.DRIVING)
 	if vehicle == null:
 		return
 	var menu_open: bool = (

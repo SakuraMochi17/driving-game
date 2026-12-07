@@ -1,0 +1,45 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/player/player_controller.gd" id="1_player_ctrl"]
+[ext_resource type="Resource" path="res://resources/player/default_player_specs.tres" id="2_specs"]
+[ext_resource type="Script" path="res://scripts/player/player_visuals.gd" id="3_visuals"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_player"]
+radius = 0.28
+height = 1.7
+
+[node name="PlayerCharacter" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 3
+platform_floor_layers = 0
+floor_max_angle = 0.802851
+floor_snap_length = 0.2
+script = ExtResource("1_player_ctrl")
+specs = ExtResource("2_specs")
+
+[node name="BodyCollision" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.85, 0)
+shape = SubResource("CapsuleShape3D_player")
+
+[node name="Visuals" type="Node3D" parent="."]
+script = ExtResource("3_visuals")
+
+[node name="CameraPivot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.56, 0)
+
+[node name="FirstPersonCamera" type="Camera3D" parent="CameraPivot"]
+cull_mask = 1048573
+fov = 74.0
+near = 0.05
+far = 1000.0
+
+[node name="SpringArm3D" type="SpringArm3D" parent="CameraPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.04, 0)
+collision_mask = 3
+spring_length = 2.8
+margin = 0.2
+
+[node name="ThirdPersonCamera" type="Camera3D" parent="CameraPivot/SpringArm3D"]
+fov = 70.0
+near = 0.1
+far = 1000.0
