@@ -799,6 +799,7 @@ func apply_shift_range(new_range: PowertrainUnitBase.ShiftRange, horizontal_spee
 
 
 func force_park_on_reset_or_load() -> void:
+	clear_cruise_target_speed()
 	_shift_range = PowertrainUnitBase.ShiftRange.P
 	if powertrain_unit != null:
 		powertrain_unit.reset()
