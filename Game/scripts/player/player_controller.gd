@@ -72,8 +72,8 @@ func _ready() -> void:
 
 	_apply_specs_to_nodes()
 	_safe_spawn_transform = global_transform
-	_body_facing_yaw_rad = global_rotation.y
-	_look_input.reset(_body_facing_yaw_rad, 0.0)
+	_body_facing_yaw_rad = 0.0
+	_look_input.reset(0.0, 0.0)
 	_apply_camera_mode_settings()
 	_sync_camera_transforms()
 
@@ -268,10 +268,15 @@ func _physics_process(delta: float) -> void:
 		if not _sample_raw_jump_pressed():
 			_jump_require_release = false
 
-	# 3. 水平目標速度（カメラ水平向き基準・斜め移動正規化）
-	var cam_basis := Basis(Vector3.UP, _look_input.yaw_rad)
-	var cam_fwd: Vector3 = -cam_basis.z
-	var cam_right: Vector3 = cam_basis.x
+	# 3. 水平目標速度（実際の CameraPivot ワールド姿勢を水平投影し、二重回転やピッチ影響を防ぐ）
+	var yaw_basis: Basis = global_transform.basis * Basis(Vector3.UP, _look_input.yaw_rad)
+	var pivot_basis: Basis = _camera_pivot.global_transform.basis if _camera_pivot != null else yaw_basis
+	var raw_fwd: Vector3 = -pivot_basis.z
+	var cam_fwd := Vector3(raw_fwd.x, 0.0, raw_fwd.z)
+	if cam_fwd.length_squared() < 0.0001:
+		cam_fwd = Vector3(-yaw_basis.z.x, 0.0, -yaw_basis.z.z)
+	cam_fwd = cam_fwd.normalized() if cam_fwd.length_squared() > 0.0001 else Vector3(0.0, 0.0, -1.0)
+	var cam_right: Vector3 = cam_fwd.cross(Vector3.UP).normalized()
 	var wish_dir_world: Vector3 = cam_right * move_vec.x - cam_fwd * move_vec.y
 	var input_mag: float = minf(move_vec.length(), 1.0)
 	if wish_dir_world.length_squared() > 0.0001:
@@ -338,8 +343,9 @@ func _physics_process(delta: float) -> void:
 	if _camera_mode == CameraViewMode.FIRST_PERSON:
 		_body_facing_yaw_rad = _look_input.yaw_rad
 	elif wish_dir_world.length_squared() > 0.001:
-		# PlayerVisuals は -Z 正面のため atan2(-x, -z) で移動方向を向く
-		_body_facing_yaw_rad = atan2(-wish_dir_world.x, -wish_dir_world.z)
+		# PlayerVisuals は親ノード (PlayerController) 配下で -Z 正面のため、ローカル空間へ変換して向きを揃える
+		var local_wish: Vector3 = global_transform.basis.inverse() * wish_dir_world
+		_body_facing_yaw_rad = atan2(-local_wish.x, -local_wish.z)
 
 	if _visuals != null:
 		_visuals.update_pose(
@@ -528,11 +534,15 @@ func inject_mouse_look(relative_px: Vector2) -> void:
 	_look_input.add_mouse_motion(relative_px)
 
 
-func set_look_angles(yaw_rad: float, pitch_rad: float) -> void:
+func set_look_angles(yaw_rad: float, pitch_rad: float, align_body_immediately: bool = false) -> void:
 	var p_min: float = specs.get_pitch_min_rad() if specs != null else deg_to_rad(-80.0)
 	var p_max: float = specs.get_pitch_max_rad() if specs != null else deg_to_rad(80.0)
 	_look_input.yaw_rad = wrapf(yaw_rad, -PI, PI)
 	_look_input.pitch_rad = clampf(pitch_rad, p_min, p_max)
+	if align_body_immediately:
+		_body_facing_yaw_rad = _look_input.yaw_rad
+		if _visuals != null:
+			_visuals.update_pose(0.0, int(LocomotionState.IDLE), 0.0, _body_facing_yaw_rad, true)
 	_sync_camera_transforms()
 
 

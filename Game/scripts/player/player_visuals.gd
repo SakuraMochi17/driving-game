@@ -192,6 +192,18 @@ func get_head_layer_mask() -> int:
 	return LAYER_THIRD_PERSON_ONLY
 
 
+func get_body_forward_world() -> Vector3:
+	if _body_pivot == null:
+		return Vector3(0.0, 0.0, -1.0)
+	var fwd: Vector3 = -_body_pivot.global_transform.basis.z
+	fwd.y = 0.0
+	return fwd.normalized() if fwd.length_squared() > 0.0001 else Vector3(0.0, 0.0, -1.0)
+
+
+func get_body_facing_yaw_rad() -> float:
+	return _current_facing_yaw
+
+
 func get_part_names() -> PackedStringArray:
 	return PackedStringArray([
 		"TorsoChest", "TorsoPelvis", "HeadPivot",

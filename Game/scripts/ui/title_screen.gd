@@ -101,7 +101,7 @@ func refresh_texts() -> void:
 	if _title_label != null:
 		_title_label.text = tr("APP_TITLE")
 	if _subtitle_label != null:
-		_subtitle_label.text = tr("TITLE_SUBTITLE")
+		_subtitle_label.text = tr("TITLE_SUBTITLE") % AppVersion.get_display_version()
 	if _btn_continue != null:
 		_btn_continue.text = tr("TITLE_CONTINUE")
 	if _btn_new_game != null:

@@ -77,6 +77,7 @@ signal menu_state_changed
 @onready var _btn_pause_title: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnTitle") as Button
 @onready var _btn_pause_quit: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnQuit") as Button
 @onready var _pause_hint_label: Label = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/PauseHintLabel") as Label
+@onready var _pause_version_label: Label = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/PauseVersionLabel") as Label
 @onready var _settings_panel: SettingsPanel = get_node_or_null("RootControl/SettingsPanel") as SettingsPanel
 
 var _vehicle: PlayableVehicle
@@ -400,6 +401,8 @@ func refresh_localized_texts() -> void:
 		_btn_pause_quit.text = tr("PAUSE_QUIT")
 	if _pause_hint_label != null:
 		_pause_hint_label.text = tr("PAUSE_HINT")
+	if _pause_version_label != null:
+		_pause_version_label.text = tr("PAUSE_VERSION_FORMAT") % AppVersion.get_display_version()
 
 	if _btn_add5 != null:
 		_btn_add5.text = tr("REFUEL_BTN_ADD5")
@@ -761,7 +764,12 @@ func _update_debug_panel() -> void:
 		if _camera != null:
 			var raw_cam: String = _camera.get_mode_name()
 			cam_mode = tr("HUD_CAM_DRIVER") if raw_cam == "Driver" else tr("HUD_CAM_CHASE")
-		_status_label.text = tr("HUD_VERSION_FPS_CAM") % [fps, cam_mode]
+		_status_label.text = tr("HUD_VERSION_FPS_CAM") % [
+			AppVersion.get_display_version(),
+			AppVersion.get_engine_version_short(),
+			fps,
+			cam_mode,
+		]
 
 	if _input_debug_label != null and _vehicle != null:
 		var inp: Dictionary = _vehicle.get_input_debug_state()

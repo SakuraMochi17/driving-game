@@ -11,7 +11,7 @@ SEASON_SUMMER,夏,Summer
 SEASON_AUTUMN,秋,Autumn
 SEASON_WINTER,冬,Winter
 APP_TITLE,ドライビングゲーム (プロトタイプ),Driving Game (Prototype)
-TITLE_SUBTITLE,v0.0.7 — 車両操作・灯火類・道路復帰プロトタイプ,v0.0.7 — Vehicle Controls / Lighting / Road Recovery
+TITLE_SUBTITLE,%s — プレイヤー・乗降・車両シム プロトタイプ,"%s — Player, Boarding & Driving Prototype"
 TITLE_NEW_GAME,はじめから,New Game
 TITLE_CONTINUE,つづきから,Continue
 TITLE_SETTINGS,設定,Settings
@@ -43,6 +43,7 @@ PAUSE_SETTINGS,設定,Settings
 PAUSE_TITLE_SCREEN,タイトルに戻る,Return to Title
 PAUSE_QUIT,ゲーム終了,Quit Game
 PAUSE_HINT,Esc / Start / B で再開,Press Esc / Start / B to Resume
+PAUSE_VERSION_FORMAT,バージョン: %s,Version: %s
 HUD_DATE_FORMAT,%d年 %d月%d日(%s) [%s] %s,Y%d M%d D%d (%s) [%s] %s
 HUD_BALANCE_FORMAT,所持金: ¥%s,Balance: ¥%s
 HUD_HEADLIGHTS_ON,ヘッドライト: ON,Headlights: ON
@@ -64,7 +65,7 @@ HUD_TRIP_FORMAT,トリップ: %.2f km,TRIP: %.2f km
 HUD_LOW_FUEL,(!) 燃料残量低下,(!) LOW FUEL
 HUD_EMPTY_FUEL,(!) 燃料切れ,(!) EMPTY FUEL
 HUD_PARKING_BRAKE,(!) パーキングブレーキ,(!) PARKING BRAKE
-HUD_VERSION_FPS_CAM,v0.0.7 (Godot 4.7.2) | FPS: %d | 視点: %s,v0.0.7 (Godot 4.7.2) | FPS: %d | Cam: %s
+HUD_VERSION_FPS_CAM,%s (Godot %s) | FPS: %d | 視点: %s,%s (Godot %s) | FPS: %d | Cam: %s
 HUD_INPUT_DEBUG,入力 [%s]: アクセル %3d%% | ブレーキ %3d%% | 操舵 %+.2f%s,Input [%s]: Thr %3d%% | Brk %3d%% | Str %+.2f%s
 HUD_ENV_DEBUG,環境: 太陽仰角 %+.1f° | 夜間: %s | スタンド照明: %s,Env: Sun %+.1f deg | Night: %s | Station Lights: %s
 HUD_ON,ON,ON

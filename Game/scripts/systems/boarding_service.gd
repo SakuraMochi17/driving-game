@@ -130,13 +130,13 @@ func find_safe_exit_transform(vehicle: PlayableVehicle, player: PlayerController
 		if not overlaps.is_empty():
 			continue
 
-		# 4. プレイヤーの初期向きは車両前方向き（-Z が正面なので yaw + PI 相当か側面向き）
+		# 4. プレイヤー向きは車両前方 (+Z) に揃える一方、CharacterBody3D 本体は回転させず
+		# CameraPivot 側の yaw のみで視線・移動基準を管理し、二重回転（移動逆転）を防ぐ。
 		var player_yaw: float = atan2(-horiz_fwd.x, -horiz_fwd.z)
-		var exit_basis := Basis.from_euler(Vector3(0.0, player_yaw, 0.0)).orthonormalized()
 		var exit_pos := Vector3(hit_pos.x, hit_pos.y + 0.02, hit_pos.z)
 		return {
 			"found": true,
-			"transform": Transform3D(exit_basis, exit_pos),
+			"transform": Transform3D(Basis.IDENTITY, exit_pos),
 			"anchor_id": str(anchor.get("id", "")),
 			"look_yaw_rad": player_yaw,
 		}
@@ -181,7 +181,7 @@ func try_exit_vehicle(
 	player.global_transform = exit_xform
 	player.velocity = Vector3.ZERO
 	player.clear_external_input()
-	player.set_look_angles(float(spot.get("look_yaw_rad", 0.0)), 0.0)
+	player.set_look_angles(float(spot.get("look_yaw_rad", 0.0)), 0.0, true)
 
 	# 6. 徒歩物理・人型モデルを有効化
 	player.visible = true

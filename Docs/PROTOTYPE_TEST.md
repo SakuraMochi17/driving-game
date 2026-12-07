@@ -1,8 +1,35 @@
 # PROTOTYPE_TEST.md — プロトタイプ検証・自動テスト記録（v0.0.1〜v0.0.9）
 
 最終更新日: 2026-12-07
-検証ブランチ: `feature/phase9-c-vehicle-entry`（v0.0.8 安定版 `develop`/`main` = `cc94d76`、Phase 9-B = `0a783d3` ベース）
+検証ブランチ: `fix/phase9-c-playtest-feedback`（`feature/phase9-c-vehicle-entry` @ `d8d79f2` ベース）
 採用エンジン: Godot `4.7.2.stable.official.ed1daf0bf`（Standard 版 / GDScript / Compatibility Renderer — **正式採用済み**）
+
+---
+
+## Phase 9-C Windows 中間実機テスト結果および補修検証（`fix/phase9-c-playtest-feedback` / 2026-12-07）
+
+### 1. Windows 中間実機検証結果（対象コミット: `d8d79f2`）
+- **機能確認**: **31 / 31 OK（NG 0、未確認 0）**
+- **フレームレート**: **昼 60 FPS / 夜 60 FPS**（安定動作、終了時エラーなし）
+- **主観評価**: **徒歩操作感 5 / 5・乗降 5 / 5・カメラ 5 / 5・楽しさ 5 / 5**
+- **改善要望（補修対象 2 件）**:
+  1. **降車後の徒歩移動方向**: 「`W` を押すとカメラ手前に向かって歩いてくる違和感」（原因: `BoardingService.find_safe_exit_transform()` が `PlayerController` 本体を 180° 回転させつつ `CameraPivot` にも `player_yaw` を二重適用し、`PlayerController` 側が親ノード回転を含まない `_look_input.yaw_rad` のみで移動方向を計算していたため）。
+  2. **バージョン表記の旧表記残存**: タイトル画面・詳細 HUD の表記が `v0.0.7` のまま残存（`project.godot` 含む一元化が必要）。
+
+### 2. 補修実装と Linux ヘッドレス再検証結果（最終コード編集後実行・`FAIL=0`）
+- **徒歩移動方向修正**: `BoardingService` は `PlayerController` 本体を `Basis.IDENTITY` のまま配置して `CameraPivot` にのみ初期向き `yaw` を設定し、`PlayerController` は実際の `_camera_pivot.global_transform.basis` の水平投影（`cam_fwd` / `cam_right`）で `W/S/A/D` および左スティック移動を算出、さらに `PlayerVisuals` 向きを親ローカル変換してモデル前方（`-Z`）と移動方向を常に一致させた。
+- **バージョン表記一元化（`v0.0.9-dev`）**: `AppVersion`（`Game/scripts/systems/app_version.gd`）を新設し、`Game/project.godot` の `config/version="0.0.9-dev"` を唯一の正本として `TitleScreen`・`PauseMenu`（`PauseVersionLabel`）・`DebugHUD`・`SaveManager` メタバージョンへ統一適用（`user://` 保存先ディレクトリ互換維持のため `config/name="driving-game (v0.0.7)"` は不変維持）。
+- **補修後の自動テスト実測**:
+  - `./Tools/run-headless-tests.sh syntax`: **54 / 54 GDScript ファイル PASS**
+  - `./Tools/run-headless-tests.sh boot`: **4 / 4 PASS**（`title`, `integrated-world`, `legacy-world`, `walk-world`）
+  - `phase9b_player_test.gd`: **57 / 57 PASS（`FAIL=0`）**（3P/1P × 水平 `0°/90°/180°/270°` の `W/S/A/D/斜め`・左スティック・モデル向き一致、ピッチ `±65°`＋親回転 `180°` 環境下で `dot=1.000, vis=1.000, spd=1.250` を実測）
+  - `phase9c_vehicle_entry_test.gd`: **統合 71 / 71 PASS（`FAIL=0`）・旧物理 71 / 71 PASS（`FAIL=0`）**（車両降車直後の実 `W/S/D` 方向一致、`v0.0.9-dev` UI 表示・`user://` 互換維持確認を含む）
+  - `./Tools/run-headless-tests.sh smoke`: **125 / 125 PASS（`failures=0`、i18n 209 キー監査含む）**
+  - `./Tools/run-headless-tests.sh e1`: **integrated-E1 19/19 PASS・legacy-E1 17/17 PASS**
+  - ※ `b` (100)・`c` (76)・`d` (40)・`e2` (114/56/391) は `d8d79f2` 時点の無変更モジュールであり、`d8d79f2` 時点で全 938 件 PASS 済み。
+- **Windows 再確認待ち項目（最小限）**:
+  - 車両降車直後およびカメラ回転後（1P/3P）の `W/S/A/D`・左スティック移動方向と人型モデルの向きの一致。
+  - タイトル画面・ポーズメニュー・詳細 HUD（`F3`）の **`v0.0.9-dev`** 表示と、既存の Windows セーブデータ（`つづきから`）・設定ファイルの維持。
 
 ---
 

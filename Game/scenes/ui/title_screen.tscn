@@ -65,7 +65,7 @@ horizontal_alignment = 1
 layout_mode = 2
 theme_override_colors/font_color = Color(0.75, 0.85, 0.96, 1)
 theme_override_font_sizes/font_size = 14
-text = "v0.0.7 — 車両操作・灯火類・道路復帰プロトタイプ"
+text = "v0.0.9-dev — プレイヤー・乗降・車両シム プロトタイプ"
 horizontal_alignment = 1
 
 [node name="SaveStateLabel" type="Label" parent="CenterContainer/MainPanel/Margin/VBox"]

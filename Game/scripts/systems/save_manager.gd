@@ -7,7 +7,7 @@ extends RefCounted
 ## - テスト用に set_save_dir_override() で保存先を分離可能
 
 const SAVE_SCHEMA_VERSION: int = 1
-const GAME_VERSION: String = "0.0.7"
+const LEGACY_COMPAT_GAME_VERSION: String = "0.0.7"
 const DEFAULT_SAVE_DIR: String = "user://saves"
 const SAVE_FILE_NAME: String = "save_slot_0.json"
 const TEMP_SUFFIX: String = ".tmp"
@@ -91,7 +91,7 @@ func build_save_payload(
 ) -> Dictionary:
 	return {
 		"schema_version": SAVE_SCHEMA_VERSION,
-		"game_version": GAME_VERSION,
+		"game_version": AppVersion.get_version(),
 		"saved_at_unix": int(Time.get_unix_time_from_system()),
 		"is_autosave": is_autosave,
 		"economy": economy_state.duplicate(true),
@@ -129,7 +129,7 @@ func save_game(
 
 	var save_doc: Dictionary = {
 		"schema_version": SAVE_SCHEMA_VERSION,
-		"game_version": str(payload.get("game_version", GAME_VERSION)),
+		"game_version": str(payload.get("game_version", AppVersion.get_version())),
 		"saved_at_unix": _to_int(payload.get("saved_at_unix", int(Time.get_unix_time_from_system())), int(Time.get_unix_time_from_system())),
 		"is_autosave": is_autosave,
 		"economy": (economy_raw as Dictionary).duplicate(true),
@@ -356,7 +356,7 @@ func validate_save_data(raw_data: Variant) -> Dictionary:
 
 	var normalized: Dictionary = parsed.duplicate(true)
 	normalized["schema_version"] = ver_int
-	normalized["game_version"] = str(parsed.get("game_version", GAME_VERSION))
+	normalized["game_version"] = str(parsed.get("game_version", LEGACY_COMPAT_GAME_VERSION))
 	normalized["saved_at_unix"] = _to_int(parsed.get("saved_at_unix", 0), 0)
 	normalized["is_autosave"] = bool(parsed.get("is_autosave", false))
 	if not normalized.has("extensions"):

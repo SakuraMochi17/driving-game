@@ -278,6 +278,99 @@ func run() -> void:
 		check(hit_vehicle, "PlayerController records vehicle contact for future Phase 9-E")
 		player.clear_external_input()
 
+	# 13b. 徒歩移動方向・カメラ基準・モデル向き総合検証 (0°, 90°, 180°, 270°, ピッチ, 1P/3P, 親回転)
+	player.clear_external_input()
+	player.global_position = Vector3(0.0, 0.05, 0.0)
+	player.global_rotation = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+
+	var hold_key := func(kc: Key, pressed: bool) -> void:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = kc
+		ev.keycode = kc
+		ev.pressed = pressed
+		Input.parse_input_event(ev)
+
+	var dir_cases: Array[Dictionary] = [
+		{"name": "W", "keys": [KEY_W], "stick": Vector2(0.0, -1.0), "coeff_f": 1.0, "coeff_r": 0.0},
+		{"name": "S", "keys": [KEY_S], "stick": Vector2(0.0, 1.0), "coeff_f": -1.0, "coeff_r": 0.0},
+		{"name": "A", "keys": [KEY_A], "stick": Vector2(-1.0, 0.0), "coeff_f": 0.0, "coeff_r": -1.0},
+		{"name": "D", "keys": [KEY_D], "stick": Vector2(1.0, 0.0), "coeff_f": 0.0, "coeff_r": 1.0},
+		{"name": "WD", "keys": [KEY_W, KEY_D], "stick": Vector2(0.7071, -0.7071), "coeff_f": 0.70710678, "coeff_r": 0.70710678},
+	]
+
+	for cam_mode in [PlayerController.CameraViewMode.THIRD_PERSON, PlayerController.CameraViewMode.FIRST_PERSON]:
+		player.set_camera_view_mode(cam_mode)
+		var view_label: String = "3P" if cam_mode == PlayerController.CameraViewMode.THIRD_PERSON else "1P"
+		for yaw_deg in [0.0, 90.0, 180.0, 270.0]:
+			var angle_all_ok: bool = true
+			var detail_fail: String = ""
+			for dc in dir_cases:
+				player.global_position = Vector3(0.0, 0.05, 0.0)
+				player.velocity = Vector3.ZERO
+				player.clear_external_input()
+				player.set_look_angles(deg_to_rad(yaw_deg), 0.0, true)
+				await frames(2)
+
+				# 実際の Camera3D ワールド前方/右方を取得
+				var acam: Camera3D = player.get_active_camera()
+				var raw_cf: Vector3 = -acam.global_transform.basis.z
+				var acam_fwd := Vector3(raw_cf.x, 0.0, raw_cf.z).normalized()
+				var acam_right := acam_fwd.cross(Vector3.UP).normalized()
+				var expected_dir: Vector3 = (acam_fwd * float(dc["coeff_f"]) + acam_right * float(dc["coeff_r"])).normalized()
+
+				# キーボード実入力 (Input.get_vector)
+				for kc in dc["keys"]:
+					hold_key.call(kc, true)
+				await frames(30)
+				var v_key := Vector3(player.velocity.x, 0.0, player.velocity.z)
+				var spd_key: float = v_key.length()
+				var dot_key: float = v_key.normalized().dot(expected_dir) if spd_key > 0.1 else -1.0
+				var dot_vis: float = visuals.get_body_forward_world().dot(v_key.normalized()) if spd_key > 0.1 else -1.0
+				for kc in dc["keys"]:
+					hold_key.call(kc, false)
+				await frames(8)
+
+				# 左スティック等価入力
+				player.global_position = Vector3(0.0, 0.05, 0.0)
+				player.velocity = Vector3.ZERO
+				player.set_external_input(dc["stick"], false, false)
+				await frames(30)
+				var v_stick := Vector3(player.velocity.x, 0.0, player.velocity.z)
+				var dot_stick: float = v_stick.normalized().dot(expected_dir) if v_stick.length() > 0.1 else -1.0
+				player.clear_external_input()
+				await frames(4)
+
+				var vis_ok: bool = true if cam_mode == PlayerController.CameraViewMode.FIRST_PERSON else (dot_vis > 0.92)
+				if dot_key <= 0.98 or dot_stick <= 0.98 or spd_key < 1.25 * 0.92 or spd_key > 1.25 * 1.05 or not vis_ok:
+					angle_all_ok = false
+					detail_fail = "%s: dotK=%.3f dotS=%.3f spd=%.3f visDot=%.3f" % [dc["name"], dot_key, dot_stick, spd_key, dot_vis]
+					break
+			check(angle_all_ok, "Walk direction W/S/A/D/Diag & stick & visual match camera at %s yaw=%.0f deg" % [view_label, yaw_deg], detail_fail)
+
+	# カメラ上下角度（-65°/+65°）で地上速度・方向が変わらないこと、および PlayerController ルート回転耐性
+	player.set_camera_view_mode(PlayerController.CameraViewMode.THIRD_PERSON)
+	for pitch_deg in [-65.0, 65.0]:
+		player.global_position = Vector3(0.0, 0.05, 0.0)
+		player.global_rotation = Vector3(0.0, PI, 0.0) # 意図的に親ノードを180°回転した環境でも整合するか検証
+		player.velocity = Vector3.ZERO
+		player.set_look_angles(deg_to_rad(90.0), deg_to_rad(pitch_deg), true)
+		await frames(2)
+		var acam_p: Camera3D = player.get_active_camera()
+		var p_fwd := Vector3(-acam_p.global_transform.basis.z.x, 0.0, -acam_p.global_transform.basis.z.z).normalized()
+		hold_key.call(KEY_W, true)
+		await frames(35)
+		var vp := Vector3(player.velocity.x, 0.0, player.velocity.z)
+		var spdp: float = vp.length()
+		var dotp: float = vp.normalized().dot(p_fwd) if spdp > 0.1 else -1.0
+		var vis_dotp: float = visuals.get_body_forward_world().dot(vp.normalized()) if spdp > 0.1 else -1.0
+		hold_key.call(KEY_W, false)
+		await frames(6)
+		check(dotp > 0.98 and vis_dotp > 0.92 and spdp >= 1.25 * 0.95 and spdp <= 1.25 * 1.05, "Pitch %.0f deg & rotated root preserve W screen-forward & speed" % pitch_deg, "dot=%.3f vis=%.3f spd=%.3f" % [dotp, vis_dotp, spdp])
+	player.global_rotation = Vector3.ZERO
+	player.clear_external_input()
+	await frames(6)
+
 	# 14. ワールド外落下復帰・長時間安定性（NaN/Inf なし）
 	player.global_position = Vector3(0.0, -25.0, 0.0)
 	await frames(3)

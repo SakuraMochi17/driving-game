@@ -209,6 +209,43 @@ func run() -> void:
 	check(player.visible and player.is_grounded() and hud.is_on_foot_hud(), "Player visible, grounded, and HUD switches to On-Foot mode")
 	check(root.get_viewport().get_camera_3d() == player.get_active_camera(), "Camera switches to player's active camera")
 
+	# 降車直後の実 W/S/A/D 入力が画面奥基準と一致することを確認（Windows報告: Wで手前に歩く不具合の回帰防止）
+	var hold_walk_key := func(kc: Key, pressed: bool) -> void:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = kc
+		ev.keycode = kc
+		ev.pressed = pressed
+		Input.parse_input_event(ev)
+
+	await frames(2)
+	var exit_cam: Camera3D = player.get_active_camera()
+	var exit_cam_fwd := Vector3(-exit_cam.global_transform.basis.z.x, 0.0, -exit_cam.global_transform.basis.z.z).normalized()
+	var exit_cam_right := exit_cam_fwd.cross(Vector3.UP).normalized()
+	hold_walk_key.call(KEY_W, true)
+	await frames(25)
+	var v_exit_w := Vector3(player.velocity.x, 0.0, player.velocity.z)
+	var dot_exit_w: float = v_exit_w.normalized().dot(exit_cam_fwd) if v_exit_w.length() > 0.1 else -1.0
+	var vis_exit_dot: float = player.get_visuals().get_body_forward_world().dot(v_exit_w.normalized()) if v_exit_w.length() > 0.1 else -1.0
+	hold_walk_key.call(KEY_W, false)
+	await frames(10)
+	check(dot_exit_w > 0.98 and vis_exit_dot > 0.92, "After exiting car, pressing W walks forward away from camera (not toward camera)", "dot=%.3f vis=%.3f" % [dot_exit_w, vis_exit_dot])
+
+	hold_walk_key.call(KEY_S, true)
+	await frames(25)
+	var v_exit_s := Vector3(player.velocity.x, 0.0, player.velocity.z)
+	var dot_exit_s: float = v_exit_s.normalized().dot(-exit_cam_fwd) if v_exit_s.length() > 0.1 else -1.0
+	hold_walk_key.call(KEY_S, false)
+	await frames(10)
+	check(dot_exit_s > 0.98, "After exiting car, pressing S walks toward camera", "dot=%.3f" % dot_exit_s)
+
+	hold_walk_key.call(KEY_D, true)
+	await frames(20)
+	var v_exit_d := Vector3(player.velocity.x, 0.0, player.velocity.z)
+	var dot_exit_d: float = v_exit_d.normalized().dot(exit_cam_right) if v_exit_d.length() > 0.1 else -1.0
+	hold_walk_key.call(KEY_D, false)
+	await frames(10)
+	check(dot_exit_d > 0.98, "After exiting car, pressing D strafes right relative to camera", "dot=%.3f" % dot_exit_d)
+
 	# 降車中にエンジン稼働アイドリング燃料消費を実測
 	var fuel_sys: FuelSystem = vehicle.get_fuel_system()
 	var fuel_before_idle: float = fuel_sys.get_fuel_l()
@@ -443,6 +480,23 @@ func run() -> void:
 	vehicle.body.global_position += Vector3(0.0, 0.0, 12.0)
 	var load_res: Dictionary = world.perform_load_game()
 	check(bool(load_res.get("ok", false)) and not world.is_on_foot() and not player.visible and cam.is_camera_enabled(), "Load restores vehicle and safely seats player in DRIVING mode")
+
+	# 10. バージョン一元管理・UI 表示 ("v0.0.9-dev")・既存 user:// 保存先互換維持検証
+	check(AppVersion.get_version() == "0.0.9-dev" and AppVersion.get_display_version() == "v0.0.9-dev", "AppVersion returns centralized v0.0.9-dev")
+	check(str(ProjectSettings.get_setting("application/config/name")) == "driving-game (v0.0.7)" and OS.get_user_data_dir().ends_with("driving-game (v0.0.7)"), "user:// userdata path preserves v0.0.7/v0.0.8 compatibility directory", OS.get_user_data_dir())
+	var pause_ver_lbl := hud.get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/PauseVersionLabel") as Label
+	var status_ver_lbl := hud.get_node_or_null("RootControl/DebugPanel/VBox/StatusLabel") as Label
+	await process_frame
+	check(pause_ver_lbl != null and pause_ver_lbl.text.contains("v0.0.9-dev"), "Pause menu displays v0.0.9-dev", pause_ver_lbl.text if pause_ver_lbl != null else "null")
+	check(status_ver_lbl != null and status_ver_lbl.text.contains("v0.0.9-dev"), "Debug HUD displays v0.0.9-dev", status_ver_lbl.text if status_ver_lbl != null else "null")
+
+	var title_packed := load("res://scenes/ui/title_screen.tscn") as PackedScene
+	var title_inst := title_packed.instantiate() as TitleScreen
+	root.add_child(title_inst)
+	await process_frame
+	var title_sub_lbl := title_inst.get_node_or_null("CenterContainer/MainPanel/Margin/VBox/SubtitleLabel") as Label
+	check(title_sub_lbl != null and title_sub_lbl.text.contains("v0.0.9-dev"), "TitleScreen subtitle displays v0.0.9-dev", title_sub_lbl.text if title_sub_lbl != null else "null")
+	title_inst.queue_free()
 
 	world.queue_free()
 	await frames(4)
