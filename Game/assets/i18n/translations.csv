@@ -77,8 +77,12 @@ HELP_TITLE,操作方法 (キーボード / Xbox ゲームパッド):,Controls (K
 HELP_LINE_1,  エンジン: I / Y (P+ブレーキ+停止)   シフト: Q・E / LB・RB   PB切替: Space / X,  Engine: I / Y (P+Brake+Stop)   Shift: Q/E / LB/RB   PB Toggle: Space / X
 HELP_LINE_2,  アクセル: W・↑ / RT   ブレーキ: S・↓ / LT   操舵: A・D / 左スティック,  Accel: W/Up / RT   Brake: S/Down / LT   Steer: A/D / L-Stick
 HELP_LINE_3,  ライト: L / 十字上   ウインカー: Z・X / 十字左右   ハザード: H / 十字下,  Lights: L / D-Pad Up   Blinker: Z/X / D-Pad L/R   Hazard: H / D-Pad Down
-HELP_LINE_4,  給油: F / A (中止: B)   視点: C / 右押込   道路復帰: R   詳細HUD: F3   ポーズ: Esc,  Refuel: F / A (Cancel: B)   Cam: C / R-Stick   Recover: R   Debug: F3   Pause: Esc
+HELP_LINE_4,  給油: F / A (中止: B)   乗降: G / B   視点: C・V / 右押込   復帰: R   詳細HUD: F3   ポーズ: Esc,  Refuel: F / A (Cancel: B)   Exit/Board: G / B   Cam: C/V / R-Stick   Recover: R   Debug: F3   Pause: Esc
 HELP_LINE_DEV,  開発: F6(5L) F7(燃料倍率) F8(0L) F9(+10L) F10(所持金) F11(時刻) F12(時間倍率),  Dev: F6(5L) F7(FuelRate) F8(0L) F9(+10L) F10(Money) F11(Time) F12(TimeScale)
+HELP_FOOT_TITLE,操作方法 [徒歩] (キーボード・マウス / Xbox ゲームパッド):,Controls [On Foot] (Keyboard/Mouse / Xbox Gamepad):
+HELP_FOOT_LINE_1,  移動: W・A・S・D / 左スティック   走る: Shift / LB   ジャンプ: Space / X,  Move: W/A/S/D / L-Stick   Run: Shift / LB   Jump: Space / X
+HELP_FOOT_LINE_2,  見回し: マウス / 右スティック   視点切替: C / 右押込   視点正面: V / 中ボタン,  Look: Mouse / R-Stick   Cam Toggle: C / R-Stick Click   Recenter: V / Middle Mouse
+HELP_FOOT_LINE_3,  乗車: G / B (車両近く)   ポーズ: Esc / Start,  Board Vehicle: G / B (Near car)   Pause: Esc / Start
 STATION_NAME_CENTRAL,カゼ中央ガソリンスタンド,Kaze Central Gas Station
 FUEL_TYPE_GASOLINE,レギュラーガソリン,Gasoline
 FUEL_TYPE_DIESEL,軽油,Diesel
@@ -175,3 +179,31 @@ HUD_ROAD_DEBUG_LINE2,"安全地点: %s | 道路方向: (%.2f, %.2f)","SafePt: %s
 HUD_ROAD_DEBUG_LINE3,"前回復帰: %s [%s] (%s)","LastReset: %s [%s] (%s)"
 DEV_NOTICE_ROAD_OVERLAY_ON,[開発] 道路判定範囲の可視化を表示しました (F4),[DEV] Road debug overlay shown (F4)
 DEV_NOTICE_ROAD_OVERLAY_OFF,[開発] 道路判定範囲の可視化を非表示にしました (F4),[DEV] Road debug overlay hidden (F4)
+HUD_PROMPT_BOARD,G / B で乗車,Press G / B to Board
+HUD_PROMPT_EXIT_READY,停車中 — G / B で降車できます（PB自動作動）,Stopped — Press G / B to Exit (Auto Parking Brake)
+HUD_PROMPT_EXIT_COND,降車不可: %s,Cannot Exit: %s
+FEEDBACK_EXIT_OK_PB,降車しました（パーキングブレーキ作動）,Exited vehicle (Parking Brake engaged)
+FEEDBACK_BOARD_OK,乗車しました,Boarded vehicle
+FEEDBACK_EXIT_PAUSED,ポーズ中は降車できません,Cannot exit while paused
+FEEDBACK_EXIT_MODAL_OPEN,メニュー表示中は降車できません,Cannot exit while menu is open
+FEEDBACK_EXIT_NO_VEHICLE,車両が見つからないため降車できません,Cannot exit: vehicle unavailable
+FEEDBACK_EXIT_REFUELING,給油中は降車できません,Cannot exit while refueling
+FEEDBACK_EXIT_UNSTABLE,車両の姿勢が不安定なため降車できません,Cannot exit: vehicle attitude unstable
+FEEDBACK_EXIT_AIRBORNE,接地が不十分なため降車できません,Cannot exit: insufficient wheel ground contact
+FEEDBACK_EXIT_NEED_STOP,完全に停車してから降車してください,Stop completely before exiting vehicle
+FEEDBACK_EXIT_NEED_PARK_OR_PB,P レンジまたはパーキングブレーキを作動させてください,Shift to P or engage Parking Brake first
+FEEDBACK_EXIT_NO_SAFE_SPOT,安全な降車スペースがありません（左右・前後が塞がれています）,No safe exit space available (all sides blocked)
+FEEDBACK_EXIT_NO_PLAYER,プレイヤーエンティティが利用できません,Player entity unavailable
+FEEDBACK_EXIT_FAILED,降車処理に失敗しました（乗車状態を維持します）,Exit failed (remaining in vehicle)
+FEEDBACK_EXIT_BLOCKED,現在は降車できません,Cannot exit vehicle right now
+FEEDBACK_BOARD_PAUSED,ポーズ中は乗車できません,Cannot board while paused
+FEEDBACK_BOARD_MODAL_OPEN,メニュー表示中は乗車できません,Cannot board while menu is open
+FEEDBACK_BOARD_NO_PLAYER,プレイヤーが見つからないため乗車できません,Cannot board: player unavailable
+FEEDBACK_BOARD_NO_VEHICLE,乗車できる車両がありません,No vehicle available to board
+FEEDBACK_BOARD_BUSY,給油中は乗車できません,Cannot board while refueling
+FEEDBACK_BOARD_VEHICLE_MOVING,車両が動いているため乗車できません,Cannot board while vehicle is moving
+FEEDBACK_BOARD_TOO_FAR,車両に近づいてください (2.0 m 以内),Move closer to the vehicle (within 2.0 m)
+FEEDBACK_BOARD_OBSTRUCTED,壁や障害物越しには乗車できません,Cannot board through walls or obstacles
+FEEDBACK_BOARD_BLOCKED,現在は乗車できません,Cannot board vehicle right now
+FEEDBACK_CANNOT_DRIVE_SEVERE,重傷のため運転できません,Cannot drive due to severe injury
+FEEDBACK_RESET_DISABLED_ON_FOOT,徒歩中は車両復帰 (R) を使用できません,Vehicle recovery (R) is disabled on foot

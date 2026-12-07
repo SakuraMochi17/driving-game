@@ -175,6 +175,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused or _is_input_blocked:
 		return
 	if InputMap.has_action("drive_handbrake") and event.is_action_pressed("drive_handbrake", false):
+		if _input_handler != null and _input_handler.consume_handbrake_mount_guard():
+			return
 		toggle_parking_brake()
 	elif InputMap.has_action("engine_toggle") and event.is_action_pressed("engine_toggle", false):
 		toggle_engine()
@@ -205,7 +207,8 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 
 
 func _apply_parking_brake_hold_in_integrator(state: PhysicsDirectBodyState3D) -> void:
-	if not _is_handbrake_active:
+	var park_locked: bool = transmission != null and transmission.is_parking_locked()
+	if not _is_handbrake_active and not _is_foot_braking and not park_locked:
 		_pb_static_hold_active = false
 		return
 

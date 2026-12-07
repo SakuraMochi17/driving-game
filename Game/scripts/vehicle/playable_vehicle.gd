@@ -45,6 +45,88 @@ func get_driver_camera() -> Camera3D:
 	return _integrated.get_driver_camera() if _integrated != null else _legacy.get_driver_camera()
 
 
+func get_driver_camera_rig() -> Node3D:
+	return _integrated.get_driver_camera_rig() if _integrated != null else _legacy.get_driver_camera_rig()
+
+
+func get_owned_vehicle_id() -> String:
+	return _integrated.get_owned_vehicle_id() if _integrated != null else _legacy.get_owned_vehicle_id()
+
+
+func get_up_alignment() -> float:
+	return _integrated.get_up_alignment() if _integrated != null else _legacy.get_up_alignment()
+
+
+func is_rolled_over() -> bool:
+	return _integrated.is_rolled_over() if _integrated != null else _legacy.is_rolled_over()
+
+
+func get_vertical_speed_mps() -> float:
+	return absf(body.linear_velocity.y) if body != null else 0.0
+
+
+func get_angular_speed_rad_s() -> float:
+	return body.angular_velocity.length() if body != null else 0.0
+
+
+func is_parking_locked() -> bool:
+	if _integrated != null:
+		return _integrated.is_parking_locked()
+	return _legacy.is_parking_locked()
+
+
+func is_parking_brake_engaged() -> bool:
+	if _integrated != null:
+		return _integrated.is_parking_brake_engaged()
+	return _legacy.is_parking_brake_engaged()
+
+
+func set_parking_brake_engaged(engaged: bool) -> void:
+	if _integrated != null:
+		_integrated.set_parking_brake_engaged(engaged)
+	else:
+		_legacy.set_parking_brake_engaged(engaged)
+
+
+func get_exit_candidate_anchors() -> Array[Dictionary]:
+	# 右ハンドル日本仕様: 運転席は -X 側（右側）、助手席は +X 側（左側）
+	return [
+		{"id": "driver_side", "local_pos": Vector3(-1.45, 0.0, 0.08), "face_local_dir": Vector3(-1.0, 0.0, 0.0)},
+		{"id": "passenger_side", "local_pos": Vector3(1.45, 0.0, 0.08), "face_local_dir": Vector3(1.0, 0.0, 0.0)},
+		{"id": "rear", "local_pos": Vector3(0.0, 0.0, -2.65), "face_local_dir": Vector3(0.0, 0.0, -1.0)},
+		{"id": "front", "local_pos": Vector3(0.0, 0.0, 2.65), "face_local_dir": Vector3(0.0, 0.0, 1.0)},
+		{"id": "driver_rear_diag", "local_pos": Vector3(-1.65, 0.0, -1.65), "face_local_dir": Vector3(-0.707, 0.0, -0.707)},
+		{"id": "passenger_rear_diag", "local_pos": Vector3(1.65, 0.0, -1.65), "face_local_dir": Vector3(0.707, 0.0, -0.707)},
+	]
+
+
+func get_boarding_reference_points() -> Array[Vector3]:
+	if body == null:
+		return []
+	var tf: Transform3D = body.global_transform
+	var pts: Array[Vector3] = []
+	for local_pt in [
+		Vector3(-0.85, 0.85, 0.08),
+		Vector3(0.85, 0.85, 0.08),
+		Vector3(0.0, 0.85, -1.95),
+		Vector3(0.0, 0.85, 1.95),
+	]:
+		pts.append(tf * local_pt)
+	return pts
+
+
+func arm_post_mount_input_guard(duration_sec: float = 0.16) -> void:
+	var handler: VehicleInputHandler = _integrated.get_input_handler() if _integrated != null else _legacy.get_input_handler()
+	if handler != null:
+		handler.arm_post_mount_input_guard(duration_sec)
+
+
+func clear_post_mount_input_guard() -> void:
+	var handler: VehicleInputHandler = _integrated.get_input_handler() if _integrated != null else _legacy.get_input_handler()
+	if handler != null:
+		handler.clear_post_mount_input_guard()
+
+
 func get_engine_rpm() -> float:
 	return _integrated.get_engine_rpm() if _integrated != null else _legacy.get_engine_rpm()
 

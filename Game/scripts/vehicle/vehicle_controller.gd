@@ -173,6 +173,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused or _is_input_blocked:
 		return
 	if InputMap.has_action("drive_handbrake") and event.is_action_pressed("drive_handbrake", false):
+		if _input_handler != null and _input_handler.consume_handbrake_mount_guard():
+			return
 		toggle_parking_brake()
 	elif InputMap.has_action("engine_toggle") and event.is_action_pressed("engine_toggle", false):
 		toggle_engine()

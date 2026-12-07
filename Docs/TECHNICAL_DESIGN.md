@@ -179,9 +179,9 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
 ### 6.2 状態遷移と処理順序（60 Hz 物理維持）
 - **物理ティック**: `Engine.physics_ticks_per_second = 60` を不変維持。
 - **モード遷移**:
-  - 初期起動（新規ゲーム）: `DRIVING`（`P` レンジ・エンジン OFF・HP 100・車両健全度 100%・`PlayerCharacter` は非アクティブ待機）。
-  - 乗車中 `G / B`（条件成立）: `BoardingService.try_exit_vehicle()` → PB 自動 ON → 車両入力遮断 → プレイヤー安全位置配置 → `PlayMode = ON_FOOT` → 徒歩カメラ・徒歩 HUD へ切替。
-  - 徒歩中 `G / B`（車両近接＆`can_drive()`）: `BoardingService.try_board_vehicle()` → プレイヤー非表示/無効化 → 車両入力解放（PB 維持）→ `PlayMode = DRIVING` → 車両カメラ・運転 HUD へ切替。
+  - 初期起動（新規ゲーム）: `DRIVING`（`P` レンジ・エンジン OFF・HP 100・車両健全度 100%・`PlayerCharacter` は非表示・非衝突・`PROCESS_MODE_DISABLED` で待機）。
+  - 乗車中 `G / B`（条件成立）: `BoardingService.try_exit_vehicle()` → PB 自動 ON → 車両入力遮断 → プレイヤー安全位置配置 → `PlayMode = ON_FOOT` → 徒歩カメラ・徒歩 HUD（`SpeedPanel` 非表示・`HelpPanel` 徒歩説明切替）へ切替。
+  - 徒歩中 `G / B`（車両近接 2.0 m 以内＆遮蔽なし＆`can_drive()`）: `BoardingService.try_board_vehicle()` → プレイヤー非表示/無効化 → 車両入力解放（PB 維持・乗車直後入力持ち越しガード付き）→ `PlayMode = DRIVING` → `FollowCamera`・運転 HUD へ切替（Phase 9-C 暫定: v1 セーブで徒歩保存時は車両・経済・時計を保存し、ロード時は安全に乗車済み `DRIVING` 状態へ復帰、Phase 9-K で v2 徒歩位置復元に拡張）。
   - HP 0 発生: 即時 `PlayMode = INCAPACITATED` → 入力停止 → 搬送・課金・時間経過・HP100 回復・オートセーブ → 結果画面（`MODAL_UI`）→ 確認後 `ON_FOOT`（病院前）。
   - ポーズ（`Esc / Menu`）: `get_tree().paused = true` により `PlayerVehicle`・`PlayerCharacter`・`GameClock`・`FuelStation`・`DayNightController` がすべて停止し、`GameClock` 連動の自然回復も停止する。
 

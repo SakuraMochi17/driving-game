@@ -121,6 +121,26 @@ text = ""
 horizontal_alignment = 1
 vertical_alignment = 1
 
+[node name="BoardingPromptPanel" type="PanelContainer" parent="RootControl"]
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -240.0
+offset_top = 74.0
+offset_right = 240.0
+offset_bottom = 112.0
+grow_horizontal = 2
+
+[node name="BoardingPromptLabel" type="Label" parent="RootControl/BoardingPromptPanel"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.76, 0.94, 1, 1)
+theme_override_font_sizes/font_size = 14
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+
 [node name="StationPromptPanel" type="PanelContainer" parent="RootControl"]
 visible = false
 layout_mode = 1

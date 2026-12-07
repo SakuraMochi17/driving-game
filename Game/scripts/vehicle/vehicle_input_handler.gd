@@ -38,6 +38,10 @@ var _kb_test_override_pressed: bool = false
 # 外部入力／切断時のパーキングブレーキ一時上書き（VehicleController が 1 回だけ消費する）
 var _pending_handbrake_override: bool = false
 var _pending_handbrake_value: bool = false
+# 乗車直後の物理キー・ボタン持ち越し抑止ガード（set_external_input は阻害しない）
+var _post_mount_guard_sec: float = 0.0
+var _require_throttle_release_after_mount: bool = false
+var _require_handbrake_release_after_mount: bool = false
 
 
 func _ready() -> void:
@@ -107,6 +111,8 @@ func sample_input(
 	engine_rpm: float = 0.0,
 	current_gear: int = 0
 ) -> VehicleInputState:
+	if _post_mount_guard_sec > 0.0 and delta > 0.0:
+		_post_mount_guard_sec = maxf(_post_mount_guard_sec - delta, 0.0)
 	if use_external_input:
 		# 外部入力（テスト / AI）のアナログ値はキーボード補正で絶対に上書きしない
 		_current_state.input_device = _active_input_device
@@ -134,6 +140,19 @@ func sample_input(
 		var joy_throttle: float = _sample_gamepad_throttle_analog()
 		var kb_pressed: bool = _is_keyboard_throttle_pressed()
 		var raw_throttle: float = Input.get_action_raw_strength("drive_throttle")
+
+		if _require_throttle_release_after_mount:
+			if kb_pressed or joy_throttle > 0.05 or raw_throttle > 0.05:
+				joy_throttle = 0.0
+				kb_pressed = false
+				raw_throttle = 0.0
+			else:
+				_require_throttle_release_after_mount = false
+
+		if _post_mount_guard_sec > 0.0:
+			joy_throttle = 0.0
+			kb_pressed = false
+			raw_throttle = 0.0
 
 		if joy_throttle > 0.0:
 			# ゲームパッド RT のアナログ値をそのまま採用（キーボード補正は適用しない）
@@ -314,6 +333,7 @@ func set_active_input_device_for_test(device_name: String) -> void:
 
 
 func set_external_input(throttle: float, foot_brake: float, steer: float, handbrake: Variant = null) -> void:
+	clear_post_mount_input_guard()
 	_kb_test_override_enabled = false
 	_kb_test_override_pressed = false
 	_reset_keyboard_throttle_state()
@@ -358,3 +378,26 @@ func clear_external_input() -> void:
 	_pending_handbrake_override = false
 	_current_state.reset()
 	_current_state.input_device = _active_input_device
+
+
+func arm_post_mount_input_guard(duration_sec: float = 0.16) -> void:
+	_post_mount_guard_sec = maxf(duration_sec, 0.0)
+	_require_throttle_release_after_mount = true
+	_require_handbrake_release_after_mount = true
+	_reset_keyboard_throttle_state()
+
+
+func clear_post_mount_input_guard() -> void:
+	_post_mount_guard_sec = 0.0
+	_require_throttle_release_after_mount = false
+	_require_handbrake_release_after_mount = false
+
+
+func consume_handbrake_mount_guard() -> bool:
+	if _post_mount_guard_sec > 0.0:
+		return true
+	if _require_handbrake_release_after_mount:
+		if InputMap.has_action("drive_handbrake") and Input.is_action_pressed("drive_handbrake"):
+			return true
+		_require_handbrake_release_after_mount = false
+	return false

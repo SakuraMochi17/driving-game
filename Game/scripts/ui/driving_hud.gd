@@ -30,9 +30,12 @@ signal menu_state_changed
 @onready var _notice_label: Label = get_node_or_null("RootControl/NoticePanel/NoticeLabel") as Label
 @onready var _station_prompt_panel: Control = get_node_or_null("RootControl/StationPromptPanel") as Control
 @onready var _station_prompt_label: Label = get_node_or_null("RootControl/StationPromptPanel/StationPromptLabel") as Label
+@onready var _boarding_prompt_panel: Control = get_node_or_null("RootControl/BoardingPromptPanel") as Control
+@onready var _boarding_prompt_label: Label = get_node_or_null("RootControl/BoardingPromptPanel/BoardingPromptLabel") as Label
 @onready var _help_label: Label = get_node_or_null("RootControl/HelpPanel/HelpLabel") as Label
 
 # メーター類（右下）
+@onready var _speed_panel: Control = get_node_or_null("RootControl/SpeedPanel") as Control
 @onready var _speed_label: Label = get_node_or_null("RootControl/SpeedPanel/VBox/SpeedLabel") as Label
 @onready var _rpm_label: Label = get_node_or_null("RootControl/SpeedPanel/VBox/RpmLabel") as Label
 @onready var _rpm_bar: ProgressBar = get_node_or_null("RootControl/SpeedPanel/VBox/RpmBar") as ProgressBar
@@ -93,6 +96,7 @@ var _dev_notice_message: String = ""
 var _dev_notice_timer: float = 0.0
 var _notice_message: String = ""
 var _notice_timer: float = 0.0
+var _is_on_foot: bool = false
 var _notice_is_error: bool = false
 
 
@@ -332,16 +336,53 @@ func show_dev_notice(message: String, duration_sec: float = 3.0) -> void:
 	_dev_notice_timer = maxf(duration_sec, 0.5)
 
 
+func set_play_mode_on_foot(on_foot: bool) -> void:
+	_is_on_foot = on_foot
+	if _speed_panel != null:
+		_speed_panel.visible = not on_foot
+	refresh_localized_texts()
+
+
+func is_on_foot_hud() -> bool:
+	return _is_on_foot
+
+
+func set_boarding_prompt(visible_state: bool, text: String = "", ready_style: bool = false) -> void:
+	if _boarding_prompt_panel == null or _boarding_prompt_label == null:
+		return
+	_boarding_prompt_panel.visible = visible_state and text != ""
+	_boarding_prompt_label.text = text
+	var col: Color = Color(0.55, 0.96, 0.65, 1.0) if ready_style else Color(1.0, 0.84, 0.34, 1.0)
+	_boarding_prompt_label.add_theme_color_override("font_color", col)
+
+
+func is_boarding_prompt_visible() -> bool:
+	return _boarding_prompt_panel != null and _boarding_prompt_panel.visible
+
+
+func get_boarding_prompt_text() -> String:
+	return _boarding_prompt_label.text if _boarding_prompt_label != null else ""
+
+
 func refresh_localized_texts() -> void:
 	if _help_label != null:
-		_help_label.text = "\n".join([
-			tr("HELP_TITLE"),
-			tr("HELP_LINE_1"),
-			tr("HELP_LINE_2"),
-			tr("HELP_LINE_3"),
-			tr("HELP_LINE_4"),
-			tr("HELP_LINE_DEV"),
-		])
+		if _is_on_foot:
+			_help_label.text = "\n".join([
+				tr("HELP_FOOT_TITLE"),
+				tr("HELP_FOOT_LINE_1"),
+				tr("HELP_FOOT_LINE_2"),
+				tr("HELP_FOOT_LINE_3"),
+				tr("HELP_LINE_DEV"),
+			])
+		else:
+			_help_label.text = "\n".join([
+				tr("HELP_TITLE"),
+				tr("HELP_LINE_1"),
+				tr("HELP_LINE_2"),
+				tr("HELP_LINE_3"),
+				tr("HELP_LINE_4"),
+				tr("HELP_LINE_DEV"),
+			])
 
 	if _pause_title_label != null:
 		_pause_title_label.text = tr("PAUSE_TITLE")
@@ -872,7 +913,7 @@ func _update_fuel_display() -> void:
 func _update_station_prompt() -> void:
 	if _station_prompt_panel == null or _station_prompt_label == null:
 		return
-	if _fuel_station == null or not _fuel_station.is_vehicle_in_zone(_vehicle):
+	if _fuel_station == null or not _fuel_station.is_vehicle_in_zone(_vehicle) or (_is_on_foot and not _fuel_station.is_refueling()):
 		_station_prompt_panel.visible = false
 		return
 

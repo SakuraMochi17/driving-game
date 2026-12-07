@@ -10,9 +10,11 @@ const DEV_TIME_SCALES: Array[float] = [4.0, 60.0, 300.0]
 
 const INTEGRATED_CAR := preload("res://scenes/vehicles/compact_car.tscn")
 const LEGACY_CAR := preload("res://scenes/vehicles/compact_car_legacy_v007.tscn")
+const PLAYER_SCENE: PackedScene = preload("res://scenes/player/player_character.tscn")
 
 var use_legacy_physics := "--legacy-physics" in OS.get_cmdline_user_args()
 var vehicle: PlayableVehicle
+var player: PlayerController
 @onready var follow_camera: FollowCamera = get_node_or_null("FollowCamera") as FollowCamera
 @onready var hud: DrivingHud = get_node_or_null("DrivingHud") as DrivingHud
 @onready var world_builder: TestWorldBuilder = get_node_or_null("TestWorldGeometry") as TestWorldBuilder
@@ -24,6 +26,9 @@ var _economy_system: EconomySystem
 var _save_manager: SaveManager
 var _settings_manager: SettingsManager
 var _input_mode_manager: InputModeManager
+var _boarding_service: BoardingService
+var _owned_vehicle_id: String = "compact_car_main"
+var _mounted_vehicle_id: String = "compact_car_main"
 
 var _dev_multiplier_index: int = 0
 var _dev_time_scale_index: int = 0
@@ -35,11 +40,13 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_input_mode_manager = InputModeManager.new()
 	_input_mode_manager.set_mode(InputModeManager.PlayMode.DRIVING)
+	_boarding_service = BoardingService.new()
 
 	if world_builder != null:
 		world_builder.process_mode = Node.PROCESS_MODE_PAUSABLE
 	if follow_camera != null:
 		follow_camera.process_mode = Node.PROCESS_MODE_PAUSABLE
+		follow_camera.bind_input_mode_manager(_input_mode_manager)
 
 	var scene := LEGACY_CAR if use_legacy_physics else INTEGRATED_CAR
 	var body := scene.instantiate() as RigidBody3D
@@ -51,6 +58,18 @@ func _ready() -> void:
 	# 車両の物理更新後に追従カメラと HUD を更新する従来のツリー順を保つ。
 	move_child(body, $VehicleSpawn.get_index() + 1)
 	vehicle = PlayableVehicle.from_body(body)
+	if vehicle != null:
+		_owned_vehicle_id = vehicle.get_owned_vehicle_id()
+		_mounted_vehicle_id = _owned_vehicle_id
+
+	# プレイヤーエンティティ（初期状態は運転席へ着座中のため非表示・非アクティブ）
+	var p_node := PLAYER_SCENE.instantiate() as PlayerController
+	if p_node != null:
+		p_node.name = "PlayerCharacter"
+		add_child(p_node)
+		player = p_node
+		player.bind_input_mode_manager(_input_mode_manager)
+		_set_player_seated_inactive()
 
 	# 1. 設定・言語の読み込みと即時適用
 	_settings_manager = SettingsManager.new()
@@ -100,6 +119,7 @@ func _ready() -> void:
 		_apply_audio_settings_to_vehicle(_settings_manager.get_all())
 		if follow_camera != null:
 			follow_camera.set_target_vehicle(vehicle)
+			follow_camera.set_camera_enabled(true)
 
 	if hud != null:
 		hud.bind_sources(
@@ -201,23 +221,151 @@ func get_day_night_controller() -> DayNightController:
 	return _day_night_controller
 
 
-func _sync_vehicle_input_block() -> void:
+func get_player() -> PlayerController:
+	return player
+
+
+func get_boarding_service() -> BoardingService:
+	return _boarding_service
+
+
+func is_on_foot() -> bool:
+	return _input_mode_manager != null and _input_mode_manager.get_base_play_mode() == InputModeManager.PlayMode.ON_FOOT
+
+
+func _process(delta: float) -> void:
 	if _input_mode_manager != null:
-		var paused_now: bool = get_tree().paused
-		var modal_open: bool = hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible())
+		_input_mode_manager.step(delta)
+	_update_boarding_prompt_hud()
+
+
+func _set_player_seated_inactive() -> void:
+	if player == null:
+		return
+	player.clear_external_input()
+	player.set_input_blocked(true)
+	player.set_cameras_active(false)
+	player.velocity = Vector3.ZERO
+	player.visible = false
+	player.process_mode = Node.PROCESS_MODE_DISABLED
+	player.collision_layer = 0
+	player.collision_mask = 0
+
+
+func _update_boarding_prompt_hud() -> void:
+	if hud == null or _input_mode_manager == null or _boarding_service == null:
+		return
+	var mode: InputModeManager.PlayMode = _input_mode_manager.get_mode()
+	if mode == InputModeManager.PlayMode.PAUSED or mode == InputModeManager.PlayMode.MODAL_UI:
+		hud.set_boarding_prompt(false)
+		return
+	var modal_open: bool = hud.is_settings_open() or hud.is_refuel_menu_visible()
+	var station: FuelStation = get_fuel_station()
+	if mode == InputModeManager.PlayMode.ON_FOOT:
+		var b_cond: Dictionary = _boarding_service.check_board_conditions(player, vehicle, station, get_tree().paused, modal_open)
+		if bool(b_cond.get("allowed", false)):
+			hud.set_boarding_prompt(true, tr("HUD_PROMPT_BOARD"), true)
+		else:
+			hud.set_boarding_prompt(false)
+		return
+	if mode == InputModeManager.PlayMode.DRIVING and vehicle != null:
+		var busy_refuel: bool = station != null and (station.is_refueling() or station.is_settling())
+		if not busy_refuel and vehicle.is_stationary() and vehicle.get_horizontal_speed_mps() <= BoardingService.MAX_STOP_HORIZ_SPEED_MPS:
+			var e_cond: Dictionary = _boarding_service.check_exit_conditions(vehicle, station, get_tree().paused, modal_open)
+			if bool(e_cond.get("allowed", false)):
+				hud.set_boarding_prompt(true, tr("HUD_PROMPT_EXIT_READY"), true)
+			else:
+				var rk: String = str(e_cond.get("reason_key", "FEEDBACK_EXIT_BLOCKED"))
+				hud.set_boarding_prompt(true, tr("HUD_PROMPT_EXIT_COND") % tr(rk), false)
+			return
+	hud.set_boarding_prompt(false)
+
+
+func _sync_vehicle_input_block() -> void:
+	var paused_now: bool = get_tree().paused
+	var modal_open: bool = hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible())
+	if _input_mode_manager != null:
 		if paused_now:
 			_input_mode_manager.enter_pause()
 		elif modal_open:
-			_input_mode_manager.enter_modal_ui()
+			if _input_mode_manager.get_mode() == InputModeManager.PlayMode.PAUSED:
+				_input_mode_manager.exit_pause(true)
+			else:
+				_input_mode_manager.enter_modal_ui()
 		else:
-			_input_mode_manager.set_mode(InputModeManager.PlayMode.DRIVING)
-	if vehicle == null:
-		return
-	var menu_open: bool = (
-		get_tree().paused
-		or (hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible()))
+			var cur_mode: InputModeManager.PlayMode = _input_mode_manager.get_mode()
+			if cur_mode == InputModeManager.PlayMode.PAUSED:
+				_input_mode_manager.exit_pause(false)
+			elif cur_mode == InputModeManager.PlayMode.MODAL_UI:
+				_input_mode_manager.exit_modal_ui()
+
+	var driving_allowed: bool = _input_mode_manager == null or _input_mode_manager.is_driving_input_allowed()
+	var foot_allowed: bool = _input_mode_manager != null and _input_mode_manager.is_foot_input_allowed()
+	var base_on_foot: bool = is_on_foot()
+
+	if vehicle != null:
+		vehicle.set_input_blocked(not driving_allowed)
+	if player != null:
+		player.set_input_blocked(not foot_allowed)
+	if hud != null:
+		hud.set_play_mode_on_foot(base_on_foot)
+	_update_boarding_prompt_hud()
+
+
+func try_exit_vehicle() -> Dictionary:
+	if _boarding_service == null:
+		return {"ok": false, "reason_key": "FEEDBACK_EXIT_FAILED"}
+	var modal_open: bool = hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible())
+	var res: Dictionary = _boarding_service.try_exit_vehicle(
+		vehicle,
+		player,
+		follow_camera,
+		_input_mode_manager,
+		get_fuel_station(),
+		get_tree().paused,
+		modal_open
 	)
-	vehicle.set_input_blocked(menu_open)
+	if bool(res.get("ok", false)):
+		_mounted_vehicle_id = ""
+		_sync_vehicle_input_block()
+		if hud != null:
+			hud.show_notice(tr("FEEDBACK_EXIT_OK_PB"), false)
+	else:
+		var rk: String = str(res.get("reason_key", "FEEDBACK_EXIT_BLOCKED"))
+		if hud != null and rk != "":
+			hud.show_notice(tr(rk), true)
+	return res
+
+
+func try_board_vehicle() -> Dictionary:
+	if _boarding_service == null:
+		return {"ok": false, "reason_key": "FEEDBACK_BOARD_BLOCKED"}
+	var modal_open: bool = hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible())
+	var res: Dictionary = _boarding_service.try_board_vehicle(
+		player,
+		vehicle,
+		follow_camera,
+		_input_mode_manager,
+		get_fuel_station(),
+		get_tree().paused,
+		modal_open
+	)
+	if bool(res.get("ok", false)):
+		_mounted_vehicle_id = str(res.get("mounted_vehicle_id", _owned_vehicle_id))
+		_sync_vehicle_input_block()
+		if hud != null:
+			hud.show_notice(tr("FEEDBACK_BOARD_OK"), false)
+	else:
+		var rk: String = str(res.get("reason_key", "FEEDBACK_BOARD_BLOCKED"))
+		if hud != null and rk != "":
+			hud.show_notice(tr(rk), true)
+	return res
+
+
+func toggle_vehicle_boarding() -> Dictionary:
+	if is_on_foot():
+		return try_board_vehicle()
+	return try_exit_vehicle()
 
 
 func _apply_audio_settings_to_vehicle(settings: Dictionary) -> void:
@@ -265,13 +413,29 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
+	var station_active: FuelStation = get_fuel_station()
+	if station_active != null and station_active.is_refueling() and (event.is_action_pressed("ui_cancel_action", false) or event.is_action_pressed("ui_cancel", false)):
+		handle_cancel_action()
+		get_viewport().set_input_as_handled()
+		return
+
+	if event.is_action_pressed("vehicle_enter_exit", false) and not event.is_echo():
+		if _input_mode_manager == null or (_input_mode_manager.is_boarding_toggle_allowed() and not _input_mode_manager.is_transition_guard_active()):
+			toggle_vehicle_boarding()
+			get_viewport().set_input_as_handled()
+			return
+
 	if event.is_action_pressed("vehicle_reset", false):
-		reset_player_vehicle()
+		if _input_mode_manager == null or _input_mode_manager.is_driving_input_allowed():
+			reset_player_vehicle()
+		elif hud != null:
+			hud.show_notice(tr("FEEDBACK_RESET_DISABLED_ON_FOOT"), true)
 		get_viewport().set_input_as_handled()
 		return
 
 	if event.is_action_pressed("refuel_menu", false):
-		toggle_refuel_menu()
+		if _input_mode_manager == null or _input_mode_manager.is_driving_input_allowed():
+			toggle_refuel_menu()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -439,10 +603,17 @@ func perform_load_game() -> Dictionary:
 		_game_clock.apply_save_state(data["clock"])
 	if vehicle != null and data.has("vehicle"):
 		vehicle.apply_save_state(data["vehicle"])
+	_set_player_seated_inactive()
+	_mounted_vehicle_id = _owned_vehicle_id
+	if _input_mode_manager != null:
+		_input_mode_manager.clear_boarding_guard()
+		_input_mode_manager.set_mode(InputModeManager.PlayMode.DRIVING)
+	if follow_camera != null:
+		follow_camera.set_camera_enabled(true)
+		follow_camera.snap_to_target()
+	_sync_vehicle_input_block()
 	if _day_night_controller != null:
 		_day_night_controller.force_update()
-	if follow_camera != null:
-		follow_camera.snap_to_target()
 
 	if hud != null:
 		hud.show_notice(tr("LOAD_SUCCESS"), false)

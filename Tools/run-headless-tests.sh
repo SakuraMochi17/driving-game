@@ -6,8 +6,8 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../Game" && pwd)"
 godot_bin="${GODOT_BIN:-${HOME}/.local/opt/godot/godot}"
 suite="${1:-all}"
 case "$suite" in
-  all|syntax|boot|smoke|b|c|d|e1|e2|p9b) ;;
-  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2|p9b]" >&2; exit 2 ;;
+  all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c) ;;
+  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c]" >&2; exit 2 ;;
 esac
 if [[ ! -x "$godot_bin" ]]; then
   echo "Set GODOT_BIN to the Godot executable" >&2
@@ -96,4 +96,8 @@ if selected e2; then
 fi
 if selected p9b; then
   run player-9B "$limit" 'FAIL=0' --fixed-fps 60 --script res://tests/phase9b_player_test.gd
+fi
+if selected p9c; then
+  run integrated-9C "$limit" 'FAIL=0' --fixed-fps 60 --script res://tests/phase9c_vehicle_entry_test.gd
+  run legacy-9C "$limit" 'FAIL=0' --fixed-fps 60 --script res://tests/phase9c_vehicle_entry_test.gd -- --legacy-physics
 fi

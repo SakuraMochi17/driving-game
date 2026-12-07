@@ -17,6 +17,8 @@ signal mode_changed(old_mode: PlayMode, new_mode: PlayMode)
 var _current_mode: PlayMode = PlayMode.DRIVING
 var _base_play_mode: PlayMode = PlayMode.DRIVING
 var _transition_guard_sec: float = 0.0
+var _boarding_guard_sec: float = 0.0
+var _require_boarding_release: bool = false
 var _mouse_capture_enabled: bool = true
 
 
@@ -84,16 +86,44 @@ func exit_modal_ui() -> void:
 
 
 func step(delta: float) -> void:
+	var dt: float = maxf(delta, 0.0)
 	if _transition_guard_sec > 0.0:
-		_transition_guard_sec = maxf(_transition_guard_sec - maxf(delta, 0.0), 0.0)
+		_transition_guard_sec = maxf(_transition_guard_sec - dt, 0.0)
+	if _boarding_guard_sec > 0.0:
+		_boarding_guard_sec = maxf(_boarding_guard_sec - dt, 0.0)
+	if _require_boarding_release:
+		var still_held: bool = InputMap.has_action("vehicle_enter_exit") and Input.is_action_pressed("vehicle_enter_exit")
+		if not still_held:
+			_require_boarding_release = false
 
 
 func trigger_transition_guard(duration_sec: float = 0.15) -> void:
 	_transition_guard_sec = maxf(_transition_guard_sec, duration_sec)
 
 
+func trigger_boarding_guard(duration_sec: float = 0.18, wait_for_release: bool = true) -> void:
+	_boarding_guard_sec = maxf(_boarding_guard_sec, duration_sec)
+	if wait_for_release:
+		_require_boarding_release = true
+
+
+func clear_boarding_guard() -> void:
+	_boarding_guard_sec = 0.0
+	_require_boarding_release = false
+
+
 func is_transition_guard_active() -> bool:
 	return _transition_guard_sec > 0.0
+
+
+func is_boarding_guard_active() -> bool:
+	if _boarding_guard_sec > 0.0:
+		return true
+	if _require_boarding_release:
+		if InputMap.has_action("vehicle_enter_exit") and Input.is_action_pressed("vehicle_enter_exit"):
+			return true
+		_require_boarding_release = false
+	return false
 
 
 func is_driving_input_allowed() -> bool:
@@ -112,6 +142,14 @@ func is_on_foot_look_allowed() -> bool:
 	return _current_mode == PlayMode.ON_FOOT
 
 
+func is_driving_look_allowed() -> bool:
+	return _current_mode == PlayMode.DRIVING
+
+
+func is_boarding_toggle_allowed() -> bool:
+	return (_current_mode == PlayMode.DRIVING or _current_mode == PlayMode.ON_FOOT) and not is_boarding_guard_active()
+
+
 func is_camera_toggle_allowed() -> bool:
 	return (_current_mode == PlayMode.ON_FOOT or _current_mode == PlayMode.DRIVING) and not is_transition_guard_active()
 
@@ -121,7 +159,7 @@ func is_pause_toggle_allowed() -> bool:
 
 
 func should_capture_mouse() -> bool:
-	return _current_mode == PlayMode.ON_FOOT
+	return _current_mode == PlayMode.ON_FOOT or _current_mode == PlayMode.DRIVING
 
 
 func _sync_mouse_mode() -> void:

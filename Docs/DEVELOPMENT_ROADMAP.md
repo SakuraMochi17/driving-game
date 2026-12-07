@@ -148,8 +148,8 @@
 | Phase | 内容 | 主な受け入れ条件（完了定義） |
 | :--- | :--- | :--- |
 | **9-A** | 現状調査・詳細設計 | **承認済み**（`feature/phase9-a-design` @ `7ee1d3c` + 最終承認仕様を各設計資料へ反映） |
-| **9-B** | 徒歩移動・ジャンプ・人型モデル・カメラ | `PlayerController`(`CharacterBody3D`) が歩行 `1.25 m/s`・走行 `3.33 m/s`（±5%）・ジャンプ `0.40 m`（0.35〜0.45 m）・坂道/段差/建物/車両衝突・1人称/3人称切替（`C`/`R3`、頭部 `Layer 2` 非干渉）・`InputModeManager` 基盤を満たし、`phase9b_player_test.gd` 全 PASS |
-| **9-C** | 乗降・入力切替・自動 PB・乗車中見回し | 停止＋(P or PB)＋安全位置＋非給油で降車可、自動 PB 作動、車両状態・物理/燃料継続、安全位置探索、失敗時不変、再乗車時 PB 非解除、入力競合ゼロ、乗車中のマウス/右スティック自由見回し統合 |
+| **9-B** | 徒歩移動・ジャンプ・人型モデル・カメラ | **完了**（`feature/phase9-b-player` @ `0a783d3`、`phase9b_player_test.gd` **47/47 PASS**） |
+| **9-C** | 乗降・入力切替・自動 PB・乗車中見回し | **完了（承認待ち）**: 停止＋(P or PB)＋安全位置＋非給油で降車可、自動 PB 作動、車両状態・物理/燃料継続、6 候補安全位置探索、失敗時不変、再乗車時 PB 維持、入力競合/持ち越しゼロ、乗車中マウス/右スティック自由見回し＆正面復帰統合、`phase9c_vehicle_entry_test.gd`（新・旧物理両方式 PASS） |
 | **9-D** | インタラクション・車両位置案内・HOME 基盤 | 共通 `InteractableTarget` / `InteractionScanner`、徒歩中 `WorldLocatorService` 経由の車両方向/距離 HUD、仮設 `HomeBase` 拠点登録 |
 | **9-E** | 共通事故イベント・人体損傷 | `AccidentDetector`（`contact_monitor=true`、車両関与 ID 記録、誤検知/重複防止）、HP 0〜100・負傷段階・走行中重傷の安全停止猶予・`GameClock` 連動自然回復・徒歩車衝突/落下ダメージ |
 | **9-F** | 車両損傷・走行性能変化 | `VehicleDamageState` が 8 部位 0〜100% 管理。健全度 100% で v0.0.8 同等性能、`.tres` Resource 非汚染、0% 極端値で NaN/Inf/発散なし、P/PB/FB 独立維持 |

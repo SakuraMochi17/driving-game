@@ -1,8 +1,36 @@
 # PROTOTYPE_TEST.md — プロトタイプ検証・自動テスト記録（v0.0.1〜v0.0.9）
 
 最終更新日: 2026-12-07
-検証ブランチ: `feature/phase9-b-player`（v0.0.8 安定版 `develop`/`main` = `cc94d76` ベース）
+検証ブランチ: `feature/phase9-c-vehicle-entry`（v0.0.8 安定版 `develop`/`main` = `cc94d76`、Phase 9-B = `0a783d3` ベース）
 採用エンジン: Godot `4.7.2.stable.official.ed1daf0bf`（Standard 版 / GDScript / Compatibility Renderer — **正式採用済み**）
+
+---
+
+## Phase 9-C 乗降システム・入力切替・自動 PB・乗車中見回しテスト記録（2026-12-07）
+
+- **対象ブランチ**: `feature/phase9-c-vehicle-entry`（`60 Hz` 固定ティック、実セーブ領域非接触・分離ディレクトリ使用）
+- **最終コード編集後に実行した全自動テスト（すべて PASS・FAIL=0）**:
+  - `./Tools/run-headless-tests.sh syntax`: **53 / 53 GDScript ファイル構文チェック PASS**
+  - `./Tools/run-headless-tests.sh boot`: **4 / 4 PASS**（`title`, `integrated-world`, `legacy-world`, `walk-world`）
+  - `./Tools/run-headless-tests.sh p9c`（`phase9c_vehicle_entry_test.gd`）:
+    - 統合車両物理（`VehicleController`）: **63 / 63 アサーション PASS（`FAIL=0`）**
+    - 旧物理互換（`--legacy-physics` / `LegacyVehicleControllerV007`）: **63 / 63 アサーション PASS（`FAIL=0`）**
+  - `./Tools/run-headless-tests.sh p9b`: **47 / 47 PASS（`FAIL=0`）**
+  - `./Tools/run-headless-tests.sh smoke`: **125 / 125 PASS（`failures=0`、i18n `translations.csv` 208 キー欠落/重複/書式エラー 0 件含む）**
+  - `./Tools/run-headless-tests.sh b` / `c` / `d`: **B 100/100**, **C 76/76**, **D 40/40** PASS
+  - `./Tools/run-headless-tests.sh e1`: **integrated-E1 19/19 PASS・legacy-E1 17/17 PASS**
+  - `./Tools/run-headless-tests.sh e2`: **integrated-E2 (114 checks, `failures=0`)・legacy-E2 (`failures=0`)・hold-E2 (391 checks, `failures=0`) PASS**
+- **Phase 9-C 主な実測値・挙動確認**:
+  - **降車条件 10 ケース網羅**: 走行中拒否（`FEEDBACK_EXIT_NEED_STOP`）、停車 D+PB OFF 拒否（`FEEDBACK_EXIT_NEED_PARK_OR_PB`）、停車 D+PB ON 許可・D+PB 維持、停車 P 許可・自動 PB ON、ポーズ/モーダル UI/給油中/空中/横転（`>= ~45°`）拒否を両物理エンジンで確認。
+  - **安全降車位置探索・フォールバック**: 平坦路は運転席側（`-X`、`driver_side`）を最優先選択。右側閉塞時は助手席側（`+X`、`passenger_side`）へフォールバック。全 6 方向閉塞時は拒否し `DRIVING`・カメラ・車両状態を無矛盾維持。坂道 `RampUp`（勾配約 `5.7°`）での降車接地を確認。
+  - **車両状態・燃料継続・再乗車維持**: 降車中もエンジン稼働・P/D シフト・ヘッドライト・ウインカー・物理保持を維持し、アイドリング時燃料消費（統合・旧物理ともに `0.700 L/h`、2 秒間 `0.000389 L` 消費）・エンジン停止時消費 `0.000000 L` を実測。再乗車時は PB 維持・乗車直後アクセル持ち越しガード（`thr = 0.000`）・5 往復連続乗降の安定動作を確認。
+  - **乗車中自由見回し・競合防止**: `CHASE` マウス見回し（操舵非干渉）・壁貫通短縮（`horiz_dist = 2.16–2.18 m`）・`V` 正面復帰、`DRIVER` 右スティック首振り（`±105°` 以内、人型モデル遮蔽なし・自動復帰なし）、徒歩中のマウス見回し/`C` 切替/`V` 正面復帰、`R` 徒歩中無効、`Pad B` によるポーズ/給油解除と降車の非競合、長押し連続切替ガード、分離ディレクトリでの徒歩時セーブ→ロード時安全着座復帰をすべて確認。
+  - **副次改善（旧物理互換）**: `LegacyVehicleControllerV007` の P レンジおよびフットブレーキ停車時にも `_apply_parking_brake_hold_in_integrator` 静止保持を適用し、両物理エンジンで同一の停止・乗降判定契約を保証（`E1`/`E2`/`smoke` 非劣化確認済み）。
+  - **既知警告**: Linux ヘッドレス終了時の `AudioStreamGeneratorPlayback` 1 件リーク警告は従来と同水準（増加なし）。
+- **Windows 実機確認待ち項目（Phase 9-C 追加分）**:
+  - 乗車中のマウス（`MOUSE_MODE_CAPTURED` ↔ ポーズ/給油 `VISIBLE`）および実 Xbox ゲームパッド右スティックでの運転席首振り / 後方オービットの操作感と視認性。
+  - `G / Pad B` による乗降遷移（右ハンドル側降車・壁際フォールバック・自動 PB・`Pad B` UI 解除優先）と `V / マウス中ボタン` 正面リセットの実機体感。
+  - `1280×720` 等実画面での `BoardingPromptPanel`・`StationPromptPanel`・`HelpPanel`（乗車/徒歩切替）の非重複・可読性・昼夜 60 FPS 維持。
 
 ---
 

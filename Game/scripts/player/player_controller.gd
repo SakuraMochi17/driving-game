@@ -217,6 +217,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _input_mode_manager == null or _input_mode_manager.is_camera_toggle_allowed():
 			toggle_camera_view_mode()
 			get_viewport().set_input_as_handled()
+		return
+
+	if InputMap.has_action("camera_recenter") and event.is_action_pressed("camera_recenter", false):
+		recenter_look()
+		get_viewport().set_input_as_handled()
+
+
+func recenter_look() -> void:
+	_look_input.reset(_body_facing_yaw_rad, 0.0)
+	_sync_camera_transforms()
 
 
 func _is_foot_control_active() -> bool:

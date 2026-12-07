@@ -126,7 +126,7 @@
 ### 5.1 車両損傷と固有パラメータの分離方針（Phase 9-F / 9-G）
 - **Resource 非汚染の原則**: `ChassisSuspensionSpecs` / `TireDynamicsSpecs` / `PowertrainDrivetrainSpecs` / `VehicleLightProfile`（`.tres`）は車種固有の不変基準値として扱い、損傷時に直接書き換えない。
 - **個体別ランタイム状態**: 所有車両ごとに `VehicleDamageState` を保持し、`VehicleDamageModifiers`（健全度 100% 時は全係数 `1.0` / オフセット `0.0`）を算出して `IntegratedVehiclePhysics`・`GasolineAtPowertrain`・`TireForceModel`・`VehicleLightController`・`VehicleVisuals` へ単一経路で供給する。
-- **乗降アンカーと ID 管理**: `PlayableVehicle` が `owned_vehicle_id`（既定 `"owned_compact_01"`）および乗降候補座標（運転席側 `-X` 優先 → 助手席側 `+X` → 後方 `-Z` → 前方 `+Z`）を公開し、将来の複数車両所有へ拡張可能な構造を維持する（v0.0.9 は所有車両 1 台）。
+- **乗降アンカーと ID 管理（Phase 9-C 実装済）**: `PlayableVehicle` が `owned_vehicle_id`（既定 `"compact_car_main"`）、`get_driver_camera_rig()`、姿勢/角速度/PB 操作 API、および 6 候補乗降アンカー（運転席側 `-X` 優先 → 助手席側 `+X` → 後方 `-Z` → 前方 `+Z` → 後方斜め左右）・乗車基準点群を公開し、将来の複数車両所有へ拡張可能な構造を維持する（v0.0.9 は所有車両 1 台）。また `--legacy-physics`（`LegacyVehicleControllerV007`）でも P レンジロックおよびフットブレーキ停車時の静止摩擦保持整合により、両物理エンジンで同一の乗降・停止判定契約を保証する。
 
 ### 5.2 高速域ステアリング改善計画（Phase 9-L / 損傷系と独立フェーズ）
 

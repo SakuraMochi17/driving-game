@@ -1,30 +1,35 @@
-# Phase 9-B 完了記録・Phase 9-C 引き継ぎ
+# Phase 9-C 完了記録・Phase 9-D 引き継ぎ
 
-2026-12-07。`feature/phase9-a-design`（`7ee1d3c`）を基点とした `feature/phase9-b-player` ブランチにて、最終承認仕様（HOME・簡易配送・乗車中見回し・休息上限 HP 50・エンジン停止時間スキップ・`9-A..9-N` ロードマップ）の設計資料反映と、Phase 9-B（徒歩プレイヤー基盤・人型モデル・カメラ・`InputModeManager`・検証環境・自動テスト）を完了した。
+2026-12-07。`feature/phase9-b-player`（`0a783d3`）を基点とした `feature/phase9-c-vehicle-entry` ブランチにて、Phase 9-C（乗降システム・自動パーキングブレーキ・操作モード切替・乗車中自由見回し・統合ワールド連携・自動テスト）を完了した。
 
-## Phase 9-B 成果物
+## Phase 9-C 成果物
 
-- **設計資料反映コミット**: `a6a8231`（`PLAYER_SYSTEM.md` / `DAMAGE_SYSTEM.md` / `RECOVERY_SYSTEM.md` / `WORLD_DESIGN.md` / `VEHICLE_SYSTEM.md` / `TECHNICAL_DESIGN.md` / `GAME_DESIGN.md` / `DEVELOPMENT_ROADMAP.md`）
-- **新規コード・リソース・シーン**:
-  - `Game/scripts/systems/input_mode_manager.gd`（`InputModeManager`: `DRIVING / ON_FOOT / MODAL_UI / PAUSED / INCAPACITATED`・マウスキャプチャ制御・遷移ガード）
-  - `Game/scripts/player/player_specs.gd` + `Game/resources/player/default_player_specs.tres`（`PlayerSpecs` Resource）
-  - `Game/scripts/player/player_look_input.gd`（`PlayerLookInput`: マウス＋右スティック共通視点入力）
-  - `Game/scripts/player/player_visuals.gd`（`PlayerVisuals`: プリミティブ簡易人型・Layer 1/2 分離・WAIT/WALK/RUN/JUMP/FALL モーション）
-  - `Game/scripts/player/player_controller.gd` + `Game/scenes/player/player_character.tscn`（`PlayerController extends CharacterBody3D`・1人称/3人称 `SpringArm3D`・小段差アシスト・Phase 9-E 用観測 API）
-  - `Game/scripts/world/player_walk_test_world.gd` + `Game/scenes/world/player_walk_test_world.tscn`（独立徒歩テストシーン、実セーブ/設定非干渉）
-  - `Game/tests/phase9b_player_test.gd`（47/47 PASS）
-- **既存更新**: `Game/project.godot`（`walk_*` アクション・物理レイヤー名）、`Game/scripts/world/world_manager.gd`（`InputModeManager` 基盤接続）、`Tools/run-headless-tests.sh`（`boot` に `walk-world`、`p9b` スイート追加）
+- **新規モジュール・テスト**:
+  - `Game/scripts/systems/boarding_service.gd`（`BoardingService`: 停止・姿勢・接地・`P`/`PB`・給油/ポーズ/モーダル検証、右ハンドル `-X` 優先の 6 候補安全降車位置探索・貫通/傾斜/カプセル空間チェック、原子的乗降トランザクション・自動 PB・`can_drive_validator` 拡張フック）
+  - `Game/tests/phase9c_vehicle_entry_test.gd`（統合物理 63/63・`--legacy-physics` 63/63 PASS）
+- **主要更新ファイル**:
+  - `Game/project.godot`（`vehicle_enter_exit` [`G` / `Pad B`]・`camera_recenter` [`V` / `Middle Mouse`] 追加）
+  - `Game/scripts/systems/input_mode_manager.gd`（`DRIVING` / `ON_FOOT` 両モードマウスキャプチャ、`trigger_boarding_guard` / `is_boarding_toggle_allowed` / `is_driving_look_allowed`）
+  - `Game/scripts/vehicle/playable_vehicle.gd` / `vehicle_input_handler.gd` / `vehicle_controller.gd` / `legacy_vehicle_controller_v007.gd`（共通乗降アンカー・姿勢/角速度/PB 操作・乗車直後入力持ち越しガード、旧物理の P/フットブレーキ停車微振動抑制整合）
+  - `Game/scripts/player/follow_camera.gd`（`PlayerLookInput` 統合による `DRIVER` 首振り `±105°` / `CHASE` 360° オービット・障害物回避・2 秒自動復帰・正面復帰、`ON_FOOT` 時カメラ非アクティブ化）
+  - `Game/scripts/player/player_controller.gd`（徒歩中 `camera_recenter` 対応）
+  - `Game/scripts/world/world_manager.gd`（独立 `PlayerCharacter` 常駐管理、`BoardingService`・`FollowCamera`・`InputModeManager`・`DrivingHud` 統合、`G/B` 乗降・`Pad B` 優先制御・徒歩中 `R`/`F` 制御・ロード時安全復帰）
+  - `Game/scenes/ui/driving_hud.tscn` / `Game/scripts/ui/driving_hud.gd` / `Game/assets/i18n/translations.csv`（`BoardingPromptPanel`・乗車/徒歩ヘルプ切替・日英 208 キー整合）
+  - `Tools/run-headless-tests.sh`（`p9c` スイート追加: 統合＋旧物理）
 
-## 検証結果（2026-12-07）
+## 検証結果（2026-12-07・最終編集後実行）
 
-- `syntax` 51/51 PASS、`boot` 4/4 PASS、`p9b` **47/47 PASS**（歩行 `1.2500 m/s`、走行 `3.3330 m/s`、ジャンプ `0.4028 m`、車両非押出し `0.000000 m`）、`smoke` **125/125 PASS**、`e1` **19/19 (新) & 17/17 (旧) PASS**。
-- Windows 実機描画・実マウス/ゲームパッド操作感は未確認（引き継ぎ）。
+- `syntax`: **53/53 PASS** / `boot`: **4/4 PASS**
+- `p9c`: **統合物理 63/63 PASS・旧物理 (`--legacy-physics`) 63/63 PASS**
+- `p9b`: **47/47 PASS** / `smoke`: **125/125 PASS** / `b`: **100/100** / `c`: **76/76** / `d`: **40/40**
+- `e1`: **integrated 19/19・legacy 17/17 PASS** / `e2`: **integrated (114) / legacy / hold (391) failures=0**
+- 既知事項: Linux ヘッドレス終了時の `AudioStreamGeneratorPlayback` 1 件リーク警告は従来どおり（非増加）。Windows 実機描画・マウスキャプチャ・ゲームパッド実操縦は未確認（引き継ぎ）。
 
-## 次フェーズ（Phase 9-C）開始手順
+## 次フェーズ（Phase 9-D）開始手順
 
-- **前提**: 本完了報告に対するユーザー承認取得後、新セッションで `feature/phase9-b-player` から次ブランチ（例: `feature/phase9-c-boarding`）を作成して開始する。
-- **Phase 9-C の対象**:
-  1. `BoardingService` と `PlayableVehicle` 乗降アンカー（運転席 `-X` 優先 → 助手席 `+X` → 後 `-Z` → 前 `+Z`、停止・P/PB・安全位置チェック、降車時 PB 自動 ON、再乗車時 PB 維持、車両状態・物理/燃料継続）。
-  2. `WorldManager` / `InputModeManager` による `G / Pad B`（UI 戻る非競合・持ち越し防止）入力切替と `DrivingHud` の徒歩/乗車表示切替。
-  3. 乗車中のマウス・右スティック自由見回し（`PlayerLookInput` 活用、`FollowCamera` / `DriverCameraRig` 統合、既存固定操作・UI 操作競合防止）。
-- **省トークン運用**: [HANDOFF.md](HANDOFF.md)・[PLAYER_SYSTEM.md §2〜4](PLAYER_SYSTEM.md)・[DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) を正本とし、旧 Antigravity 作業ツリー（`c56bce2` / `3ced8d4`）には触れないこと。
+- **前提**: 本完了報告に対するユーザー承認取得後、`feature/phase9-c-vehicle-entry` から次ブランチ（例: `feature/phase9-d-interaction-home`）を作成して開始する。
+- **Phase 9-D の対象**:
+  1. 汎用インタラクション基盤（`InteractableTarget` / `InteractionScanner`、`F / Pad A` 徒歩インタラクション）。
+  2. `WorldLocatorService`（所有車両・HOME・各施設の共通 POI 管理）と徒歩中 HUD 所有車両方向・距離ガイド。
+  3. 仮設 `HomeBase` 拠点登録（以降の休息・HP0 非車両事故搬送・セーブ基盤向け）。
+- **厳守事項**: `main`/`develop` 変更禁止、旧保全作業ディレクトリ（`c56bce2` / `3ced8d4`）非変更。
