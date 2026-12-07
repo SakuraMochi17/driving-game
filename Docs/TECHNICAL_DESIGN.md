@@ -137,3 +137,151 @@ Linux の Dummy ドライバーで通常ワールドを終了すると playback 
 WorldManager は起動引数から新旧いずれか1台を生成する。HUD・カメラ・給油・保存は PlayableVehicle を通す。新車両の力計算は物理ティック60 Hzの _integrate_forces に集約し、旧AT表示用アダプターが車体に二重に力を加える経路はない。メニュー状態の変更は車両とカメラの入力遮断へ通知する。道路復帰・ロードではタイヤ保持、サス、舵角、速度、AT状態、診断用巡航目標と距離計の前回座標を初期化する。
 
 車種別のシャーシ・タイヤ・駆動系は Resource に分かれ、動力計算には PowertrainUnitBase がある。現行コントローラにはガソリン4AT専用の同期処理が残る。別動力の接続と、高速車での不連続移動判定（1ティック1 m超）は追加車種での検証事項。
+
+---
+
+## 6. v0.0.9 全体アーキテクチャ・状態遷移・セーブスキーマ設計（Phase 9-A）
+
+> **位置づけ**: 本節は v0.0.9（Player, Damage & Mobility Update）の全体構造・責務分離・セーブスキーマ v2・互換性方針を定義する。各個別システムの詳細は [PLAYER_SYSTEM.md](PLAYER_SYSTEM.md)・[DAMAGE_SYSTEM.md](DAMAGE_SYSTEM.md)・[RECOVERY_SYSTEM.md](RECOVERY_SYSTEM.md) を参照。
+
+### 6.1 全体アーキテクチャとモジュール責務分離
+
+```text
+WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ/ロード調停)
+ ├── InputModeManager / PlayMode (DRIVING / ON_FOOT / MODAL_UI / PAUSED / INCAPACITATED)
+ ├── WorldLocatorService (POI 登録・距離/方位取得の共通基盤)
+ ├── PlayerHealthSystem (HP 0..100・負傷段階・GameClock連動自然回復・運転制限判定)
+ ├── EconomySystem (通常支出:非負 / 救済支出:負残高許容 / tx_id 重複決済防止)
+ ├── SaveManager (schema_version=2 / v1->v2 自動移行 / 原子保存 .tmp + .bak)
+ ├── RecoveryManager (HP0緊急搬送・病院治療・簡易休息・車両修理・レッカー・pending_tx 原子実行)
+ ├── GameClock (PROCESS_MODE_PAUSABLE — 4倍速・時間スキップ)
+ ├── DayNightController (PROCESS_MODE_PAUSABLE — 昼夜・照明)
+ ├── TestWorldGeometry / TestWorldBuilder (PROCESS_MODE_PAUSABLE — 道路/建物/給油所/仮設病院/仮設整備工場)
+ ├── PlayerVehicle -> PlayableVehicle (PROCESS_MODE_PAUSABLE)
+ │    ├── IntegratedVehiclePhysics + VehicleDamageModifiers
+ │    ├── VehicleDamageState (個体別 8 部位健全度・パンク・灯火故障)
+ │    └── AccidentDetector (contact_monitor=true / _integrate_forces 衝突検知・誤検知/重複防止)
+ ├── PlayerCharacter -> PlayerController (CharacterBody3D / PROCESS_MODE_PAUSABLE)
+ │    ├── PlayerVisuals (簡易人型・Layer 1/2 分離)
+ │    ├── FirstPersonCamera / SpringArm3D + ThirdPersonCamera
+ │    └── InteractionScanner (共通 InteractableTarget 検知)
+ ├── FollowCamera (PROCESS_MODE_PAUSABLE — 乗車時 Chase / Driver 管理)
+ └── DrivingHud (PROCESS_MODE_ALWAYS — 乗車HUD / 徒歩HUD / 診断・修理 / 病院・休息 / ポーズ・設定)
+```
+
+#### 責務境界ルール（疎結合の維持）
+1. **車両（`PlayableVehicle` / `VehicleController`）**: 物理・パワートレイン・燃料・灯火・損傷状態の保持と走行性能反映に専念。HP 管理や病院/経済決済ロジックを持たない。
+2. **プレイヤー（`PlayerController`）**: 徒歩物理・落下検出・人型表示・一人称/三人称カメラ・周辺インタラクション検知に専念。`PlayerHealthSystem` の現在ステータスを参照して速度/ジャンプ制限を受ける。
+3. **事故検知（`AccidentDetector`）**: 車両/プレイヤーの衝突・落下から `AccidentEvent` を生成・重複フィルタリングし、共通シグナル（`accident_occurred(event: AccidentEvent)`）として配信する。
+4. **健康・損傷・復旧（`PlayerHealthSystem` / `VehicleDamageState` / `RecoveryManager`）**: `AccidentEvent` を購読して HP・車両健全度を更新し、HP0 や施設インタラクションに応じた回復・修理・搬送・経済決済・時間経過を原子的に実行する。
+5. **HUD（`DrivingHud`）**: 状態を表示・UI 入力を受けるのみ。位置案内は `WorldLocatorService`、修理見積は `RecoveryManager` / `VehicleDamageState` の計算結果を表示し、数値ロジックを UI スクリプト内へ直書きしない。
+
+### 6.2 状態遷移と処理順序（60 Hz 物理維持）
+- **物理ティック**: `Engine.physics_ticks_per_second = 60` を不変維持。
+- **モード遷移**:
+  - 初期起動（新規ゲーム）: `DRIVING`（`P` レンジ・エンジン OFF・HP 100・車両健全度 100%・`PlayerCharacter` は非アクティブ待機）。
+  - 乗車中 `G / B`（条件成立）: `BoardingService.try_exit_vehicle()` → PB 自動 ON → 車両入力遮断 → プレイヤー安全位置配置 → `PlayMode = ON_FOOT` → 徒歩カメラ・徒歩 HUD へ切替。
+  - 徒歩中 `G / B`（車両近接＆`can_drive()`）: `BoardingService.try_board_vehicle()` → プレイヤー非表示/無効化 → 車両入力解放（PB 維持）→ `PlayMode = DRIVING` → 車両カメラ・運転 HUD へ切替。
+  - HP 0 発生: 即時 `PlayMode = INCAPACITATED` → 入力停止 → 搬送・課金・時間経過・HP100 回復・オートセーブ → 結果画面（`MODAL_UI`）→ 確認後 `ON_FOOT`（病院前）。
+  - ポーズ（`Esc / Menu`）: `get_tree().paused = true` により `PlayerVehicle`・`PlayerCharacter`・`GameClock`・`FuelStation`・`DayNightController` がすべて停止し、`GameClock` 連動の自然回復も停止する。
+
+### 6.3 セーブスキーマ v2・旧版互換性方針（Phase 9-J）
+
+#### スキーマバージョンとトップレベル構成
+- `SAVE_SCHEMA_VERSION = 2`（v0.0.6〜v0.0.8 は `1`）、`GAME_VERSION = "0.0.9"`。
+- 保存先（`user://saves/save_slot_0.json`）、一時ファイル検証 `.tmp` → `.bak` バックアップ → 原子リネームの既存機構をそのまま継承する。
+
+```json
+{
+  "schema_version": 2,
+  "game_version": "0.0.9",
+  "saved_at_unix": 1733550000,
+  "is_autosave": false,
+  "economy": {
+    "balance_yen": -2500,
+    "allow_negative_migrated": true,
+    "transaction_history": [],
+    "recorded_tx_ids": [],
+    "next_tx_seq": 12
+  },
+  "clock": { "year": 1, "month": 7, "day": 1, "hour": 8, "minute": 0, "second": 0, "time_of_day_sec": 28800.0, "total_elapsed_game_seconds": 0.0, "time_scale": 4.0 },
+  "player": {
+    "is_on_foot": true,
+    "mounted_vehicle_id": "",
+    "owned_vehicle_id": "owned_compact_01",
+    "position": { "x": 1.8, "y": 0.02, "z": 0.0 },
+    "yaw_rad": 0.0,
+    "pitch_rad": 0.0,
+    "camera_mode": "ThirdPerson",
+    "hp": 78,
+    "injury_stage": "LIGHT",
+    "regen_accumulator_game_sec": 320.0,
+    "last_synced_game_sec": 1240.0
+  },
+  "vehicle": {
+    "owned_vehicle_id": "owned_compact_01",
+    "vehicle_id": "compact_gasoline_01",
+    "position": { "x": 0.0, "y": 0.015, "z": 0.0 },
+    "rotation_euler": { "x": 0.0, "y": 0.0, "z": 0.0 },
+    "fuel_state": {},
+    "odometer_m": 0.0,
+    "trip_m": 0.0,
+    "handbrake_active": true,
+    "headlights_on": false,
+    "damage_state": {
+      "body": 100.0,
+      "engine": 100.0,
+      "drivetrain": 100.0,
+      "steering": 100.0,
+      "suspension": 100.0,
+      "brakes": 100.0,
+      "steering_pull_bias": 0.0,
+      "tires": [100.0, 100.0, 100.0, 100.0],
+      "tire_punctured": [false, false, false, false],
+      "lights": {
+        "headlight_l": 100.0, "headlight_r": 100.0,
+        "tail_l": 100.0, "tail_r": 100.0,
+        "brake_l": 100.0, "brake_r": 100.0,
+        "high_mount": 100.0,
+        "blinker_fl": 100.0, "blinker_fr": 100.0,
+        "blinker_rl": 100.0, "blinker_rr": 100.0,
+        "reverse": 100.0
+      }
+    }
+  },
+  "recovery": {
+    "pending_tx": null
+  },
+  "extensions": {}
+}
+```
+
+#### 手動セーブ条件の拡張（徒歩中セーブ対応）
+- 従来の `SaveManager.can_manual_save()` は「車両が存在し停止中」のみを許可していた。
+- v0.0.9 では **徒歩中のセーブも許可** する：
+  - `MODAL_UI`・給油中・決済中・`INCAPACITATED`・`pending_tx != null` は拒否。
+  - `DRIVING` 時: 車両停止中（`< 0.3 m/s`）のみ許可（従来維持）。
+  - `ON_FOOT` 時: プレイヤーが接地（`is_on_floor()`）かつ移動停止（速度 `< 0.5 m/s`）かつ所有車両も静止または安全保持中（あるいは車両は独立して現在座標を保存）であれば許可。ロード時は **プレイヤー位置と車両位置を独立して復元** する（徒歩中に保存したら徒歩状態のまま復元）。
+  - 乗車中ロード時の **P レンジ・エンジン OFF 原則は維持**。徒歩中ロード時も車両は安全のため **エンジン OFF・P レンジ・PB 状態は保存値（既定 true）** で復元する（**【未決事項】** 徒歩セーブで車両エンジンが ON だった場合も安全ロード方針に従い OFF 復元で統一するか）。
+
+#### 旧版（v0.0.6〜v0.0.8 / `schema_version = 1`）移行と非前方互換
+- **v1 → v2 自動移行（`SaveManager.validate_save_data()` 内マイグレータ）**:
+  - `schema_version == 1` を検知した場合、エラーにせずメモリ上で v2 構造へ変換し、`migrated_from_version: 1` フラグを付与して返却（既存 v1 ファイル自体は次回保存まで上書きしない）：
+    - `player`: `is_on_foot = false`, `mounted_vehicle_id = vehicle.owned_vehicle_id`（`"owned_compact_01"`）, `owned_vehicle_id = "owned_compact_01"`, `camera_mode = "ThirdPerson"`, `hp = 100`, `injury_stage = "HEALTHY"`, `regen_accumulator_game_sec = 0.0`。
+    - `vehicle.damage_state`: 全部位 `100.0`、`tire_punctured = [false, false, false, false]`、全灯火 `100.0`。
+    - `economy`: 既存の `balance_yen`・履歴・`recorded_tx_ids` を完全維持。
+    - `clock` / `fuel_state` / `odometer_m` / `trip_m` / `headlights_on` / `handbrake_active`: 完全維持。
+    - `recovery`: `pending_tx = null`。
+- **v2 セーブを旧版（v0.0.8 以前）で読み込む場合**:
+  - 無条件の後方互換は保証しない。旧版 `SaveManager.validate_save_data()`（`ver_int != SAVE_SCHEMA_VERSION`）が `UNSUPPORTED_SCHEMA_VERSION`（`LOAD_ERR_UNSUPPORTED_VERSION`）を返して安全に拒否し、セーブファイルを保護する。
+
+### 6.4 HUD・UI 構成と多言語維持（Phase 9-D / 9-G / 9-H / 9-I）
+- 1280×720 基準レイアウトで既存パネル（左上 `TopInfoPanel`・中央上 `NoticePanel`・左下 `HelpPanel`・右下 `SpeedPanel`）の非重複原則を維持：
+  - **共通表示（`TopInfoPanel` 拡張）**: 日時、所持金（マイナス時は赤系色で `-¥2,500` 表示）、**HP バー/数値＋負傷段階バッジ**、乗車時はライト/ウインカー表示。
+  - **乗車中**: 既存の `SpeedPanel`（速度・RPM・ギア・燃料・PB）＋ **車両損傷警告アイコン/サマリー**（損傷がある部位やパンク時のみ表示）＋ 重傷安全停止警告。
+  - **徒歩中**: `SpeedPanel` を非表示化し、代わりに画面上部中央（`VehicleCompassBar`）に **所有車両の方角・距離** を表示、画面中央下付近に **乗降・インタラクション案内（`InteractionPromptPanel`）** を表示、`HelpPanel` を徒歩操作説明へ切替。
+  - **新規モーダル UI（`MODAL_UI`）**:
+    - 整備工場診断・修理パネル（部位別健全度バー・パンク/灯火故障表示・チェックボックス選択修理/全修理・見積費用/所要時間/修理後残高・実行確認ダイアログ・レッカー呼出ボタン）
+    - 病院・休息パネル（現在 HP・治療費/時間・緊急給油救済/休息選択肢）
+    - 搬送結果モーダル（HP0 復帰時サマリー）
+  - **日英多言語対応**: `Game/assets/i18n/translations.csv`（現在 176 キー）へ新規キーを追加し、`ja` / `en` 両方の翻訳とフォーマットプレースホルダ一致を維持する。

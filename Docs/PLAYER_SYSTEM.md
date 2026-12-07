@@ -1,0 +1,307 @@
+# PLAYER_SYSTEM.md — プレイヤー・乗降・入力・案内システム詳細設計（v0.0.9 / Phase 9-A）
+
+> **位置づけ**: 本書は v0.0.9 に向けたプレイヤー徒歩移動、車両乗降、入力/カメラ/インタラクション制御、車両位置案内（将来マップ対応含む）の詳細設計書です。実装フェーズ（Phase 9-B〜9-D）の正本として参照します。
+>
+> **凡例**: 本書では **【確定要件】**（ユーザー承認済み仕様）、**【実装提案】**（コード調査に基づく設計案）、**【暫定パラメータ】**（調整前提の数値案）、**【未決事項】**（ユーザー判断待ち）、**【将来拡張】**（v0.0.10 以降）、**【今回対象外】** を明示して区別します。
+
+---
+
+## 1. プレイヤーエンティティ設計（Phase 9-B）
+
+### 1.1 【確定要件】基本仕様
+- 車両（`RigidBody3D` / `VehicleController`）と独立したプレイヤーエンティティを構築する。
+- 自由な徒歩移動（歩行・走行の 2 段階）とジャンプを可能とする。
+- 一人称視点・三人称視点の切り替えに対応する。
+- 簡易的な人型 3D モデルを備える（有料素材の無断取得は禁止）。
+- キーボード・マウスおよび Xbox 基準ゲームパッドの両方に対応する。
+- 地形・建物・車両との衝突判定、重力・落下・段差・坂道に対応する。
+- スタミナ・空腹・水分管理は **【今回対象外】** とする。
+
+### 1.2 【実装提案】ノード構成と物理方式の選定
+
+#### CharacterBody3D 採用の評価と選定理由
+| 候補方式 | メリット | デメリット / リスク | 判定 |
+| :--- | :--- | :--- | :--- |
+| **`CharacterBody3D` + `move_and_slide()`** | 坂道角度制限（`floor_max_angle`）、段差スナップ（`floor_snap_length`）、壁ずり、着地状態（`is_on_floor()`）が Godot 標準で安定。運転操作に不要な物理回転や転倒が起きない。 | 車両（`RigidBody3D`）との接触時、一方的に車両を押さない・吹っ飛ばされないよう衝突レイヤーと反力設定の調整が必要。 | **第一候補（採用提案）** |
+| `RigidBody3D` + カプセル | 車両との双方向物理反力を自動計算できる。 | 坂道静止維持・段差昇降・視点回転連動の安定制御コストが高く、転倒や微振動が起きやすい。 | 不採用 |
+
+#### 車両・ワールドとの物理相互作用対策（【実装提案】）
+1. **コリジョンレイヤー設計（`Game/project.godot` の `layer_names/3d_physics` で定義推奨）**:
+   - `Layer 1` (`WorldStatic`): 地面、道路、スロープ、建物、ガードレール、車止め、外周壁。
+   - `Layer 2` (`VehicleBody`): 車両本体（`RigidBody3D`）。`Layer 1 | Layer 2` と衝突。
+   - `Layer 3` (`PlayerBody`): 徒歩プレイヤー（`CharacterBody3D`）。`collision_mask = Layer 1 | Layer 2`（地形・建物・車両のすべてと衝突）。
+   - `Layer 4` (`InteractZone`): 施設・車両のインタラクション検知用 `Area3D`（`monitoring = true`, `monitorable = true`、物理衝突なし）。
+2. **車両を押してしまう問題の防止**:
+   - `CharacterBody3D` の `move_and_slide()` は既定で接触した `RigidBody3D` に運動量を与えないため、徒歩で車体を押して 940 kg の車を動かしてしまう不自然さは起きない。
+   - 逆に、**走行中の車両が徒歩プレイヤーに衝突した場合** は、車両側 `RigidBody3D` には軽微な接触維持、またはプレイヤー側にノックバック＋`AccidentDetector` 経由で人体損傷を適用する（詳細は [DAMAGE_SYSTEM.md](DAMAGE_SYSTEM.md)）。
+   - プレイヤーが車両の屋根・ボンネットに乗った状態で車両が動いた場合、`platform_floor_layers` から `Layer 2` を除外する、あるいは乗車外の車両移動時は滑り落ちる挙動とする（車両上に立ったままワープ移動する不具合を防止）。
+3. **段差・坂道・落下処理**:
+   - `floor_max_angle = deg_to_rad(46.0)`（テストマップの 5.7° 坂道〜急坂に対応）。
+   - `floor_snap_length = 0.20` m（ジャンプ未入力時の坂道下りでの浮き上がり防止）。
+   - `safe_margin = 0.02` m、`max_slides = 4`。
+   - カプセル形状（`CapsuleShape3D`: `radius = 0.28` m, `height = 1.70` m）により、`WheelStop`（高さ `0.16` m）や縁石程度は乗り越え・回避しやすく、車両や建物には引っ掛からないサイズとする。
+
+#### シーン・スクリプト構成（【実装提案】）
+- `Game/scenes/player/player_character.tscn`（ルート: `PlayerController extends CharacterBody3D`）
+  - `BodyCollision` (`CollisionShape3D` / `CapsuleShape3D(r=0.28, h=1.70)`, center `y = 0.85`)
+  - `PlayerVisuals` (`Node3D` / `player_visuals.gd`: 簡易人型メッシュ群。頭部は `Layer 2`、胴・腕・脚は `Layer 1` で分離)
+  - `CameraPivot` (`Node3D` at `(0, 1.56, 0)`)
+    - `FirstPersonCamera` (`Camera3D`, `cull_mask = Layer 1` のみで自頭部非表示, `near = 0.05`, `fov = 74.0`)
+    - `SpringArm3D` (`spring_length = 2.8`, `collision_mask = Layer 1 | Layer 2`, margin `0.2`)
+      - `ThirdPersonCamera` (`Camera3D`, `cull_mask = Layer 1 | Layer 2`, `near = 0.1`, `fov = 70.0`)
+  - `InteractionRay` / `InteractionArea` (`Area3D` / 前方視線レイ併用でインタラクション対象を検知)
+- `Game/scripts/player/player_specs.gd`（`Resource` クラス `PlayerSpecs`）
+- `Game/resources/player/default_player_specs.tres`
+
+### 1.3 【暫定パラメータ】`PlayerSpecs` Resource 初期値案
+| パラメータ | 値（SI / 単位） | 根拠・備考 |
+| :--- | :--- | :--- |
+| `height_m` | `1.70 m` | 確定要件初期案（カプセル全高） |
+| `collision_radius_m` | `0.28 m` | 肩幅・車両脇通り抜け考慮（直径 `0.56 m`） |
+| `eye_height_m` | `1.56 m` | 身長 `1.70 m` に対する目線高さ |
+| `mass_kg` | `65.0 kg` | 確定要件初期案（衝突・落下運動量計算用） |
+| `walk_speed_mps` | `1.25 m/s`（`4.5 km/h`） | 確定要件初期案 |
+| `run_speed_mps` | `3.333 m/s`（`12.0 km/h`） | 確定要件初期案 |
+| `ground_accel_mps2` | `14.0 m/s²` | 応答性と自然な加減速のバランス |
+| `ground_decel_mps2` | `18.0 m/s²` | 停止時のキレ（滑らない操作感） |
+| `air_control_ratio` | `0.25` | 空中の微調整のみ許可 |
+| `jump_height_m` | `0.40 m` | 確定要件初期案（初速 $v_0 = \sqrt{2gh} \approx 2.80\text{ m/s}$） |
+| `gravity_mps2` | `9.8 m/s²` | プロジェクト既定重力と統一 |
+| `max_hp` | `100` | 確定要件初期案 |
+| `mouse_sensitivity` | `0.0022 rad/px` | `SettingsManager` 将来連動余地を残す |
+| `gamepad_look_speed_rad_s` | `2.4 rad/s` | 右スティック視点回転速度 |
+| `pitch_min_deg` / `pitch_max_deg` | `-80.0°` / `+80.0°` | ジンバルロック防止 |
+
+### 1.4 簡易人型 3D モデル方針（【実装提案】）
+- **Phase 9-B では自作プロシージャル簡易人型モデル（`PlayerVisuals`）を採用**:
+  - 既存の `VehicleVisuals` と同じく、スクリプトで `CapsuleMesh` / `BoxMesh` / `SphereMesh` を用いて構築（頭部・バイザー、胴体、左右上腕・前腕、左右大腿・下腿）。
+  - 外部有料アセットの取得は行わず、権利関係を完全に自前（All Rights Reserved）で維持。
+  - 移動速度に応じた簡易歩行/走行スイング（腕・脚の sin 揺動）と、向きの滑らかな補間を実装。
+  - 一人称視点時は頭部・首パーツ（`Layer 2`）を `FirstPersonCamera` の `cull_mask` から除外し、既存の運転席カメラと同一設計で視界遮蔽・セルフクリッピングを防ぐ。
+- **【将来拡張】**: 外部 CC0 / 自作 `.glb` キャラクターモデルへ差し替える場合は `PlayerVisuals` ノード配下のみ置換すればよい構造とする。
+
+---
+
+## 2. カメラ統合設計（Phase 9-B / 9-C）
+
+### 2.1 現状コード調査結果
+- `Game/scripts/player/follow_camera.gd`（`FollowCamera extends Camera3D`）は現在、車両用の `CHASE`（`self`）と `DRIVER`（車両側 `DriverSeatMarker/DriverCameraRig/DriverCamera`）の 2 モードのみを管理し、`_unhandled_input` で `camera_toggle` を直接消費している。
+- `main_test_world.tscn` には `FollowCamera` が直接配置され、`WorldManager` が `follow_camera.set_target_vehicle(vehicle)` でバインドしている。
+
+### 2.2 【実装提案】`CameraCoordinator`（または `FollowCamera` 拡張）による一元切替
+- **既存回帰の維持**: `FollowCamera` の公開 API（`set_target_vehicle`, `toggle_mode`, `set_mode`, `get_mode_name`, `get_active_camera`, `snap_to_target`）と既存テストの期待値（`"Chase"` / `"Driver"`）は壊さない。
+- **カメラ所有権の明確化**:
+  - 乗車中（`DRIVING`）: `FollowCamera` がアクティブ（`CHASE` ↔ `DRIVER`）。`PlayerController` 側の 2 カメラは `current = false`。
+  - 徒歩中（`ON_FOOT`）: `PlayerController` 側の `FirstPersonCamera` ↔ `ThirdPersonCamera` がアクティブ。`FollowCamera` および車両 `DriverCamera` は `current = false`。
+  - 切替キー `camera_toggle`（`C` / `R3`）の入力処理は、各カメラ個別の `_unhandled_input` ではなく **`PlayMode` を管理する上位（`WorldManager` / `GameModeController`）から現在のモード対象へ委譲**し、乗車・徒歩での二重反応を防ぐ。
+- **視点モードの保存**:
+  - 徒歩視点モード（`"FirstPerson"` / `"ThirdPerson"`）は `PlayerController` が保持し、一時的な乗車〜降車を跨いで記憶、さらにセーブデータ（`player.camera_mode`）にも保存する。
+- **マウスキャプチャ制御**:
+  - 徒歩中のマウス視点操作（一人称/三人称）では、ゲームプレイ中のみ `Input.MOUSE_MODE_CAPTURED` を使用し、ポーズ画面・メニュー（給油/病院/整備工場/設定）表示中および乗車中の標準状態（または一時停止時）は即座に `Input.MOUSE_MODE_VISIBLE` へ戻す。
+  - **【未決事項】** 乗車中のカメラを従来どおり固定（マウス非キャプチャ）にするか、マウスフリーlookを許容するか → **v0.0.9 では既存運転感を維持するため「乗車中は従来どおり固定（`MOUSE_MODE_VISIBLE`）、徒歩中のみ `MOUSE_MODE_CAPTURED`」を推奨案として提案**（テスト・実機とも違和感がないか承認確認）。
+
+---
+
+## 3. 乗車・降車システム設計（Phase 9-C）
+
+### 3.1 現状車両の座標・座席配置（調査結果）
+- `compact_car.tscn` および `ChassisSuspensionSpecs`:
+  - 座標系: `+Z = 前方`, `+Y = 上方`, `+X = 左方`。
+  - 全長 `3.70 m`（`LowerBody` 視覚長 `3.95 m`）、全幅 `1.69 m`（半幅 `0.845 m`）、全高 `1.36 m`。
+  - `DriverSeatMarker` は `(-0.36, 1.25, 0.08)`（日本風右ハンドル＝車両 **-X 側が運転席側**）。
+- `PlayableVehicle` が `VehicleController`（新物理 `RigidBody3D`）と `LegacyVehicleControllerV007`（旧物理 `VehicleBody3D`）の共通窓口であり、`WorldManager`・HUD・給油・セーブはすべて `PlayableVehicle` 経由でアクセスしている。
+
+### 3.2 【確定要件】乗降ルール
+1. **降車可能条件**:
+   - 車両が停止している（前後方向＋横方向＋上下を含む静止判定）。
+   - `P` レンジ **または** パーキングブレーキ（PB）作動中である。
+   - 安全な降車位置が存在する。
+   - 給油中・UI 操作中等の排他的な操作中ではない。
+2. **降車時の動作**:
+   - PB を自動作動させる（`vehicle.set_parking_brake_engaged(true)`）。
+   - シフト（`P/R/N/D`）・エンジン状態（`OFF/STARTING/RUNNING`）・灯火状態（ヘッドライト・ウインカー・ハザード）は原則維持する。
+   - 車両へのプレイヤー操作入力を解除し遮断する（アクセル/ブレーキ/ステアをゼロリセットし `set_input_blocked(true)`）。
+   - 安全な位置にプレイヤーを配置する。
+   - 徒歩用カメラ・HUD・入力モードへ切り替える。
+   - **降車後も車両は物理演算を継続し、エンジンが作動していれば燃料を消費し続ける**（`VehicleController` は `PROCESS_MODE_PAUSABLE` のまま稼働）。
+3. **再乗車時の動作**:
+   - **PB を自動解除しない**（降車時または駐車時の PB 状態を維持）。
+   - 車両状態（エンジン・シフト・灯火）を維持する。
+   - 運転可能な健康状態（`PlayerHealthSystem.can_drive()`：`SEVERE` 以上でない＝`HP >= 30`、暫定閾値は [DAMAGE_SYSTEM.md](DAMAGE_SYSTEM.md) 参照）であることを確認する。
+
+### 3.3 【実装提案】`BoardingService` 乗降判定・安全位置探索・失敗時復元
+
+#### 複数車両対応を見据えた関連付け構造
+- `VehicleController` / `LegacyVehicleControllerV007` は既に `owned_vehicle_id: String = "owned_compact_01"` を保持。
+- `PlayableVehicle` に `get_owned_vehicle_id() -> String` および車両乗降アンカー取得 API（`get_exit_candidate_transforms()`）を追加。
+- `WorldManager`（または `VehicleRegistry`）は `vehicle_id -> PlayableVehicle` マップを管理し、プレイヤー状態は `mounted_vehicle_id: String`（徒歩時は `""`）と `owned_vehicle_id: String`（所有車両 ID `"owned_compact_01"`）を分離して保持する。
+
+#### 停止判定・姿勢・車両損傷条件の詳細（確認事項への回答）
+- **停止判定（前後＋横＋上下）**:
+  - `vehicle.is_stationary()`（既存の静止保持判定またはヒステリシス） **かつ** `vehicle.get_horizontal_speed_mps() < 0.30` **かつ** `absf(vehicle.body.linear_velocity.y) < 0.50` **かつ** `vehicle.body.angular_velocity.length() < 0.35 rad/s`。
+  - 既存の `VehicleController.get_horizontal_speed_mps()` は `Vector2(linear_velocity.x, linear_velocity.z).length()` であり前後・横の双方を含んでいる。さらに角速度・鉛直速度を加えることで回転中・落下中の誤降車を防止。
+- **P レンジ / PB 条件**:
+  - `vehicle.get_shift_position_name() == "P" or vehicle.is_parking_brake_indicator_on()`。
+- **横転・空中・車両損傷時の条件**:
+  - **空中**: 接地輪数 `vehicle.get_grounded_wheel_count() == 0` かつ `absf(linear_velocity.y) >= 0.50`（落下中）は降車不可。ただし、岩や車止めに乗り上げて傾き静止している状態（速度ゼロ）は脱出可能とするため、姿勢チェックと地面レイキャストで判定する。
+  - **横転時（`vehicle.is_rolled_over()` / `up_alignment < 0.5`）**: 横転して動かなくなった場合に車内に閉じ込められて進行不能にならないよう、**静止かつ周囲の地面上に安全な着地候補点がある場合のみ「緊急降車（横転脱出）」を許可**し、車両の水平ローカルではなくワールド水平（`Vector3.UP` 基準）で運転席側/反対側/後方に着地候補を算出する。
+  - **車両損傷時**: 車両が故障・走行不能（`0%`）であっても停止していれば**降車可能**とする（むしろ整備工場・病院へ徒歩移動・レッカー手配するために降車が必須）。
+
+#### 安全な降車位置の探索アルゴリズム（優先順位と検査項目）
+`compact_car`（幅 `1.69 m`、全長 `3.95 m`、RHD 運転席 `-X`）およびプレイヤーカプセル（`r = 0.28 m`, `h = 1.70 m`）に基づく候補オフセット（車両中心からのワールド水平投影距離）：
+1. **運転席側（右側: `-X`）**: 横オフセット `1.45 m`（`0.845 + 0.28 + 0.325`）、前後 `z = +0.08 m`
+2. **助手席側（左側: `+X`）**: 横オフセット `1.45 m`、前後 `z = +0.08 m`
+3. **車両後方（`-Z`）**: 前後オフセット `-2.60 m`（`1.975 + 0.28 + 0.345`）、横 `x = 0.0 m`
+4. **車両前方（`+Z`）**: 前後オフセット `+2.60 m`、横 `x = 0.0 m`
+5. **緊急オフセット（上記 4 箇所が壁等で塞がれた場合のフォールバック）**: 運転席側・助手席側・後方の斜め方向（±45° 距離 `2.0〜2.8 m`）を予備探索。
+
+各候補地点での安全検査（すべてパスした最初の候補を採用）：
+1. **地面検出**: `(cand_x, vehicle_y + 1.8, cand_z)` から下向き `4.5 m` レイキャスト（`Layer 1` 対象、車両除外）。ヒット無し（崖外等）は却下。
+2. **傾斜・段差確認**: 地面法線と `Vector3.UP` の角度 `<= 45.0°`、かつ地面高さと車両基準地面高さの差 `<= 1.2 m`。
+3. **障害物・頭上空間確認**: 着地位置 `hit_pos + Vector3(0, 0.87, 0)`（浮上余裕 `0.02 m`）に `CapsuleShape3D(r=0.30, h=1.70)` で `PhysicsDirectSpaceState3D.intersect_shape()`（`Layer 1 | Layer 2` 検査、プレイヤー自身除外）を実行し、ヒット 0 件（壁・建物・車両・低天井との干渉なし）を確認。
+4. **車両向きへの視線**: プレイヤー初期向き（yaw）は車両側面に正対、または車両と同じ前方向きに設定。
+
+#### 失敗時復元・入力持ち越し/二重処理防止
+- **トランザクション型状態遷移**:
+  1. 事前条件をすべて検証し、安全な着地座標 `exit_xform` を確定させてから状態を切り替える（**検証中に車両・プレイヤー・カメラ・入力状態を一切変更しない**）。検証失敗時は即座に理由フィードバックキー（例: `FEEDBACK_EXIT_NEED_STOP`, `FEEDBACK_EXIT_NEED_PARK_OR_PB`, `FEEDBACK_EXIT_BLOCKED`）を返して何もしない。
+  2. 確定後のコミット手順:
+     - 車両側: `set_parking_brake_engaged(true)` → `set_input_blocked(true)`（入力・キーボードスロットル即時ゼロ化）
+     - プレイヤー側: `global_transform = exit_xform`, `velocity = Vector3.ZERO`, ツリー有効化・コリジョン有効化
+     - 入力・モード側: `InputModeManager.transition_to(ON_FOOT)` + **`0.15 s`（または当該アクション解放まで）の乗降クールダウン & アクション抑止フラグ**を設定し、降車キーの連続押下による即再乗車やジャンプ等の誤爆を完全に防ぐ。
+     - カメラ・HUD 側: カメラ切替 → HUD を徒歩モードへ切替。
+- **再乗車時のチェックと状態遷移**:
+  1. 車両の乗車可能距離内（車体表面から `<= 2.2 m`、または `VehicleInteractZone` 重複内）にいるか確認。
+  2. モーダル UI・給油・搬送中ではないか確認。
+  3. 健康状態確認: `PlayerHealthSystem.can_drive()` が `false`（重傷 `SEVERE` / 行動不能）なら乗車を拒否し、`FEEDBACK_CANNOT_DRIVE_SEVERE` を通知（**【未決事項】** 重傷時に「運転席に座って休憩・車内で休む」等を許可するなら別途仕様化するが、v0.0.9 では要件「重傷時は運転できない」に従い再乗車自体を拒否またはエンジン/シフト不可とする設計を整理。再乗車自体を拒否する方が誤解がないため推奨）。
+  4. 乗車確定時: プレイヤーの速度ゼロ化＆非表示/ツリー衝突無効化 → 車両 `set_input_blocked(false)`（PB・シフト・エンジン・灯火は維持）→ カメラを `FollowCamera` へ復帰 → HUD を乗車モードへ切替 → アクション解放ガード適用。
+
+---
+
+## 4. 入力・操作モード・インタラクション基盤設計（Phase 9-C / 9-D）
+
+### 4.1 既存 `InputMap` 競合調査（`Game/project.godot` 実コードベース）
+既存の `Game/project.godot` には以下のアクションが定義されている：
+- `ui_accept` (`Enter`, `Space` [32], `Pad A` [0])
+- `ui_cancel` (`Esc`, `Pad B` [1])
+- `drive_throttle` (`W`, `↑`, `RT` [axis 5])
+- `drive_brake` (`S`, `↓`, `LT` [axis 4])
+- `drive_steer_left` (`A`, `←`, `LS Left` [axis 0 -])
+- `drive_steer_right` (`D`, `→`, `LS Right` [axis 0 +])
+- `drive_handbrake` (`Space` [32], `Pad X` [2])
+- `shift_towards_p` / `shift_towards_d` (`Q` / `E`, `LB` / `RB` [9/10])
+- `engine_toggle` (`I`, `Pad Y` [3])
+- `camera_toggle` (`C`, `Pad R3` [8])
+- `vehicle_reset` (`R`)
+- `game_pause` (`Esc`, `Pad Menu/Start` [6])
+- `refuel_menu` (`F`, `Pad A` [0])
+- `ui_cancel_action` (`Pad B` [1])
+- `headlight_toggle` (`L`, `D-Pad Up` [11])
+- `blinker_left` / `blinker_right` / `hazard_toggle` (`Z` / `X` / `H`, `D-Pad L/R/D` [13/14/12])
+- `hud_debug_toggle` (`F3`)
+
+**重大な競合の発見**:
+1. **`Space` / `Pad X`**: 乗車中は `drive_handbrake`、徒歩中は候補 `walk_jump`（ジャンプ）。さらに `Space` は Godot 標準の `ui_accept` にも割り当て済み。
+2. **`F` / `Pad A`**: 乗車中（給油所内）は `refuel_menu`、徒歩中は候補 `interact`（インタラクション）。さらに `Pad A` は `ui_accept` とも重複。
+3. **`G` / `Pad B`**: `G` キーは未割当で安全だが、**`Pad B`（button 1）は既存の `ui_cancel` / `ui_cancel_action` と重複**する！
+   - 給油パネル・設定画面・病院/修理画面・ポーズ画面が開いているときに `Pad B` を押すと、UI を閉じる操作になるべきで、絶対に「乗降（降車）」が同時発動してはならない。
+   - **また、ゲームパッドの L3 (`button 7`)・R3 (`button 8`) のボタンインデックス確認**: `project.godot` では `camera_toggle` が `button_index: 8`（Godot `JOY_BUTTON_RIGHT_STICK = 8`）に設定済み。`L3`（走る）は `JOY_BUTTON_LEFT_STICK = 7` となる。
+
+### 4.2 【実装提案】操作モード一元管理（`InputModeManager` / `PlayMode`）
+
+コンテキスト依存の入力遮断とアクション定義を整理する：
+
+```text
+PlayMode:
+  DRIVING        # 乗車運転中（車両入力有効、徒歩入力無効、G/Bで降車判定）
+  ON_FOOT        # 徒歩移動中（徒歩入力有効、車両入力無効、G/Bで乗車、F/Aでインタラクション）
+  MODAL_UI       # 給油・病院・整備工場・休息・確認ダイアログ表示中（UIフォーカス操作のみ有効、乗降・走行・徒歩すべて無効）
+  PAUSED         # ポーズ・設定画面（get_tree().paused = true、Esc/Menu/Bで閉じるのみ）
+  INCAPACITATED  # HP0搬送演出中（全操作無効）
+```
+
+#### 新規追加 `InputMap` アクション（既存アクションは無変更で維持）
+| アクション名 | キーボード | ゲームパッド | 有効モード | 備考 |
+| :--- | :--- | :--- | :--- | :--- |
+| `walk_forward` / `walk_back` / `walk_left` / `walk_right` | `W` / `S` / `A` / `D`（矢印併記可） | `Left Stick` (dz `0.15`) | `ON_FOOT` のみ | `drive_*` とは別アクションとして定義し、入力読み取り自体をモードで分離 |
+| `walk_sprint` | `Shift` (`KEY_SHIFT`) | `L3` (`button 7`) | `ON_FOOT` のみ | トグルではなくホールド優先（将来設定でトグル切替可） |
+| `walk_jump` | `Space` (`KEY_SPACE`) | `X` (`button 2`) | `ON_FOOT` のみ | `allow_echo = false` |
+| `vehicle_enter_exit` | `G` (`KEY_G`) | `B` (`button 1`) | `DRIVING` / `ON_FOOT` のみ | `MODAL_UI` / `PAUSED` では **絶対無効**。イベント消費時は `set_input_as_handled()` + 0.15s クールダウン |
+| `interact` | `F` (`KEY_F`) | `A` (`button 0`) | `ON_FOOT`（および既存の車内給油は `refuel_menu` と協調） | 乗車中ガソリンスタンド内は既存どおり `refuel_menu` として動作 |
+| `camera_toggle`（既存流用） | `C` | `R3` (`button 8`) | `DRIVING` / `ON_FOOT` | 現在のモードのカメラのみ切替 |
+| `game_pause`（既存流用） | `Esc` | `Menu` (`button 6`) | `DRIVING` / `ON_FOOT` / `PAUSED` | `MODAL_UI` 中はまずモーダルを閉じるか仕様統一 |
+
+#### 入力持ち越し・二重処理防止ルール
+1. **`_unhandled_input` の優先順位統一**:
+   - `WorldManager`（または `GameModeController`）が `MODAL_UI` と `PAUSED` の優先ゲートを一元制御し、`MODAL_UI` 中に `ui_cancel` / `ui_cancel_action` が押されたらモーダル閉鎖で `get_viewport().set_input_as_handled()` を呼び、**背後の `vehicle_enter_exit`（Pad B）へ絶対に貫通させない**。
+2. **モード遷移時のアクション消費ガード**:
+   - 乗降直後は `vehicle_enter_exit` が離されるまで（または `0.18 s`）再乗降をロック。
+   - 乗車直後は `walk_jump`（Space）の残留で `drive_handbrake` が誤作動しないよう、`allow_echo = false` と遷移直後 `0.15 s` のトグル抑止（またはキー解放待ち）を適用。
+3. **車内給油の維持**:
+   - 確定要件どおり、既存の車内給油方式（乗車中にスタンド枠内で `F` / `A`）をそのまま維持する。徒歩で給油スタンドに近づいた場合は案内のみ（例：「車に乗ったまま給油エリアで F/A」または将来対応表示）とし、仕様混乱を防ぐ。
+
+### 4.3 【実装提案】汎用インタラクション基盤（Phase 9-D）
+将来施設（店舗・宿泊・病院・整備工場・給油機/充電器・仕事受付・配送荷物）を統一的に扱える契約を設計する。
+
+- **インタラクション対象クラス `InteractableTarget`（`Area3D` ベースのコンポーネント、またはノードメタ/グループ `"interactable"` 規約）**:
+  - プロパティ:
+    - `target_id: String`
+    - `target_type: String`（`"vehicle"`, `"hospital"`, `"repair_shop"`, `"rest_spot"`, `"fuel_station"`, `"store"`, `"inn"`, `"job_desk"`, `"cargo"`）
+    - `display_name_key: String`
+    - `prompt_action_key: String`（例: `"PROMPT_INTERACT_HOSPITAL"`, `"PROMPT_BOARD_VEHICLE"`）
+    - `priority: int`（複数重なり時の優先度）
+    - `max_distance_m: float = 3.0`
+    - `enabled: bool = true`
+  - メソッド / シグナル契約:
+    - `can_interact(actor: Node) -> Dictionary`（`{"ok": bool, "reason_key": String}`）
+    - `get_prompt_info(actor: Node) -> Dictionary`（`{"title_key": String, "hint_key": String, "available": bool}`）
+    - `execute_interact(actor: Node) -> Dictionary`（または `interacted(actor)` シグナル）
+- **プレイヤー側検知 `InteractionScanner`（`PlayerController` 配下）**:
+  - 徒歩時のみ動作し、プレイヤー前方視線＋近接球（半径 `2.8 m`）から `Layer 4` 対象を収集。
+  - 距離・視線内積・`priority` で最適 1 件のみをフォーカス対象（`focused_target`）として選定し、HUD にインタラクションプロンプトを表示する。
+  - 自動車（`VehicleController` / `LegacyVehicleControllerV007`）には近接検知用 `VehicleInteractZone`（または距離＋バウンディングボックス判定）を持たせ、車両周辺では `F/A` または `G/B` での乗車導線を明確化する（**【実装提案】** 乗降専用キー `G/B` を車両乗車の主操作としつつ、車両近接時は HUD に `[G / B] 乗車` を表示。`F/A` を施設・荷物等と分離することで誤爆を防ぐ）。
+
+---
+
+## 5. 車両位置案内・将来マップ対応インターフェース（Phase 9-D）
+
+### 5.1 【確定要件】
+- 徒歩中は所有車両の方向と距離を HUD で案内する。
+- 今回は本格的なミニマップを実装しない。
+- 将来的にミニマップ・全体マップ上へ「プレイヤー」「所有車両」「店舗」「病院」「整備工場」「ガソリンスタンド」「充電施設」「仕事・配送先」を表示できる共通位置情報取得インターフェースを設ける。
+- HUD と車両実体を過度に密結合させない。車両の移動・搬送・ロード後も位置案内が正しく更新される。
+
+### 5.2 【実装提案】`WorldLocatorService`（共通 POI インターフェース）
+`WorldManager` が保持・管理する純粋参照サービス（`RefCounted`）として定義する：
+
+```gdscript
+enum PoiCategory {
+    PLAYER,
+    OWNED_VEHICLE,
+    FUEL_STATION,
+    EV_CHARGER,
+    HOSPITAL,
+    REPAIR_SHOP,
+    STORE,
+    INN,
+    JOB_DESK,
+    DELIVERY_TARGET,
+}
+```
+
+- **登録 API**:
+  - `register_poi_provider(poi_id: String, category: PoiCategory, label_key: String, getter: Callable, active_getter: Callable = Callable())`
+  - もしくは対象 `Node3D` の弱参照 `weakref(node)` を登録し、破棄時自動除外。
+  - 車両のレッカー搬送、HP0 搬送、ロード、新旧物理切替のどれが起きても、`WorldLocatorService` は常に最新ノード位置（`owned_vehicle_id` 紐付けの現在座標）を返すためズレが生じない。
+- **クエリ API（HUD / 将来ミニマップ共通）**:
+  - `get_all_pois() -> Array[Dictionary]`（`{"id", "category", "label_key", "world_position", "yaw_rad", "visible_on_map"}`）
+  - `get_pois_by_category(category: PoiCategory) -> Array[Dictionary]`
+  - `get_bearing_and_distance_to(from_pos: Vector3, from_forward: Vector3, poi_id: String) -> Dictionary`:
+    - `found: bool`
+    - `distance_m: float`
+    - `world_pos: Vector3`
+    - `relative_angle_rad: float`（プレイヤー視線正面が `0`、右が `+`、左が `-`、`atan2` で算出）
+    - `compass_dir_key: String`（8 方位または矢印記号用キー）
+- **徒歩中 HUD 表示**:
+  - 画面上部中央（`NoticePanel` 下方または専用コンパクトバー、既存 `1280×720` レイアウト非干渉位置）に所有車両の方向矢印（例: `↖ / ↑ / ↗ / → ...` または回転矢印＋相対方位）と距離（例: `所有車両: 42 m ↗`）をリアルタイム表示。
+  - 乗車中は非表示とする。
+  - HUD 自体は `WorldLocatorService` のみを参照し、`VehicleController` の内部ノードへ直接触れない。
