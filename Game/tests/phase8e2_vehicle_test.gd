@@ -7,6 +7,7 @@ var car: Variant
 var road := StaticBody3D.new()
 var legacy := false
 var failures := 0
+var checks := 0
 
 
 func _init() -> void:
@@ -14,6 +15,7 @@ func _init() -> void:
 
 
 func check(value: bool, label: String) -> void:
+	checks += 1
 	if not value:
 		failures += 1
 		printerr("[FAIL] ", label)
@@ -319,7 +321,11 @@ func hold(grade: float, mask: int, engine: bool, pedal: float) -> void:
 		if tick > 1800:
 			max_held_motion = maxf(max_held_motion, horizontal(car.position).distance_to(mid))
 	var overloaded := rear_slipped and peak_demand_ratio > 1
-	if not overloaded:
+	var expect_slide := mask == 2 and engine and pedal == 0.8
+	check(overloaded == expect_slide, "rear traction capacity %s" % str([grade, mask, engine, pedal]))
+	if expect_slide:
+		check(points[-1][0] > 0.1 and absf(car.get_tire_telemetry(2).angular_velocity_rad_s) < 0.01, "locked rear wheel slides")
+	else:
 		check(peak10 <= 0.02 and peak30 <= 0.03 and max_held_motion <= 0.002, "hold %s" % str([grade, mask, engine, pedal, points]))
 	var axles := []
 	for i in [0, 2]:
@@ -374,5 +380,5 @@ func run() -> void:
 				await cruise(target)
 			await hill_consumption()
 			await fuel_tests()
-	print("E2 failures=", failures)
+	print("E2 failures=", failures, " checks=", checks)
 	quit(int(failures > 0))
