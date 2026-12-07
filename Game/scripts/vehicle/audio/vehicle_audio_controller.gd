@@ -66,14 +66,32 @@ func setup_audio(vehicle_specs: VehicleSpecs) -> void:
 
 	_player = AudioStreamPlayer.new()
 	_player.name = "ProceduralVehicleAudio"
+	_player.volume_db = -3.0
+	add_child(_player)
+	_start_playback()
+
+
+func _ready() -> void:
+	# Re-entering the tree after removal restores playback on the same player.
+	if _is_initialized:
+		_start_playback()
+
+
+func _start_playback() -> void:
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = MIX_RATE
 	gen.buffer_length = BUFFER_LENGTH_SEC
 	_player.stream = gen
-	_player.volume_db = -3.0
-	add_child(_player)
 	_player.play()
 	_playback = _player.get_stream_playback() as AudioStreamGeneratorPlayback
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_player):
+		_player.stop()
+		_player.stream = null
+	_playback = null
+	request_ready()
 
 
 func apply_volume_settings(master_pct: int, engine_pct: int, road_pct: int, wind_pct: int) -> void:
