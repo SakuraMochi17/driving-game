@@ -54,22 +54,30 @@
 - `Game/resources/player/default_player_specs.tres`
 
 ### 1.3 【暫定パラメータ】`PlayerSpecs` Resource 初期値案
+※ `mass_kg = 65.0` は将来の事故・衝突運動量計算用の基準値であり、`CharacterBody3D` の剛体質量（車両を押す物理質量）としては使用しない。
+
 | パラメータ | 値（SI / 単位） | 根拠・備考 |
 | :--- | :--- | :--- |
 | `height_m` | `1.70 m` | 確定要件初期案（カプセル全高） |
 | `collision_radius_m` | `0.28 m` | 肩幅・車両脇通り抜け考慮（直径 `0.56 m`） |
 | `eye_height_m` | `1.56 m` | 身長 `1.70 m` に対する目線高さ |
-| `mass_kg` | `65.0 kg` | 確定要件初期案（衝突・落下運動量計算用） |
+| `mass_kg` | `65.0 kg` | 確定要件初期案（将来の事故・衝突計算用基準値、物理剛体質量ではない） |
 | `walk_speed_mps` | `1.25 m/s`（`4.5 km/h`） | 確定要件初期案 |
 | `run_speed_mps` | `3.333 m/s`（`12.0 km/h`） | 確定要件初期案 |
 | `ground_accel_mps2` | `14.0 m/s²` | 応答性と自然な加減速のバランス |
-| `ground_decel_mps2` | `18.0 m/s²` | 停止時のキレ（滑らない操作感） |
+| `ground_decel_mps2` | `20.0 m/s²` | 停止時のキレ（不自然な滑りを防止） |
 | `air_control_ratio` | `0.25` | 空中の微調整のみ許可 |
 | `jump_height_m` | `0.40 m` | 確定要件初期案（初速 $v_0 = \sqrt{2gh} \approx 2.80\text{ m/s}$） |
 | `gravity_mps2` | `9.8 m/s²` | プロジェクト既定重力と統一 |
+| `max_floor_angle_deg` | `46.0°` | 最大歩行可能斜度（テスト坂道 5.7°〜急坂対応） |
+| `floor_snap_length_m` | `0.20 m` | 下り坂の浮き上がり防止＋微小段差対応 |
 | `max_hp` | `100` | 確定要件初期案 |
+| `third_person_distance_m` | `2.8 m` | 三人称カメラ標準距離（`SpringArm3D`） |
+| `third_person_height_m` | `1.56 m` | `CameraPivot` 基準高さ |
 | `mouse_sensitivity` | `0.0022 rad/px` | `SettingsManager` 将来連動余地を残す |
 | `gamepad_look_speed_rad_s` | `2.4 rad/s` | 右スティック視点回転速度 |
+| `look_stick_deadzone` | `0.15` | 右スティックドリフト対策デッドゾーン |
+| `move_stick_deadzone` | `0.15` | 左スティックドリフト対策デッドゾーン |
 | `pitch_min_deg` / `pitch_max_deg` | `-80.0°` / `+80.0°` | ジンバルロック防止 |
 
 ### 1.4 簡易人型 3D モデル方針（【実装提案】）
@@ -96,9 +104,10 @@
   - 切替キー `camera_toggle`（`C` / `R3`）の入力処理は、各カメラ個別の `_unhandled_input` ではなく **`PlayMode` を管理する上位（`WorldManager` / `GameModeController`）から現在のモード対象へ委譲**し、乗車・徒歩での二重反応を防ぐ。
 - **視点モードの保存**:
   - 徒歩視点モード（`"FirstPerson"` / `"ThirdPerson"`）は `PlayerController` が保持し、一時的な乗車〜降車を跨いで記憶、さらにセーブデータ（`player.camera_mode`）にも保存する。
-- **マウスキャプチャ制御**:
-  - 徒歩中のマウス視点操作（一人称/三人称）では、ゲームプレイ中のみ `Input.MOUSE_MODE_CAPTURED` を使用し、ポーズ画面・メニュー（給油/病院/整備工場/設定）表示中および乗車中の標準状態（または一時停止時）は即座に `Input.MOUSE_MODE_VISIBLE` へ戻す。
-  - **【未決事項】** 乗車中のカメラを従来どおり固定（マウス非キャプチャ）にするか、マウスフリーlookを許容するか → **v0.0.9 では既存運転感を維持するため「乗車中は従来どおり固定（`MOUSE_MODE_VISIBLE`）、徒歩中のみ `MOUSE_MODE_CAPTURED`」を推奨案として提案**（テスト・実機とも違和感がないか承認確認）。
+- **マウスキャプチャ制御と乗車中見回し方針（【確定仕様】Phase 9-B 基盤 + Phase 9-C 車両統合）**:
+  - **徒歩中だけでなく、乗車中もマウスおよびゲームパッド右スティックで自由に見回せるようにする**（既存の追従カメラ・運転席カメラの基本追従・固定構造は維持しつつ、見回しオフセット/オービットを加える方式を Phase 9-C で統合する）。
+  - Phase 9-B では、マウス相対移動・右スティック（デッドゾーン＋再スケーリング）から角度デルタを算出する軽量な視点入力処理（`PlayerLookInput` 等）を用意し、UI 操作中（`MODAL_UI`）・ポーズ中（`PAUSED`）は視点入力停止＋`Input.MOUSE_MODE_VISIBLE` 復帰を保証する。
+  - `ON_FOOT`（および Phase 9-C 以降の `DRIVING` 見回し有効時）は `Input.MOUSE_MODE_CAPTURED` を使用し（ヘッドレス環境やテスト時はウィンドウ制約を考慮して安全動作）、UI・ポーズ突入時は即座に `MOUSE_MODE_VISIBLE` へ戻す。
 
 ---
 
@@ -277,6 +286,7 @@ PlayMode:
 enum PoiCategory {
     PLAYER,
     OWNED_VEHICLE,
+    HOME,
     FUEL_STATION,
     EV_CHARGER,
     HOSPITAL,

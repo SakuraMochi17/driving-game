@@ -185,7 +185,7 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
   - HP 0 発生: 即時 `PlayMode = INCAPACITATED` → 入力停止 → 搬送・課金・時間経過・HP100 回復・オートセーブ → 結果画面（`MODAL_UI`）→ 確認後 `ON_FOOT`（病院前）。
   - ポーズ（`Esc / Menu`）: `get_tree().paused = true` により `PlayerVehicle`・`PlayerCharacter`・`GameClock`・`FuelStation`・`DayNightController` がすべて停止し、`GameClock` 連動の自然回復も停止する。
 
-### 6.3 セーブスキーマ v2・旧版互換性方針（Phase 9-J）
+### 6.3 セーブスキーマ v2・旧版互換性方針（Phase 9-K）
 
 #### スキーマバージョンとトップレベル構成
 - `SAVE_SCHEMA_VERSION = 2`（v0.0.6〜v0.0.8 は `1`）、`GAME_VERSION = "0.0.9"`。
@@ -252,6 +252,15 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
   "recovery": {
     "pending_tx": null
   },
+  "home": {
+    "home_id": "home_kaze_01",
+    "player_spawn": { "x": -22.0, "y": 0.02, "z": -30.0, "yaw_rad": 0.0 },
+    "vehicle_park": { "x": -24.0, "y": 0.015, "z": -30.0, "yaw_rad": 0.0 }
+  },
+  "delivery": {
+    "active_job": null,
+    "completed_job_ids": []
+  },
   "extensions": {}
 }
 ```
@@ -262,7 +271,7 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
   - `MODAL_UI`・給油中・決済中・`INCAPACITATED`・`pending_tx != null` は拒否。
   - `DRIVING` 時: 車両停止中（`< 0.3 m/s`）のみ許可（従来維持）。
   - `ON_FOOT` 時: プレイヤーが接地（`is_on_floor()`）かつ移動停止（速度 `< 0.5 m/s`）かつ所有車両も静止または安全保持中（あるいは車両は独立して現在座標を保存）であれば許可。ロード時は **プレイヤー位置と車両位置を独立して復元** する（徒歩中に保存したら徒歩状態のまま復元）。
-  - 乗車中ロード時の **P レンジ・エンジン OFF 原則は維持**。徒歩中ロード時も車両は安全のため **エンジン OFF・P レンジ・PB 状態は保存値（既定 true）** で復元する（**【未決事項】** 徒歩セーブで車両エンジンが ON だった場合も安全ロード方針に従い OFF 復元で統一するか）。
+  - 乗車中ロード時の **P レンジ・エンジン OFF 原則は維持**。徒歩中ロード時も車両は安全のため **エンジン OFF・P レンジ・PB 状態は保存値（既定 true）** で復元する。通常の休息・治療による時間スキップ時も所有車両のエンジン停止を条件とし、緊急搬送時は自動停止とする。
 
 #### 旧版（v0.0.6〜v0.0.8 / `schema_version = 1`）移行と非前方互換
 - **v1 → v2 自動移行（`SaveManager.validate_save_data()` 内マイグレータ）**:
@@ -275,7 +284,7 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
 - **v2 セーブを旧版（v0.0.8 以前）で読み込む場合**:
   - 無条件の後方互換は保証しない。旧版 `SaveManager.validate_save_data()`（`ver_int != SAVE_SCHEMA_VERSION`）が `UNSUPPORTED_SCHEMA_VERSION`（`LOAD_ERR_UNSUPPORTED_VERSION`）を返して安全に拒否し、セーブファイルを保護する。
 
-### 6.4 HUD・UI 構成と多言語維持（Phase 9-D / 9-G / 9-H / 9-I）
+### 6.4 HUD・UI 構成と多言語維持（Phase 9-D / 9-G / 9-H / 9-I / 9-J）
 - 1280×720 基準レイアウトで既存パネル（左上 `TopInfoPanel`・中央上 `NoticePanel`・左下 `HelpPanel`・右下 `SpeedPanel`）の非重複原則を維持：
   - **共通表示（`TopInfoPanel` 拡張）**: 日時、所持金（マイナス時は赤系色で `-¥2,500` 表示）、**HP バー/数値＋負傷段階バッジ**、乗車時はライト/ウインカー表示。
   - **乗車中**: 既存の `SpeedPanel`（速度・RPM・ギア・燃料・PB）＋ **車両損傷警告アイコン/サマリー**（損傷がある部位やパンク時のみ表示）＋ 重傷安全停止警告。
