@@ -181,11 +181,11 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
 - **モード遷移**:
   - 初期起動（新規ゲーム）: `DRIVING`（`P` レンジ・エンジン OFF・HP 100・車両健全度 100%・`PlayerCharacter` は非表示・非衝突・`PROCESS_MODE_DISABLED` で待機）。
   - 乗車中 `G / B`（条件成立）: `BoardingService.try_exit_vehicle()` → PB 自動 ON → 車両入力遮断 → プレイヤー安全位置配置 → `PlayMode = ON_FOOT` → 徒歩カメラ・徒歩 HUD（`SpeedPanel` 非表示・`HelpPanel` 徒歩説明切替）へ切替。
-  - 徒歩中 `G / B`（車両近接 2.0 m 以内＆遮蔽なし＆`can_drive()`）: `BoardingService.try_board_vehicle()` → プレイヤー非表示/無効化 → 車両入力解放（PB 維持・乗車直後入力持ち越しガード付き）→ `PlayMode = DRIVING` → `FollowCamera`・運転 HUD へ切替（Phase 9-C 暫定: v1 セーブで徒歩保存時は車両・経済・時計を保存し、ロード時は安全に乗車済み `DRIVING` 状態へ復帰、Phase 9-K で v2 徒歩位置復元に拡張）。
+  - 徒歩中 `G / B`（車両近接 2.0 m 以内＆遮蔽なし＆`can_drive()`）: `BoardingService.try_board_vehicle()` → プレイヤー非表示/無効化 → 車両入力解放（PB 維持・乗車直後入力持ち越しガード付き）→ `PlayMode = DRIVING` → `FollowCamera`・運転 HUD へ切替（Phase 9-C 暫定: v1 セーブで徒歩保存時は車両・経済・時計を保存し、ロード時は安全に乗車済み `DRIVING` 状態へ復帰、Phase 9-G で v2 徒歩位置復元に拡張）。
   - HP 0 発生: 即時 `PlayMode = INCAPACITATED` → 入力停止 → 搬送・課金・時間経過・HP100 回復・オートセーブ → 結果画面（`MODAL_UI`）→ 確認後 `ON_FOOT`（病院前）。
   - ポーズ（`Esc / Menu`）: `get_tree().paused = true` により `PlayerVehicle`・`PlayerCharacter`・`GameClock`・`FuelStation`・`DayNightController` がすべて停止し、`GameClock` 連動の自然回復も停止する。
 
-### 6.3 セーブスキーマ v2・旧版互換性方針（Phase 9-K）
+### 6.3 セーブスキーマ v2・旧版互換性方針（Phase 9-G）
 
 #### スキーマバージョンとトップレベル構成
 - `SAVE_SCHEMA_VERSION = 2`（v0.0.6〜v0.0.8 は `1`）、`GAME_VERSION = "0.0.9"`。
@@ -284,7 +284,7 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
 - **v2 セーブを旧版（v0.0.8 以前）で読み込む場合**:
   - 無条件の後方互換は保証しない。旧版 `SaveManager.validate_save_data()`（`ver_int != SAVE_SCHEMA_VERSION`）が `UNSUPPORTED_SCHEMA_VERSION`（`LOAD_ERR_UNSUPPORTED_VERSION`）を返して安全に拒否し、セーブファイルを保護する。
 
-### 6.4 HUD・UI 構成と多言語維持（Phase 9-D / 9-G / 9-H / 9-I / 9-J）
+### 6.4 HUD・UI 構成と多言語維持（Phase 9-D / 9-E / 9-F）
 - 1280×720 基準レイアウトで既存パネル（左上 `TopInfoPanel`・中央上 `NoticePanel`・左下 `HelpPanel`・右下 `SpeedPanel`）の非重複原則を維持：
   - **共通表示（`TopInfoPanel` 拡張）**: 日時、所持金（マイナス時は赤系色で `-¥2,500` 表示）、**HP バー/数値＋負傷段階バッジ**、乗車時はライト/ウインカー表示。
   - **乗車中**: 既存の `SpeedPanel`（速度・RPM・ギア・燃料・PB）＋ **車両損傷警告アイコン/サマリー**（損傷がある部位やパンク時のみ表示）＋ 重傷安全停止警告。

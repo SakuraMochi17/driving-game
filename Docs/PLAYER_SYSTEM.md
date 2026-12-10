@@ -275,6 +275,12 @@ PlayMode:
     - **`FollowCamera` (`Game/scripts/player/follow_camera.gd`)**: `PlayerLookInput` を共有し、`DRIVER`（`DriverCameraRig` 回転・左右 `±105°`・上下 `-35°〜+45°`・自動復帰なし）と `CHASE`（360° オービット・`-15°〜+45°`・障害物レイキャスト短縮＋地面クリアランス確保・2 秒無操作後の自動復帰、`V`/中ボタン `camera_recenter` で正面復帰）を実装。
     - **`WorldManager` / `InputModeManager` / `DrivingHud`**: `DRIVING` / `ON_FOOT` の両方でマウスキャプチャを有効化、`PAUSED` / `MODAL_UI` 退出時の `Pad B` / 長押し誤連鎖ガード・乗車直後アクセル/PB 持ち越しガードを適用、`ON_FOOT` 中は `R`（`vehicle_reset`）と車内給油（`F`）を無効化。UI バージョン表記は `AppVersion`（`Game/project.godot` の `config/version` 参照、`v0.0.9-dev`）で一元管理し、`user://` 保存先互換維持のため `config/name="driving-game (v0.0.7)"` は不変維持。
 
+#### 【Phase 9-D 実装済】インタラクション基盤の確定仕様
+- **`InteractableTarget`**（`Game/scripts/interaction/interactable_target.gd`、`Node3D`・グループ `"interactable"`）: ノード位置＝インタラクション位置（地面高さ）。`target_id` / `target_type` / `display_name_key` / `action_key` / `priority` / `max_distance_m`（施設は 3.0 m）/ `requires_line_of_sight` / `enabled`、`availability_checker: Callable` で利用可否、`can_interact()` / `get_prompt_info()` / `execute_interact()` と `interacted` シグナル。自身の建物コリジョンは遮蔽判定から除外。
+- **`InteractionScanner`**（`RefCounted`、`WorldManager` が保持。設計案の「`PlayerController` 配下」から変更し、プレイヤー本体を無変更に保った）: 徒歩中のみ毎フレーム評価。水平距離 ≤ `max_distance_m`、高低差 ≤ 2.0 m、カメラ前方 ±75°（1.0 m 以内は方向不問）、目線（足元 + 1.5 m）→ 対象（+1.1 m）のレイで Layer 1/2 の遮蔽なし、`enabled`。スコア = 距離 + (1 − 前方内積) × 1.5 − priority × 0.75。**ちらつき防止**: 保持中は距離 +0.35 m・±85° まで維持、別候補への切替はスコア差 0.5 以上が 0.15 s 継続した場合のみ。**押下時再検証**: `F / Pad A` 押下時点で保持条件を再評価し、範囲外・壁越し・利用不可を拒否。利用不可対象はプロンプトに理由を表示し、押下しても実行しない。
+- **入力**: 新規アクション `interact`（`F` / Pad `A`）。徒歩中のみ施設インタラクションに使い、運転中の `F / Pad A` は従来どおり給油メニュー（`refuel_menu`）。乗降 `G / Pad B` とは分離。押下は非リピートのみ有効。実行後・パネルを閉じた後は `interact` を一度離すまで次の実行を受け付けない（解除は **解放イベント（`_input`）と毎フレーム監視** で行い、押下イベント内では判定しない＝Phase 9-C PB 不具合の教訓）。`InputModeManager` の遷移ガード中も無効。
+- **施設情報パネル**（`FacilityHud`、`MODAL_UI`）: 表示中は徒歩入力をブロック。`Esc` / Pad `B` / `F` / Pad `A` / 閉じるボタン（`Space` / `Enter` は `ui_accept` として解放時に決定）で閉じる。ポーズ（Start）中はパネルを保持し、解除後も `MODAL_UI` に戻る。UI 解除時に `Space` / Pad `X` が押されたままならジャンプへ持ち越さない（`PlayerController.set_input_blocked(false)` で解放待ちを設定）。
+
 ---
 
 ## 5. 車両位置案内・将来マップ対応インターフェース（Phase 9-D）
@@ -321,3 +327,7 @@ enum PoiCategory {
   - 画面上部中央（`NoticePanel` 下方または専用コンパクトバー、既存 `1280×720` レイアウト非干渉位置）に所有車両の方向矢印（例: `↖ / ↑ / ↗ / → ...` または回転矢印＋相対方位）と距離（例: `所有車両: 42 m ↗`）をリアルタイム表示。
   - 乗車中は非表示とする。
   - HUD 自体は `WorldLocatorService` のみを参照し、`VehicleController` の内部ノードへ直接触れない。
+
+### 5.3 【Phase 9-D 実装済】確定仕様
+- `WorldLocatorService`（`Game/scripts/facilities/world_locator_service.gd`）: 上記 `PoiCategory` を実装。`register_node_poi()`（`weakref` 保持、破棄・ツリー外は「見つからない」扱い）/ `register_static_poi()` / `register_facility()`（施設種別→カテゴリ）/ `unregister_poi()`、`get_all_pois()` / `get_pois_by_category()` / `get_poi()` / `get_primary_owned_vehicle_id()`（将来の複数台所有では選択車両 ID を渡す）/ `get_bearing_and_distance_to()`（`relative_angle_rad` は右 = 正、8 方位 `LOC_DIR_*` キー付き）。
+- HUD（`FacilityHud` の `VehicleLocatorPanel`、画面上部中央・乗車プロンプトの下、幅 220 px）: 回転矢印（相対方位）＋「所有車両 42 m」。視点は **実際のアクティブカメラ（1 人称 / 3 人称）の水平前方** を使うため、カメラ回転に追従する。運転中・ポーズ中・モーダル UI 中・所有車両未登録時は非表示。
