@@ -1,75 +1,56 @@
-# Phase 9-D 最終補修（給油メニュー表示条件・道路復帰）完了記録・Phase 9-E 引き継ぎ
+# Phase 9-D 完了記録・Phase 9-E 引き継ぎ
 
-2026-12-10。Phase 9-D 実機再確認（`07dc107`）は **20 OK / 0 NG / 0 未確認**（施設 UI・車両案内・道路接続・ゲームパッド正常）。追加報告の 2 件を同ブランチ `fix/phase9-d-playtest-feedback` で修正した（**ローカルコミットのみ・未 push**）。詳細は `Docs/PROTOTYPE_TEST.md` 冒頭「Phase 9-D 最終補修」節。
+2026-12-10。Phase 9-D（施設・HOME・位置案内）を **完了** とした。最終補修版 `f4c0193` の Windows 実機テストは **16 OK / 0 NG / 0 未確認**、施設 UI・道路接続テスト（`07dc107`）は **20 / 20 OK**。経緯と各テストの詳細は `Docs/PROTOTYPE_TEST.md` の Phase 9-D 各節を参照。**Phase 9-E は未開始**（新規セッションで開始する）。
 
-- **給油 UI**: 運転中の `F` / Pad `A` が範囲外でも無条件にメニューを開いていた → 入力経路に `WorldManager.get_refuel_menu_gate()`（既存の範囲・停車・P・エンジン停止条件）を追加。給油・決済は無変更。
-- **道路復帰**: 最後の安全地点を距離に関係なく最優先していた → `RoadRecoveryPlanner`（新旧共通）で「半径 60 m 内の道路候補（距離順・前後近傍点・高低差 3 m・勾配 10°・進入路除外）→ 最後の安全地点 → 初期スポーン」。道路区間は 32 m 空間グリッドで検索（毎フレームの路面判定も近傍のみ）。F3 デバッグ状態に復帰元・距離・選択理由を追加。
-- **検証**: `p9d` 新旧 285/285、syntax / boot / smoke 125 / p9b / p9c / pb / e1 全 PASS。smoke の旧仕様前提の道路復帰 4 アサーションは開始位置を道路から遠い草地へ移して意図を維持。
-- **9-E / 9-F への注意（追加）**: HP0 搬送・レッカー等で車両を動かす場合も `RoadRecoveryPlanner` / `find_recovery_candidates()` と既存の安全テレポートを使う。`R` では損傷を回復しない方針を維持（planner は位置のみ決定）。将来の立体交差では `MAX_HEIGHT_DIFF_M` と接地高さ一致で誤復帰を防ぐ。
-- **Phase 9-E は未開始**（Windows 再確認とユーザー承認待ち）。
+## ブランチ・状態
 
----
+- 完了ブランチ: `fix/phase9-d-playtest-feedback` @ `f4c0193`（＋本記録コミット）、origin へ push 済み。系譜: `fix/phase9-c-parking-brake-input` @ `75b2981` → `feature/phase9-d-facility-system` @ `afad5cc` → 本ブランチ。
+- `main` / `develop` へは未統合。バージョン表記 `v0.0.9-dev`（`AppVersion`）、セーブ `SAVE_SCHEMA_VERSION = 1`、ライセンス All Rights Reserved（いずれも無変更）。
+- Phase 9-E は本ブランチ先端から新ブランチ（例: `feature/phase9-e-damage`）を作成して開始する。
 
-# Phase 9-D 実機フィードバック修正 完了記録・Phase 9-E 引き継ぎ
+## 現在の実装状態（v0.0.9 系・9-D 時点）
 
-2026-12-10。Phase 9-D の Windows 実機結果（28 OK / 2 NG / 3 未確認・昼夜 60 FPS・ゲームパッド 8/8 正常・9-C 持ち越しゲームパッド確認完了）を受け、`fix/phase9-d-playtest-feedback`（起点 `afad5cc`、**ローカルコミットのみ・未 push**）で施設 UI 表示位置・所有車両の方向表示を修正し、施設と道路を舗装進入路で接続した。根本原因・修正・テストは `Docs/PROTOTYPE_TEST.md` 冒頭「Phase 9-D 実機フィードバック修正」節。
+| 領域 | 主なクラス / ファイル | 状態 |
+| :--- | :--- | :--- |
+| 車両物理 | `VehicleController`（統合物理・既定）/ `LegacyVehicleControllerV007`（`--legacy-physics`）、`PlayableVehicle`（両者の共通窓口） | v0.0.8 同等。損傷なし |
+| 徒歩・カメラ | `PlayerController`（`CharacterBody3D`、1P/3P）、`PlayerLookInput`、`PlayerVisuals` | 9-B 完了。ダメージ未適用 |
+| 乗降・入力 | `BoardingService`、`InputModeManager`（DRIVING / ON_FOOT / MODAL_UI / PAUSED）、`VehicleInputHandler` | 9-C 完了。自動 PB、入力持ち越し防止 |
+| 施設 | `FacilityDefinition` / `FacilityCatalog`（`resources/facilities/main_test_world_facilities.tres`）/ `FacilityRegistry` / `FacilityWorldBuilder` | 7 施設（HOME・病院・宿泊・コンビニ・整備工場・配送センター・ガソリンスタンド）。情報パネルのみ（サービスは未実装表示） |
+| HOME | `HomeService`（`get_player_spawn()` / `get_vehicle_park()` / `validate_park_transform()`） | 初期 HOME `home_test_01`。セーブ対象外 |
+| 位置案内 | `WorldLocatorService`（POI 照会）、`FacilityHud`（プロンプト・所有車両案内・施設パネル） | 徒歩中のみ表示 |
+| インタラクション | `InteractableTarget` / `InteractionScanner`、アクション `interact`（`F` / Pad `A`） | 徒歩中のみ |
+| 道路 | `TestWorldBuilder`（道路区間＋32 m 空間グリッド、施設進入路 `add_access_road()`） | 進入路は `approach`・道路復帰対象外 |
+| 道路復帰 `R` | `RoadRecoveryPlanner`（新旧共通） | 近隣道路（60 m）→ 最後の安全地点 → 初期スポーン |
+| 給油 | `FuelStation`、`WorldManager.get_refuel_menu_gate()` | 運転中は給油レーン内で停車・P・エンジン停止時のみメニュー（満タン・残高不足はメニュー内で案内） |
+| 経済・時間・保存 | `EconomySystem`（`balance_changed` / `transaction_recorded`）、`GameClock`、`SaveManager`（v1） | 負残高・`pending_tx` は未実装（9-F） |
 
-- **根本原因**: `FacilityHud` で `set_anchors_preset(PRESET_FULL_RECT)` が生成直後の 0×0 を保つオフセットを計算し、FacilityHud 全体が画面左上の 0×0 矩形になっていた（子の中央/下端アンカーがすべて (0,0) 基準）。`set_anchors_and_offsets_preset()` に修正し、子はアンカー＋成長方向＋最小サイズで配置。
-- **検証**: `p9d` 新旧 **257/257**（画面上の実矩形・8 方位・進入路・実走行を追加。修正前コードで FAIL することも確認）、syntax / boot / smoke / p9b / p9c / pb / e1 全 PASS。実描画スクリーンショットは環境制約（表示サーバーなし）で未取得。
-- **9-E への注意（追加）**: HUD 部品をコードで生成する場合は `set_anchors_and_offsets_preset()` を使い、画面上の矩形（`get_global_rect()`）をテストで検証する。施設の搬送先は施設データの駐車位置（`get_vehicle_park_transform()`）と `HomeService.validate_park_transform()` を使う。進入路は `approach`・道路復帰対象外。
-- **Phase 9-E は未開始**（Windows 再確認とユーザー承認待ち）。
+## 既知の制約
 
----
+1. 衝突・事故の検出は未実装。車両の剛体は `contact_monitor` 未使用、プレイヤーは `CharacterBody3D` のスライド接触のみ記録。
+2. 移動中の車両と徒歩プレイヤーの動的接触テストは未実装。
+3. 徒歩状態の手動セーブは暫定 v1 仕様（ロード時は運転席へ安全復帰）。HOME・徒歩位置・損傷の保存は 9-G（スキーマ v2）。
+4. 施設のサービス（治療・休息・修理・配送・宿泊・購入）は未実装表示のみ（9-F）。
+5. 実描画スクリーンショットは開発環境に表示サーバーが無く取得不可。UI はヘッドレスで Control の実矩形を検証している。
+6. 道路復帰は半径 60 m 外では最後の安全地点へ戻るため、記録地点が遠いと移動距離が大きい（仕様どおり。大規模マップでは半径の再調整が必要）。
+7. Linux ヘッドレス終了時の `AudioStreamGeneratorPlayback` 1 件リーク警告（既知・増加なし）。
 
-# Phase 9-D（施設・HOME・位置案内）完了記録・Phase 9-E 引き継ぎ
+## Phase 9-E（事故判定・人体／車両ダメージ・パンク・灯火損傷）との接続箇所
 
-2026-12-10。Phase 9-C PB 補修版の Windows 結果（13 OK / 0 NG / 4 未確認、ゲームパッド未確認）を受け、未確認事項を残したまま Phase 9-D を実施した。あわせて v0.0.9 のフェーズを 9-A〜9-H に再編した（`Docs/DEVELOPMENT_ROADMAP.md`）。テストの詳細は `Docs/PROTOTYPE_TEST.md` 冒頭の「Phase 9-D」節。
+設計の正本は `Docs/DAMAGE_SYSTEM.md`（§1 事故イベント、§2 人体、§3 車両損傷）。
 
-## ブランチ
+- **事故検出の入力**
+  - 車両: `VehicleController` / `LegacyVehicleControllerV007` の剛体（`PlayableVehicle.body`）。`contact_monitor` / `max_contacts_reported` の有効化と接触シグナルの接続はここ。衝突レイヤー: ワールド 1・車両 2・プレイヤー 4（プレイヤーのマスク 3）。
+  - 徒歩: `PlayerController` の観測契約（`DAMAGE_SYSTEM.md` §2.6）— `landed_with_impact(pre_landing_vy_mps)` シグナル、`get_last_pre_landing_vertical_speed_mps()`、`get_last_slide_contacts()`、`get_velocity()` / `is_grounded()`。`out_of_bounds_recovered` は落下リセット時に発火。
+  - 誤検知除外: テレポート中（`_physics.is_teleport_pending()`）、`R` 直後（`vehicle_reset_completed` シグナル）、ロード直後、スポーン直後は判定しない（`DAMAGE_SYSTEM.md` §1 の猶予時間）。
+- **車両損傷の適用先**: 統合物理は `IntegratedVehiclePhysics`・`RaycastWheelSuspension`・`TireForceModel`・`GasolineAtPowertrain` / `GasolineEngine`、旧物理は `LegacyVehicleControllerV007`。基準パラメータ（`VehicleSpecs` / `TireDynamicsSpecs` / `ChassisSuspensionSpecs` 等の `.tres`）を書き換えず、個体ごとの損傷状態から係数を掛ける（Resource 共有による伝播禁止）。両物理モデルで同じ損傷状態を扱えるよう `PlayableVehicle` を窓口にする。
+- **灯火損傷**: `VehicleLightController` / `VehicleLightProfile`（`light_profile`）、表示は `VehicleVisuals`。
+- **道路復帰と損傷**: `reset_vehicle()` は位置・P・PB だけを変更し、燃料・所持金・時刻・走行距離を変えない。**損傷も回復させない**（`RoadRecoveryPlanner` は位置のみ決定）。損傷状態を `reset_vehicle()` や `_compute_safe_recovery_transform()` で初期化しないこと。
+- **人体ダメージと UI / 入力**: HUD は `DrivingHud`（シーン）＋コード生成の `FacilityHud`。HUD 部品をコード生成する場合は `set_anchors_and_offsets_preset()` を使い、テストで `get_global_rect()` を検証する。運転不能・重傷時の入力制御は `InputModeManager` と `WorldManager._sync_vehicle_input_block()` を経由する。
+- **9-F への準備（参照のみ）**: 搬送先は `FacilityRegistry.get_by_type("hospital" / "repair_shop")`、`HomeService.get_vehicle_park()`、施設の `get_vehicle_park_transform()` と `HomeService.validate_park_transform()`。車両の安全な移動は `RoadRecoveryPlanner` / `TestWorldBuilder.find_recovery_candidates()` と既存の安全テレポートを使う。施設座標は直接書かない。
 
-- 作業ブランチ: `feature/phase9-d-facility-system`（起点 `fix/phase9-c-parking-brake-input` @ `75b2981`）。**ローカルコミットのみ・未 push**。
-- 旧保全作業ディレクトリ（`c56bce2` / `3ced8d4`）は非変更。
+## テスト・運用メモ
 
-## 成果物
-
-- **施設データ**: `Game/scripts/facilities/facility_definition.gd`（`FacilityDefinition`）・`facility_catalog.gd`（`FacilityCatalog`）・`facility_registry.gd`（`FacilityRegistry`）、データ `Game/resources/facilities/main_test_world_facilities.tres`（7 施設・初期 HOME `home_test_01`）。
-- **HOME / 位置案内**: `home_service.gd`（`HomeService`）・`world_locator_service.gd`（`WorldLocatorService`）。
-- **生成**: `facility_world_builder.gd`（`FacilityWorldBuilder`：簡易建物・入口・看板・駐車枠・操作点）。
-- **インタラクション**: `Game/scripts/interaction/interactable_target.gd`・`interaction_scanner.gd`、`project.godot` に `interact`（`F` / Pad `A`）。
-- **UI**: `Game/scripts/ui/facility_hud.gd`（プロンプト・所有車両案内・施設情報パネル）、`DrivingHud` は生成と委譲のみ。
-- **統合**: `WorldManager`（`_setup_facilities()`・`_update_interaction_and_locator()`・`try_interact_focused()`・`open_facility_info()`・`_is_modal_ui_open()`）、`PlayerController.set_input_blocked()`（UI 解除時のジャンプ持ち越し防止）、翻訳 39 キー追加。
-- **テスト**: `Game/tests/phase9d_facility_test.gd`（`./Tools/run-headless-tests.sh p9d`）。
-
-## 検証結果（2026-12-10・最終コード編集後実行）
-
-- `p9d` **統合 93/93・旧物理 93/93 PASS**（入力イベント注入）。
-- `syntax` **65/65** / `boot` **4/4** / `smoke` **125/125** / `p9b` **57/57** / `p9c` **新旧 71/71** / `pb` **新旧 43/43** / `e1` **新 19/19・旧 17/17** PASS。
-- `b` / `c` / `d` / `e2` はメインワールド非使用・変更点と無関係のため未実施（9-G の全回帰で実施）。
-- Windows 実機は未確認（確認項目は `PROTOTYPE_TEST.md` Phase 9-D 節 4）。
-
-## 暫定仕様・設計判断
-
-1. 施設は情報パネル表示のみ。治療・休息・修理・配送・宿泊・購入は「未実装」と明示し、金銭・時間を消費しない（9-F で実装）。
-2. 9-A の配置案から、既存テスト座標と道路を避けるよう座標を調整（`RECOVERY_SYSTEM.md` §1.1）。HOME ID は `home_kaze_01` 案から `home_test_01` に変更。
-3. `InteractionScanner` は設計案の「`PlayerController` 配下」ではなく `WorldManager` 保持（プレイヤー本体を無変更に保つため）。
-4. 範囲判定は選択開始 3.0 m・保持 3.35 m。押下時は保持条件で再検証するため、プロンプト表示中なら 3.35 m まで操作できる。
-5. 営業時間は `FacilityDefinition.open_hour` / `close_hour`（全施設 24 時間）。営業時間外でも情報パネルは開け、状態欄に「営業時間外」と出す。
-6. HOME はセーブ対象外（毎起動時に施設データの初期 HOME）。セーブスキーマ v2 での保存は 9-G。
-7. ガソリンスタンドは施設として登録・情報パネル表示のみ。給油は従来どおり運転中の `F / Pad A`。
-8. 看板（`Label3D`）は翻訳キーを自動翻訳で表示。
-
-## 既知の制限事項（継続）
-
-1. Linux ヘッドレス終了時の `AudioStreamGeneratorPlayback` 1 件リーク警告（既知・増加なし）。
-2. 徒歩状態での手動セーブは暫定 `v1` 仕様（ロード時は運転席着座へ安全復帰、9-G で `v2` 対応予定）。
-3. 移動中車両と徒歩プレイヤーの動的接触テストは未実装（9-E で実装検証予定）。
-4. ポーズ中・施設パネル表示中の `Space` は `ui_accept` としてフォーカス中のボタンを決定する（解放時）。
-5. **実機未確認**: 9-C のゲームパッド 4 項目・徒歩方向補修版のゲームパッド徒歩方向、9-D 全項目。
-
-## 次フェーズ（Phase 9-E）開始手順
-
-- **前提**: 9-D の Windows 実機確認とユーザー承認取得後、push・次ブランチ（例: `feature/phase9-e-damage`）作成の順で開始する。**Phase 9-E は未開始。**
-- **Phase 9-E の対象**: 事故判定・人体／車両ダメージ・パンク・灯火損傷（旧 9-E / 9-F / 9-G、`DAMAGE_SYSTEM.md`）。
-- **9-D から使える基盤**: 搬送先の判定・配置は 9-F だが、`FacilityRegistry.get_by_type("hospital" / "repair_shop")`・`HomeService.get_vehicle_park()` / `validate_vehicle_park()`・`WorldLocatorService` を利用できる。施設座標を直接書かないこと。
-- **引き継ぎ注意**: 入力ガードの解除は押下イベント内で判定しない（解放イベント＋毎フレーム監視）。UI・モード遷移を含む入力は `Input.parse_input_event()` で検証する。`set_external_input()` は乗車ガードを解除する。メインワールドへコリジョンを追加する場合は既存テスト座標（`phase9d_facility_test.gd` の `EXISTING_TEST_POINTS`）を避ける。
-- **厳守事項**: `main`/`develop` 変更禁止、旧保全作業ディレクトリ（`c56bce2` / `3ced8d4`）非変更。
+- 関連スイート: `./Tools/run-headless-tests.sh syntax|boot|smoke|p9b|p9c|pb|p9d|e1`（全回帰は `all`、9-G で実施）。p9d / p9c / pb は新旧物理の両方を実行する。
+- 入力を伴う検証は `Input.parse_input_event()` を使う（注入イベントであり実デバイス入力ではない点を記録する）。入力ガードの解除は押下イベント内で判定せず、解放イベント＋毎フレーム監視で行う（9-C PB 不具合の教訓）。
+- メインワールドにコリジョンを追加する場合は既存テスト座標（`phase9d_facility_test.gd` の `EXISTING_TEST_POINTS`）と施設進入路を避ける。
+- コミットメッセージは日本語。push・`main` / `develop` 統合・タグ・リリース・ブログ更新はユーザー承認が必要。旧保全作業ディレクトリ（`c56bce2` / `3ced8d4`）は変更しない。

@@ -1,8 +1,17 @@
 # PROTOTYPE_TEST.md — プロトタイプ検証・自動テスト記録（v0.0.1〜v0.0.9）
 
 最終更新日: 2026-12-10
-検証ブランチ: `fix/phase9-d-playtest-feedback`（`feature/phase9-d-facility-system` @ `afad5cc` ベース、最終補修は `07dc107` の上）
+検証ブランチ: `fix/phase9-d-playtest-feedback` @ `f4c0193`（Phase 9-D 完了。`feature/phase9-d-facility-system` @ `afad5cc` ベース）
 採用エンジン: Godot `4.7.2.stable.official.ed1daf0bf`（Standard 版 / GDScript / Compatibility Renderer — **正式採用済み**）
+
+---
+
+## Phase 9-D 完了判定（2026-12-10）
+
+- **最終補修版 `f4c0193` の Windows 実機テスト: 16 OK / 0 NG / 0 未確認**（ユーザー報告）。給油 UI（スタンド外で開かない・範囲内の条件案内・給油/決済）、道路復帰（`R`）、徒歩中の施設操作、乗降、PB、通常走行はすべて正常。
+- 前回の施設 UI・所有車両案内・道路接続テスト（`07dc107`）**20 / 20 OK** と合わせ、**Phase 9-D を完了** とする。
+- 満タン・残高不足時に給油 UI を開いてメニュー内で案内する現行仕様をユーザーが採用。
+- Linux 自動テスト（最終コード）: `syntax` 66 / `boot` 4 / `smoke` 125 / `p9b` 57 / `p9c` 新旧 71 / `pb` 新旧 43 / `p9d` 新旧 285 / `e1` 新 19・旧 17 — 全 PASS。
 
 ---
 
