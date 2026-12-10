@@ -1,8 +1,49 @@
 # PROTOTYPE_TEST.md — プロトタイプ検証・自動テスト記録（v0.0.1〜v0.0.9）
 
-最終更新日: 2026-12-07
-検証ブランチ: `fix/phase9-c-playtest-feedback`（`feature/phase9-c-vehicle-entry` @ `d8d79f2` ベース）
+最終更新日: 2026-12-10
+検証ブランチ: `fix/phase9-c-parking-brake-input`（`fix/phase9-c-playtest-feedback` @ `06dae3d` ベース）
 採用エンジン: Godot `4.7.2.stable.official.ed1daf0bf`（Standard 版 / GDScript / Compatibility Renderer — **正式採用済み**）
+
+---
+
+## Phase 9-C 緊急補修：PB 入力不具合（`fix/phase9-c-parking-brake-input` / 2026-12-10）
+
+### 1. Windows 実機報告（対象コミット: `06dae3d`）
+- **正常**: 徒歩移動方向・モデルの向き・`v0.0.9-dev` 表示・既存セーブ/設定の維持、徒歩中 Space ジャンプ。
+- **重大不具合**: Space で PB を解除できない（「PB の表示も変わらないし車も動かん」）。ゲーム開始直後 / 手動作動後 / 降車・再乗車後 / 再乗車 5 秒後 / P レンジ / D レンジ / `R` リセット後のすべて NG。ゲームパッドは未確認（外出先）。
+
+### 2. 根本原因
+- `VehicleInputHandler.consume_handbrake_mount_guard()`（`d8d79f2` で追加）は、乗車時に立てる「PB キーを一度離すまで無視」フラグ `_require_handbrake_release_after_mount` の解除判定を **PB 押下イベント処理の中だけ** で行っていた。
+- 押下イベント処理中は `Input.is_action_pressed("drive_handbrake")` が必ず `true` になるため、解除条件に一度も到達せず、**一度乗車するとフラグが永久に残り、以降のすべての Space / Pad X が PB トグル前に破棄** されていた（イベントは `VehicleController._unhandled_input` まで到達しており、InputMap・GUI フォーカス・`set_input_as_handled` による消費は無関係）。
+- フラグは車両の入力ハンドラーに残るため、同じワールド内では `R` リセット・ポーズ・ロード（`perform_load_game()` はこのフラグを解除しない）後も継続する。統合物理・旧物理は同じ `VehicleInputHandler` を使うため両方式で発生。
+- **発生コミット**: `d8d79f2`（`feat(phase9-c)`）。`06dae3d` の補修では該当コードは無変更。
+- **「ゲーム開始直後」NG について**: 新規ワールド（直接起動・タイトル→はじめから・ロード後）では Linux 注入テストでは再現せず、開始直後の PB は正常に切り替わる。上記のとおり、同じワールド内で一度でも乗車した後はロードや `R` を挟んでも NG が続くため、確認順によってはこの状態だった可能性が高い（**推定。Windows 実機で新規起動直後の再確認が必要**）。
+
+### 3. 修正内容（`Game/scripts/vehicle/vehicle_input_handler.gd` のみ・物理/PB 保持力は無変更）
+- 解除の検出を押下イベントの外へ移動：`_input()` で `drive_handbrake` の **解放イベント**、`sample_input()` で毎フレーム **非押下** を検出してフラグを解除。
+- `consume_handbrake_mount_guard()` は「乗車時から押しっぱなしの持ち越し入力」と 0.16 s のガード時間中だけを無視する（解除判定はしない）。
+- 乗車時の PB 自動作動・再乗車時の PB 維持・長押し連続トグル禁止（`echo` 無視）は従来どおり。
+
+### 4. 従来テストで検出できなかった理由
+- `headless_smoke_test.gd` の PB キーテストは `vehicle._unhandled_input(ev)` を直接呼び、Viewport 入力経路を通らず、乗車も行わない。
+- `phase9c_vehicle_entry_test.gd` は乗車後に PB 入力イベントを一度も送らず、PB は `set_parking_brake_engaged()` で直接設定していた。さらに補助処理の `set_external_input()`（14 箇所）が `clear_post_mount_input_guard()` を呼ぶため、フラグが毎回消えて不具合が隠れていた。
+
+### 5. 新規 PB 入力回帰テスト（`Game/tests/phase9c_pb_input_test.gd`、`./Tools/run-headless-tests.sh pb`）
+- **入力イベント注入**（`Input.parse_input_event()` で `InputEventKey` / `InputEventJoypadButton(JOY_BUTTON_X)` を注入し `_input` → `_unhandled_input` の通常経路を通す）。**物理デバイスからの実入力ではない**（実入力は Windows 実機で確認）。
+- 検証項目：開始直後の作動/解除・押下/解放/再押下・長押し＋キーリピート 1 回のみ反転・P（エンジン ON）/D レンジ・D レンジで PB ON 停止保持 0.00 km/h / PB OFF クリープ 3.14 km/h / 再作動で停止・降車時自動 PB・徒歩中 Space ジャンプ（上昇 0.40 m）と Space/Pad X が PB に非干渉・再乗車直後/5 秒後・Space 押しっぱなし乗車の持ち越し無視と解放後の操作・`R` リセット後・ポーズ中 Space 非干渉（Space は `ui_accept` として「再開」ボタンを決定）・ポーズ後・Pad X トグル（再乗車直後含む）・セーブ→ロード後。各項目で内部状態・HUD 文言・PB インジケーターの一致を確認。
+- 結果：**統合物理 43 / 43 PASS・旧物理 43 / 43 PASS**。修正前コード（`06dae3d` のハンドラー）では **32 / 43（FAIL 11）** となり、実機報告の不具合を検出できることを確認。
+
+### 6. 既存テスト（修正後実行）
+- `syntax` **55 / 55 PASS** / `boot` **4 / 4 PASS** / `smoke` **125 / 125 PASS** / `p9b` **57 / 57 PASS** / `p9c` **統合 71 / 71・旧物理 71 / 71 PASS** / `e1` **統合 19 / 19・旧物理 17 / 17 PASS**（入力ハンドラー変更のため追加実施）。
+- `b` / `c` / `d` / `e2` は外部入力（`set_external_input`）経由で今回の変更点に影響されないため未実施。
+
+### 7. Windows 再確認項目
+- [ ] 新規起動直後（タイトル→はじめから / つづきから）に Space で PB 作動・解除でき、HUD 表示が変わり、解除後 D で車が動く
+- [ ] P / D 両レンジで Space の作動・解除、長押しで連続トグルしない
+- [ ] `G` 降車（自動 PB）→ `G` 再乗車直後・5 秒後に Space で解除できる
+- [ ] `R` リセット後・ポーズ開閉後・ロード後に Space で作動・解除できる
+- [ ] 徒歩中の Space はジャンプのみで PB は変わらない
+- [ ] （ゲームパッド接続時）Xbox X ボタンで運転中は PB トグル、徒歩中はジャンプ
 
 ---
 
