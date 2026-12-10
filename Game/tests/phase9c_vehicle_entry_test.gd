@@ -174,9 +174,9 @@ func run() -> void:
 	var cond_d_no_pb: Dictionary = boarding.check_exit_conditions(vehicle, world.get_fuel_station(), false, false)
 	check(not bool(cond_d_no_pb.get("allowed", false)) and str(cond_d_no_pb.get("reason_key", "")) == "FEEDBACK_EXIT_NEED_PARK_OR_PB", "Rejects exit when stopped in D with PB OFF", str(cond_d_no_pb))
 
-	# HUD 停止時降車条件ヒント表示
+	# 9-E 実機フィードバック: 停車しただけでは降車の不足条件を出さない（降車操作をしたときだけ通知する）
 	await frames(3)
-	check(hud.is_boarding_prompt_visible() and hud.get_boarding_prompt_text() != "", "HUD shows exit condition prompt when stopped without P/PB")
+	check(not hud.is_boarding_prompt_visible(), "HUD shows no exit-condition prompt just for stopping without P/PB", hud.get_boarding_prompt_text())
 
 	# 停止 & Dレンジ & PB=ON -> 降車許可・D+PB維持
 	vehicle.set_parking_brake_engaged(true)

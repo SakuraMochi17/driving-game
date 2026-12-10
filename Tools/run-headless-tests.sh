@@ -6,8 +6,8 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../Game" && pwd)"
 godot_bin="${GODOT_BIN:-${HOME}/.local/opt/godot/godot}"
 suite="${1:-all}"
 case "$suite" in
-  all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d|p9e) ;;
-  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d|p9e]" >&2; exit 2 ;;
+  all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d|p9e|p9eui) ;;
+  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d|p9e|p9eui]" >&2; exit 2 ;;
 esac
 if [[ ! -x "$godot_bin" ]]; then
   echo "Set GODOT_BIN to the Godot executable" >&2
@@ -112,4 +112,9 @@ fi
 if selected p9e; then
   run integrated-9E "$limit" 'Phase 9-E damage/traffic (integrated): PASS=104 FAIL=0' --fixed-fps 60 --script res://tests/phase9e_damage_traffic_test.gd
   run legacy-9E "$limit" 'Phase 9-E damage/traffic (legacy): PASS=104 FAIL=0' --fixed-fps 60 --script res://tests/phase9e_damage_traffic_test.gd -- --legacy-physics
+fi
+
+if selected p9eui; then
+  run integrated-9E-UI "$limit" 'Phase 9-E UI feedback (integrated): PASS=193 FAIL=0' --fixed-fps 60 --script res://tests/phase9e_ui_feedback_test.gd
+  run legacy-9E-UI "$limit" 'Phase 9-E UI feedback (legacy): PASS=193 FAIL=0' --fixed-fps 60 --script res://tests/phase9e_ui_feedback_test.gd -- --legacy-physics
 fi

@@ -636,10 +636,12 @@ func test_driving_isolation() -> void:
 	await frames(20)
 	check(not world.is_on_foot() and mode_name() == "DRIVING", "Re-boarded with G")
 	check(not fhud.is_vehicle_locator_visible() and not fhud.is_interaction_prompt_visible(), "Driving: locator and interaction prompt hidden")
-	# 運転中の F はガソリンスタンド外では給油メニューも施設パネルも開かない（Phase 9-D 最終補修。給油レーン内の検証は test_refuel_menu_gate）
+	# 運転中の F はガソリンスタンド外では給油メニューも施設パネルも開かず、通知も出さない
+	# （Phase 9-D 最終補修 → 9-E 実機フィードバックで通知を廃止。給油レーン内の検証は test_refuel_menu_gate）
+	hud.show_notice("", false, 0.5)
 	await tap_key(KEY_F)
-	check(not hud.is_refuel_menu_visible() and not hud.is_facility_panel_visible() and hud.get_notice_text() == tr("REFUEL_MENU_OUT_OF_ZONE"),
-		"Driving away from gas station: F opens neither refuel menu nor facility panel (short hint only)", hud.get_notice_text())
+	check(not hud.is_refuel_menu_visible() and not hud.is_facility_panel_visible() and hud.get_notice_text() == "",
+		"Driving away from gas station: F opens neither refuel menu nor facility panel (no notice)", hud.get_notice_text())
 	await tap_key(KEY_ESCAPE)
 	await frames(10)
 	check(paused, "Esc after F pauses normally (no hidden menu consumed it)")
@@ -1016,8 +1018,10 @@ func expect_refuel_gate(label: String, use_pad: bool, expect_open: bool, expect_
 	var opened: bool = hud.is_refuel_menu_visible()
 	var notice: String = hud.get_notice_text()
 	var ok: bool = opened == expect_open and not hud.is_facility_panel_visible()
-	if expect_notice_key != "":
-		ok = ok and notice == tr(expect_notice_key)
+	if expect_notice_key == "<none>":
+		ok = ok and notice == ""
+	elif expect_notice_key != "":
+		ok = ok and notice == InputPromptDb.tr_input(expect_notice_key)
 	check(ok, "Refuel %s (%s): menu %s" % [label, "Pad A" if use_pad else "F", "opens" if expect_open else "stays closed"], "opened=%s notice=%s" % [opened, notice])
 
 
@@ -1030,8 +1034,9 @@ func test_refuel_menu_gate() -> void:
 	teleport_car(Vector3(2.5, 0.3, -60.0), 0.0)
 	await car_engine(false)
 	await frames(20)
-	await expect_refuel_gate("out of zone, P / engine OFF", false, false, "REFUEL_MENU_OUT_OF_ZONE")
-	await expect_refuel_gate("out of zone, P / engine OFF", true, false, "REFUEL_MENU_OUT_OF_ZONE")
+	# 9-E 実機フィードバック: 範囲外では通知しない（メニューも開かない）
+	await expect_refuel_gate("out of zone, P / engine OFF, no notice", false, false, "<none>")
+	await expect_refuel_gate("out of zone, P / engine OFF, no notice", true, false, "<none>")
 	# 2) 範囲内で走行中 → 停車の案内のみ
 	var lane: Vector3 = station.get_refuel_lane_world_position(0)
 	teleport_car(lane - Vector3(0.0, 0.0, 5.0), 0.0)
