@@ -27,6 +27,9 @@ var _is_built: bool = false
 var _fuel_station: FuelStation
 var _station_night_lights: Array[Node] = []
 var _road_segments: Array[Dictionary] = []
+## 道路区間の空間グリッド（セル → 区間 index）。毎フレームの路面判定・R の候補検索で全区間を走査しないため
+const ROAD_GRID_CELL_M := 32.0
+var _road_grid: Dictionary = {}
 var _road_debug_overlay_root: Node3D
 var _overlay_mats: Dictionary = {}
 var _road_debug_overlay_visible: bool = false
@@ -41,6 +44,7 @@ func build_world() -> void:
 		return
 	_is_built = true
 	_road_segments.clear()
+	_road_grid.clear()
 	_init_materials()
 
 	# 将来のストリーミング読み込み単位を想定したルートノード
@@ -88,7 +92,8 @@ func query_road_surface(world_pos: Vector3, preferred_forward: Vector3 = Vector3
 	var best_lat_margin: float = 0.0
 	var best_long_margin: float = 0.0
 
-	for seg in _road_segments:
+	for seg_idx in _road_grid.get(_grid_cell(world_pos), []):
+		var seg: Dictionary = _road_segments[seg_idx]
 		var seg_center: Vector3 = seg["center"]
 		var seg_forward: Vector3 = seg["forward"]
 		var seg_right: Vector3 = seg["right"]
@@ -331,6 +336,106 @@ func _register_road_segment(
 		"y_start": y_start,
 		"y_end": y_end,
 	})
+	_add_segment_to_grid(_road_segments.size() - 1)
+
+
+func _grid_cell(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x / ROAD_GRID_CELL_M), floori(p.z / ROAD_GRID_CELL_M))
+
+
+func _add_segment_to_grid(idx: int) -> void:
+	var seg: Dictionary = _road_segments[idx]
+	var c: Vector3 = seg["center"]
+	var half_f: Vector3 = (seg["forward"] as Vector3) * (float(seg["length"]) * 0.5 + 0.5)
+	var half_r: Vector3 = (seg["right"] as Vector3) * (float(seg["width"]) * 0.5 + 0.5)
+	var min_x: float = INF
+	var max_x: float = -INF
+	var min_z: float = INF
+	var max_z: float = -INF
+	for corner in [c + half_f + half_r, c + half_f - half_r, c - half_f + half_r, c - half_f - half_r]:
+		min_x = minf(min_x, corner.x)
+		max_x = maxf(max_x, corner.x)
+		min_z = minf(min_z, corner.z)
+		max_z = maxf(max_z, corner.z)
+	for cx in range(floori(min_x / ROAD_GRID_CELL_M), floori(max_x / ROAD_GRID_CELL_M) + 1):
+		for cz in range(floori(min_z / ROAD_GRID_CELL_M), floori(max_z / ROAD_GRID_CELL_M) + 1):
+			var key := Vector2i(cx, cz)
+			if not _road_grid.has(key):
+				_road_grid[key] = []
+			(_road_grid[key] as Array).append(idx)
+
+
+## 半径内のセルに登録された区間 index（重複なし）
+func get_road_segment_indices_near(p: Vector3, radius_m: float) -> Array[int]:
+	var out: Array[int] = []
+	var seen: Dictionary = {}
+	var c0: Vector2i = _grid_cell(Vector3(p.x - radius_m, 0.0, p.z - radius_m))
+	var c1: Vector2i = _grid_cell(Vector3(p.x + radius_m, 0.0, p.z + radius_m))
+	for cx in range(c0.x, c1.x + 1):
+		for cz in range(c0.y, c1.y + 1):
+			for idx in _road_grid.get(Vector2i(cx, cz), []):
+				if not seen.has(idx):
+					seen[idx] = true
+					out.append(int(idx))
+	return out
+
+
+## Phase 9-D 最終補修: R（道路復帰）の候補。半径内・高低差内・復帰可（進入路を除く）の各区間について、
+## 車両中心に最も近い区間上の点と、その前後 offsets_m の近傍点を候補にし、車両中心からの水平距離順に返す。
+func find_recovery_candidates(world_pos: Vector3, preferred_forward: Vector3, radius_m: float, max_height_diff_m: float, offsets_m: Array[float]) -> Array[Dictionary]:
+	var has_pref: bool = Vector2(preferred_forward.x, preferred_forward.z).length_squared() > 0.0001
+	var pref: Vector3 = Vector3(preferred_forward.x, 0.0, preferred_forward.z).normalized() if has_pref else Vector3.ZERO
+	var cands: Array[Dictionary] = []
+	for idx in get_road_segment_indices_near(world_pos, radius_m):
+		var seg: Dictionary = _road_segments[idx]
+		if not bool(seg.get("allow_recovery", true)):
+			continue
+		var seg_center: Vector3 = seg["center"]
+		var seg_forward: Vector3 = seg["forward"]
+		var seg_length: float = float(seg["length"])
+		var half_l: float = seg_length * 0.5
+		var road_type: String = str(seg.get("road_type", "road"))
+		var end_margin: float = 0.0 if road_type == "curve" else minf(2.0, half_l * 0.25)
+		var usable_half_l: float = maxf(half_l - end_margin, 0.0)
+		var dy: float = float(seg["y_end"]) - float(seg["y_start"])
+		var slope_deg: float = rad_to_deg(atan2(absf(dy), maxf(seg_length, 0.001)))
+		var rel := Vector3(world_pos.x - seg_center.x, 0.0, world_pos.z - seg_center.z)
+		var proj: float = clampf(rel.dot(seg_forward), -usable_half_l, usable_half_l)
+		var fwd: Vector3 = seg_forward
+		if has_pref and fwd.dot(pref) < 0.0:
+			fwd = -fwd
+		for off in offsets_m:
+			var along: float = proj + off
+			if off != 0.0 and absf(along) > usable_half_l:
+				continue
+			var t: float = clampf((along + half_l) / maxf(seg_length, 0.001), 0.0, 1.0)
+			var y: float = lerpf(float(seg["y_start"]), float(seg["y_end"]), t)
+			if absf(y - world_pos.y) > max_height_diff_m:
+				continue
+			var pt := Vector3(seg_center.x, 0.0, seg_center.z) + seg_forward * along
+			pt.y = y
+			var dist: float = Vector2(world_pos.x - pt.x, world_pos.z - pt.z).length()
+			if dist > radius_m:
+				continue
+			# 幹線・ループを補助的な接続路（approach）よりわずかに優先（従来の最寄り探索と同じ方針）
+			var score: float = dist + (4.0 if road_type == "approach" else 0.0)
+			cands.append({
+				"road_center": pt, "road_forward": fwd, "road_y": y, "segment_name": str(seg.get("name", "")),
+				"road_type": road_type, "lane_count": int(seg.get("lane_count", 2)), "road_width": float(seg.get("width", 10.0)),
+				"slope_deg": slope_deg, "distance_m": dist, "score": score,
+			})
+	cands.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["score"]) < float(b["score"]))
+	# 1 m 以内の重複候補（区間の継ぎ目・交差点の重なり）を除く
+	var out: Array[Dictionary] = []
+	for c in cands:
+		var dup: bool = false
+		for o in out:
+			if (o["road_center"] as Vector3).distance_to(c["road_center"]) < 1.0:
+				dup = true
+				break
+		if not dup:
+			out.append(c)
+	return out
 
 
 func _build_road_debug_overlay(parent: Node3D) -> void:

@@ -83,6 +83,8 @@ var _last_safe_road_forward: Vector3 = Vector3(0.0, 0.0, 1.0)
 var _last_reset_pos: Vector3 = Vector3.ZERO
 var _last_reset_reason_key: String = ""
 var _last_reset_verified_on_road: bool = false
+var _last_reset_plan: Dictionary = {}
+var _last_reset_from_pos: Vector3 = Vector3.ZERO
 
 var _current_steer_rad: float = 0.0
 var _last_input_state: VehicleInputState = VehicleInputState.new()
@@ -957,53 +959,29 @@ func get_road_recovery_debug_state() -> Dictionary:
 		"last_reset_pos": _last_reset_pos,
 		"last_reset_reason_key": _last_reset_reason_key,
 		"last_reset_verified_on_road": _last_reset_verified_on_road,
+		"last_reset_from_pos": _last_reset_from_pos,
+		"last_reset_source": str(_last_reset_plan.get("source", "")),
+		"last_reset_distance_m": float(_last_reset_plan.get("distance_m", 0.0)),
+		"last_reset_segment": str(_last_reset_plan.get("segment_name", "")),
+		"last_reset_candidates_found": int(_last_reset_plan.get("candidates_found", 0)),
+		"last_reset_candidates_checked": int(_last_reset_plan.get("candidates_checked", 0)),
+		"last_reset_rejected": _last_reset_plan.get("rejected", []),
 		"road_debug_overlay_visible": overlay_vis,
 	}
 
 
 func reset_vehicle() -> void:
 	# 注意: 道路復帰リセットでは燃料残量・所持金・ゲーム内時刻・走行距離は一切変更しない
-	var recovery_xform: Transform3D
-	var reason_key: String = "FEEDBACK_SPAWN_RESET_DONE"
-	var fallback_msg: String = "Reset to initial spawn"
-
-	if _has_safe_road_checkpoint:
-		var cp_candidate: Transform3D = _compute_safe_recovery_transform(_last_safe_road_transform)
-		var cp_valid: bool = (
-			(_world_builder == null or _world_builder.is_on_road(cp_candidate.origin))
-			and _is_recovery_transform_clear(cp_candidate)
-		)
-		if cp_valid:
-			recovery_xform = cp_candidate
-			reason_key = "FEEDBACK_ROAD_RECOVERY_DONE"
-			fallback_msg = "Recovered to safe road"
-		else:
-			var nearest_ok: bool = false
-			if _world_builder != null and _world_builder.has_method("find_nearest_safe_road"):
-				var nearest: Dictionary = _world_builder.call("find_nearest_safe_road", global_position, get_forward_direction())
-				if bool(nearest.get("found", false)):
-					var nearest_base: Transform3D = _build_lane_aligned_transform(
-						nearest.get("road_center", Vector3.ZERO),
-						nearest.get("road_forward", Vector3(0.0, 0.0, 1.0)),
-						float(nearest.get("road_y", 0.0)),
-						get_forward_direction(),
-						int(nearest.get("lane_count", 2)),
-						float(nearest.get("road_width", 10.0))
-					)
-					var nearest_candidate: Transform3D = _compute_safe_recovery_transform(nearest_base)
-					if _world_builder.is_on_road(nearest_candidate.origin) and _is_recovery_transform_clear(nearest_candidate):
-						recovery_xform = nearest_candidate
-						reason_key = "FEEDBACK_ROAD_RECOVERY_FALLBACK_NEAREST"
-						fallback_msg = "Recovered to nearest safe road"
-						nearest_ok = true
-			if not nearest_ok:
-				recovery_xform = _compute_safe_recovery_transform(_spawn_transform)
-				reason_key = "FEEDBACK_SPAWN_RESET_DONE"
-				fallback_msg = "Reset to initial spawn"
-	else:
-		recovery_xform = _compute_safe_recovery_transform(_spawn_transform)
-		reason_key = "FEEDBACK_SPAWN_RESET_DONE"
-		fallback_msg = "Reset to initial spawn"
+	# 復帰先: 1) 現在地付近の安全な道路 2) 最後の安全地点 3) 初期スポーン（RoadRecoveryPlanner、Phase 9-D 最終補修）
+	var plan: Dictionary = RoadRecoveryPlanner.plan(
+		_world_builder, global_position, get_forward_direction(),
+		_has_safe_road_checkpoint, _last_safe_road_transform, _spawn_transform,
+		_build_lane_aligned_transform, _compute_safe_recovery_transform, _is_recovery_transform_clear)
+	var recovery_xform: Transform3D = plan["xform"]
+	var reason_key: String = str(plan["reason_key"])
+	var fallback_msg: String = str(plan["message"])
+	_last_reset_plan = plan
+	_last_reset_from_pos = global_position
 
 	_current_steer_rad = 0.0
 	_is_foot_braking = false
