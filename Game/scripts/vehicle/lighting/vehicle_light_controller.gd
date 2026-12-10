@@ -17,6 +17,8 @@ var _hazard_active: bool = false
 
 var _blink_timer_sec: float = 0.0
 var _blink_phase_on: bool = false
+## Phase 9-E: 故障した灯火（キーは VehicleDamageState.LAMP_KEYS）。点灯要求（従来キー）と実際の点灯（lamps_actual）を分離する。
+var _broken_lamps: Dictionary = {}
 
 
 func configure(profile: VehicleLightProfile) -> void:
@@ -97,7 +99,24 @@ func step(
 func get_light_state() -> Dictionary:
 	var left_lit: bool = (_left_blinker_active or _hazard_active) and _blink_phase_on
 	var right_lit: bool = (_right_blinker_active or _hazard_active) and _blink_phase_on
+	var high_mount_req: bool = _high_mount_stop_on and (_profile == null or _profile.has_high_mount_stop_lamp)
+	var actual: Dictionary = {
+		"headlight_l": _headlights_on and not _broken_lamps.has("headlight_l"),
+		"headlight_r": _headlights_on and not _broken_lamps.has("headlight_r"),
+		"tail_l": _tail_lights_on and not _broken_lamps.has("tail_l"),
+		"tail_r": _tail_lights_on and not _broken_lamps.has("tail_r"),
+		"brake_l": _brake_lights_on and not _broken_lamps.has("brake_l"),
+		"brake_r": _brake_lights_on and not _broken_lamps.has("brake_r"),
+		"high_mount": high_mount_req and not _broken_lamps.has("high_mount"),
+		"blinker_fl": left_lit and not _broken_lamps.has("blinker_fl"),
+		"blinker_rl": left_lit and not _broken_lamps.has("blinker_rl"),
+		"blinker_fr": right_lit and not _broken_lamps.has("blinker_fr"),
+		"blinker_rr": right_lit and not _broken_lamps.has("blinker_rr"),
+		"reverse": _reverse_lights_on and not _broken_lamps.has("reverse"),
+	}
 	return {
+		"lamps_actual": actual,
+		"broken_lamps": _broken_lamps.keys(),
 		"headlights_on": _headlights_on,
 		"tail_lights_on": _tail_lights_on,
 		"brake_lights_on": _brake_lights_on,
@@ -115,3 +134,11 @@ func get_light_state() -> Dictionary:
 func _reset_blink_cycle(start_lit: bool) -> void:
 	_blink_timer_sec = 0.0
 	_blink_phase_on = start_lit
+
+
+func set_broken_lamps(broken: Dictionary) -> void:
+	_broken_lamps = broken.duplicate()
+
+
+func get_broken_lamps() -> Dictionary:
+	return _broken_lamps.duplicate()

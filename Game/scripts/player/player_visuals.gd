@@ -8,6 +8,10 @@ extends Node3D
 const LAYER_COMMON: int = 1
 const LAYER_THIRD_PERSON_ONLY: int = 2
 
+## Phase 9-E: 歩行者 NPC で同じモデルを色違いで使うための上着・ズボン色（既定値はプレイヤーと同じ）
+@export var jacket_color: Color = Color(0.18, 0.42, 0.68)
+@export var pants_color: Color = Color(0.18, 0.20, 0.25)
+
 var _is_built: bool = false
 var _body_pivot: Node3D
 var _head_pivot: Node3D
@@ -34,7 +38,7 @@ func build_visuals() -> void:
 	skin_mat.roughness = 0.75
 
 	var jacket_mat := StandardMaterial3D.new()
-	jacket_mat.albedo_color = Color(0.18, 0.42, 0.68)
+	jacket_mat.albedo_color = jacket_color
 	jacket_mat.roughness = 0.72
 
 	var shirt_mat := StandardMaterial3D.new()
@@ -42,7 +46,7 @@ func build_visuals() -> void:
 	shirt_mat.roughness = 0.80
 
 	var pants_mat := StandardMaterial3D.new()
-	pants_mat.albedo_color = Color(0.18, 0.20, 0.25)
+	pants_mat.albedo_color = pants_color
 	pants_mat.roughness = 0.85
 
 	var shoe_mat := StandardMaterial3D.new()

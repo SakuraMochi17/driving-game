@@ -18,6 +18,9 @@ const STEERING_TILT_X_DEG: float = -18.0
 const STEERING_OUTER_RADIUS: float = 0.145
 
 @export var light_profile: VehicleLightProfile
+## Phase 9-E: 一般車両の色違い・室内省略（自車は既定値のまま従来と同一）
+@export var body_color: Color = Color(0.16, 0.44, 0.72)
+@export var build_interior: bool = true
 
 var _headlight_mat: StandardMaterial3D
 var _tail_light_mat: StandardMaterial3D
@@ -32,6 +35,11 @@ var _steering_wheel_pivot: Node3D
 var _has_high_mount_stop_mesh: bool = false
 var _is_built: bool = false
 var _raycast_wheel_entries: Array[Dictionary] = []
+## Phase 9-E: 灯火ごとのマテリアル（故障灯火だけを消灯させる）とタイヤ外観
+var _lamp_mats: Dictionary = {}
+var _lamp_base_albedo: Dictionary = {}
+var _tire_meshes: Array[MeshInstance3D] = []
+var _tire_flat: Array[bool] = [false, false, false, false]
 
 
 func setup_visuals(
@@ -48,7 +56,8 @@ func setup_visuals(
 		return
 	_is_built = true
 	_build_body_meshes()
-	_build_simple_interior()
+	if build_interior:
+		_build_simple_interior()
 	_build_wheel_meshes(wheels, wheel_radius)
 
 
@@ -87,6 +96,16 @@ func apply_light_state(light_state: Dictionary, steer_rad: float = 0.0) -> void:
 	if _reverse_light_mat != null:
 		_reverse_light_mat.emission_enabled = reverse_lights_on
 		_reverse_light_mat.emission_energy_multiplier = profile.reverse_energy if reverse_lights_on else 0.0
+	# Phase 9-E: 実際の点灯状態（故障灯火は点灯要求があっても消灯）を灯火ごとに反映する
+	var actual: Dictionary = light_state.get("lamps_actual", {}) as Dictionary
+	if not actual.is_empty():
+		_apply_lamp_actual(actual, light_state.get("broken_lamps", []) as Array, profile)
+		if _headlight_spot_l != null:
+			_headlight_spot_l.visible = bool(actual.get("headlight_l", headlights_on))
+		if _headlight_spot_r != null:
+			_headlight_spot_r.visible = bool(actual.get("headlight_r", headlights_on))
+	else:
+		_sync_lamp_mats_from_categories()
 	if _steering_wheel_pivot != null:
 		# 前輪舵角に連動して簡易ステアリングホイールを回転させる
 		_steering_wheel_pivot.rotation.z = -steer_rad * 2.4
@@ -177,7 +196,7 @@ func get_interior_clearance_info() -> Dictionary:
 
 func _build_body_meshes() -> void:
 	var body_paint := StandardMaterial3D.new()
-	body_paint.albedo_color = Color(0.16, 0.44, 0.72)
+	body_paint.albedo_color = body_color
 	body_paint.roughness = 0.35
 	body_paint.metallic = 0.25
 
@@ -262,32 +281,32 @@ func _build_body_meshes() -> void:
 	_add_box("FrontBumper", Vector3(1.70, 0.24, 0.18), Vector3(0.0, 0.38, 1.96), trim_mat, LAYER_COMMON)
 	_add_box("RearBumper", Vector3(1.70, 0.24, 0.18), Vector3(0.0, 0.38, -1.96), trim_mat, LAYER_COMMON)
 	# ヘッドライト（+Z が前方）＋ 夜間照射用 SpotLight3D（左右 2 灯・Compatibility Renderer 対応）
-	_add_box("HeadlightL", Vector3(0.32, 0.14, 0.08), Vector3(0.56, 0.68, 1.98), _headlight_mat, LAYER_COMMON)
-	_add_box("HeadlightR", Vector3(0.32, 0.14, 0.08), Vector3(-0.56, 0.68, 1.98), _headlight_mat, LAYER_COMMON)
+	_add_box("HeadlightL", Vector3(0.32, 0.14, 0.08), Vector3(0.56, 0.68, 1.98), _lamp_mat("headlight_l", _headlight_mat), LAYER_COMMON)
+	_add_box("HeadlightR", Vector3(0.32, 0.14, 0.08), Vector3(-0.56, 0.68, 1.98), _lamp_mat("headlight_r", _headlight_mat), LAYER_COMMON)
 	_headlight_spot_l = _add_headlight_spot("HeadlightSpotL", Vector3(0.56, 0.68, 2.04))
 	_headlight_spot_r = _add_headlight_spot("HeadlightSpotR", Vector3(-0.56, 0.68, 2.04))
 	# ブレーキランプ（-Z が後方）
-	_add_box("BrakeLightL", profile.brake_light_size, profile.brake_light_left_position, _brake_light_mat, LAYER_COMMON)
-	_add_box("BrakeLightR", profile.brake_light_size, profile.brake_light_right_position, _brake_light_mat, LAYER_COMMON)
+	_add_box("BrakeLightL", profile.brake_light_size, profile.brake_light_left_position, _lamp_mat("brake_l", _brake_light_mat), LAYER_COMMON)
+	_add_box("BrakeLightR", profile.brake_light_size, profile.brake_light_right_position, _lamp_mat("brake_r", _brake_light_mat), LAYER_COMMON)
 	# ハイマウントストップランプ（車種プロファイル設定に応じて生成）
 	_has_high_mount_stop_mesh = profile.has_high_mount_stop_lamp
 	if _has_high_mount_stop_mesh:
-		_add_box("HighMountStopLamp", profile.high_mount_stop_size, profile.high_mount_stop_position, _high_mount_stop_mat, LAYER_COMMON)
+		_add_box("HighMountStopLamp", profile.high_mount_stop_size, profile.high_mount_stop_position, _lamp_mat("high_mount", _high_mount_stop_mat), LAYER_COMMON)
 	# テールランプ（ブレーキランプと独立した専用メッシュ・マテリアル）
-	_add_box("TailLightL", profile.tail_light_size, profile.tail_light_left_position, _tail_light_mat, LAYER_COMMON)
-	_add_box("TailLightR", profile.tail_light_size, profile.tail_light_right_position, _tail_light_mat, LAYER_COMMON)
+	_add_box("TailLightL", profile.tail_light_size, profile.tail_light_left_position, _lamp_mat("tail_l", _tail_light_mat), LAYER_COMMON)
+	_add_box("TailLightR", profile.tail_light_size, profile.tail_light_right_position, _lamp_mat("tail_r", _tail_light_mat), LAYER_COMMON)
 	# 前後ウインカー（アンバー発光マテリアル）
-	_add_box("FrontBlinkerL", profile.front_blinker_size, profile.front_blinker_left_position, _left_blinker_mat, LAYER_COMMON)
-	_add_box("FrontBlinkerR", profile.front_blinker_size, profile.front_blinker_right_position, _right_blinker_mat, LAYER_COMMON)
-	_add_box("RearBlinkerL", profile.rear_blinker_size, profile.rear_blinker_left_position, _left_blinker_mat, LAYER_COMMON)
-	_add_box("RearBlinkerR", profile.rear_blinker_size, profile.rear_blinker_right_position, _right_blinker_mat, LAYER_COMMON)
+	_add_box("FrontBlinkerL", profile.front_blinker_size, profile.front_blinker_left_position, _lamp_mat("blinker_fl", _left_blinker_mat), LAYER_COMMON)
+	_add_box("FrontBlinkerR", profile.front_blinker_size, profile.front_blinker_right_position, _lamp_mat("blinker_fr", _right_blinker_mat), LAYER_COMMON)
+	_add_box("RearBlinkerL", profile.rear_blinker_size, profile.rear_blinker_left_position, _lamp_mat("blinker_rl", _left_blinker_mat), LAYER_COMMON)
+	_add_box("RearBlinkerR", profile.rear_blinker_size, profile.rear_blinker_right_position, _lamp_mat("blinker_rr", _right_blinker_mat), LAYER_COMMON)
 	# 将来拡張用ミラーウインカー（配列が空なら生成しない）
 	for i in range(profile.mirror_blinker_left_positions.size()):
-		_add_box("MirrorBlinkerL%d" % i, profile.mirror_blinker_size, profile.mirror_blinker_left_positions[i], _left_blinker_mat, LAYER_COMMON)
+		_add_box("MirrorBlinkerL%d" % i, profile.mirror_blinker_size, profile.mirror_blinker_left_positions[i], _lamp_mat("blinker_fl", _left_blinker_mat), LAYER_COMMON)
 	for i in range(profile.mirror_blinker_right_positions.size()):
-		_add_box("MirrorBlinkerR%d" % i, profile.mirror_blinker_size, profile.mirror_blinker_right_positions[i], _right_blinker_mat, LAYER_COMMON)
+		_add_box("MirrorBlinkerR%d" % i, profile.mirror_blinker_size, profile.mirror_blinker_right_positions[i], _lamp_mat("blinker_fr", _right_blinker_mat), LAYER_COMMON)
 	# バックランプ
-	_add_box("ReverseLight", profile.reverse_light_size, profile.reverse_light_position, _reverse_light_mat, LAYER_COMMON)
+	_add_box("ReverseLight", profile.reverse_light_size, profile.reverse_light_position, _lamp_mat("reverse", _reverse_light_mat), LAYER_COMMON)
 
 
 func _build_simple_interior() -> void:
@@ -427,6 +446,7 @@ func _build_wheel_meshes(wheels: Array, wheel_radius: float) -> void:
 		tire.rotation_degrees = Vector3(0.0, 0.0, 90.0)
 		tire.layers = LAYER_COMMON
 		mesh_parent.add_child(tire)
+		_tire_meshes.append(tire)
 
 		var rim := MeshInstance3D.new()
 		rim.name = "RimMesh"
@@ -483,3 +503,131 @@ func _add_box_to(parent_node: Node3D, node_name: String, box_size: Vector3, pos:
 	mesh_inst.material_override = mat
 	mesh_inst.layers = layer_mask
 	parent_node.add_child(mesh_inst)
+
+
+# ---------------------------------------------------------------- Phase 9-E
+
+const LAMP_CATEGORY: Dictionary = {
+	"headlight_l": "head", "headlight_r": "head", "tail_l": "tail", "tail_r": "tail",
+	"brake_l": "brake", "brake_r": "brake", "high_mount": "high", "blinker_fl": "left",
+	"blinker_rl": "left", "blinker_fr": "right", "blinker_rr": "right", "reverse": "reverse",
+}
+
+
+func _lamp_mat(key: String, category_mat: StandardMaterial3D) -> StandardMaterial3D:
+	if _lamp_mats.has(key):
+		return _lamp_mats[key]
+	var m: StandardMaterial3D = category_mat.duplicate() as StandardMaterial3D
+	_lamp_mats[key] = m
+	_lamp_base_albedo[key] = m.albedo_color
+	return m
+
+
+func _category_mat(cat: String) -> StandardMaterial3D:
+	match cat:
+		"head":
+			return _headlight_mat
+		"tail":
+			return _tail_light_mat
+		"brake":
+			return _brake_light_mat
+		"high":
+			return _high_mount_stop_mat
+		"left":
+			return _left_blinker_mat
+		"right":
+			return _right_blinker_mat
+	return _reverse_light_mat
+
+
+## 灯火ごとのマテリアルへ実点灯を反映し、カテゴリのマテリアル（is_*_lit の判定用）は「いずれか点灯」に揃える。
+func _apply_lamp_actual(actual: Dictionary, broken: Array, profile: VehicleLightProfile) -> void:
+	var any_lit: Dictionary = {}
+	for key in _lamp_mats.keys():
+		var lit: bool = bool(actual.get(key, false))
+		var cat: String = String(LAMP_CATEGORY.get(key, ""))
+		var src: StandardMaterial3D = _category_mat(cat)
+		var m: StandardMaterial3D = _lamp_mats[key]
+		m.emission_enabled = lit
+		m.emission_energy_multiplier = (src.emission_energy_multiplier if src != null and src.emission_enabled else _energy_for(cat, profile)) if lit else 0.0
+		var base: Color = _lamp_base_albedo.get(key, m.albedo_color)
+		m.albedo_color = base.darkened(0.55) if broken.has(key) else base
+		if lit:
+			any_lit[cat] = true
+	for cat in ["head", "tail", "brake", "high", "left", "right", "reverse"]:
+		var cm: StandardMaterial3D = _category_mat(cat)
+		if cm == null:
+			continue
+		var was: bool = cm.emission_enabled
+		cm.emission_enabled = any_lit.has(cat) or (was and _category_has_no_lamps(cat))
+		if not cm.emission_enabled:
+			cm.emission_energy_multiplier = 0.0
+
+
+func _category_has_no_lamps(cat: String) -> bool:
+	for key in _lamp_mats.keys():
+		if String(LAMP_CATEGORY.get(key, "")) == cat:
+			return false
+	return true
+
+
+func _energy_for(cat: String, profile: VehicleLightProfile) -> float:
+	match cat:
+		"head":
+			return profile.headlight_energy
+		"tail":
+			return profile.tail_energy
+		"brake":
+			return profile.brake_energy
+		"high":
+			return profile.high_mount_energy
+		"left", "right":
+			return profile.blinker_energy
+	return profile.reverse_energy
+
+
+## lamps_actual を持たない従来呼び出し（update_visuals）ではカテゴリと同じ状態にする。
+func _sync_lamp_mats_from_categories() -> void:
+	for key in _lamp_mats.keys():
+		var src: StandardMaterial3D = _category_mat(String(LAMP_CATEGORY.get(key, "")))
+		if src == null:
+			continue
+		var m: StandardMaterial3D = _lamp_mats[key]
+		m.emission_enabled = src.emission_enabled
+		m.emission_energy_multiplier = src.emission_energy_multiplier
+
+
+func is_lamp_lit(key: String) -> bool:
+	var m: StandardMaterial3D = _lamp_mats.get(key, null) as StandardMaterial3D
+	return m != null and m.emission_enabled
+
+
+func get_lamp_keys() -> Array:
+	return _lamp_mats.keys()
+
+
+## パンクしたタイヤを扁平に見せる（縦に約 20% つぶす。車高低下は物理側の有効半径低下で表現）。
+func set_tire_flat_states(flags: Array) -> void:
+	for i in range(mini(_tire_meshes.size(), 4)):
+		var flat: bool = i < flags.size() and bool(flags[i])
+		if flat == _tire_flat[i]:
+			continue
+		_tire_flat[i] = flat
+		var tire: MeshInstance3D = _tire_meshes[i]
+		if tire == null or not is_instance_valid(tire):
+			continue
+		# 回転しない車輪ルート（WheelMeshRoot）を縦につぶす（回転中も扁平に見える）
+		var root: Node3D = tire.get_parent() as Node3D
+		while root != null and root.name != "WheelMeshRoot":
+			root = root.get_parent() as Node3D
+		if root == null:
+			root = tire
+		root.scale = Vector3(1.0, 0.8, 1.04) if flat else Vector3.ONE
+
+
+func is_tire_flat(index: int) -> bool:
+	return index >= 0 and index < _tire_flat.size() and _tire_flat[index]
+
+
+func get_tire_mesh_count() -> int:
+	return _tire_meshes.size()

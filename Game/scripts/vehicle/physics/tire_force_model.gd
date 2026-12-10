@@ -18,6 +18,9 @@ var _mass: float
 var _displacement_world_m := Vector3.ZERO
 var _anchor_world_m := Vector3.ZERO
 var _last_hold_saturated: bool = false
+## Phase 9-E: タイヤ個体の損傷係数（摩耗・パンク）。健全時 1.0 で従来と同一の計算。
+var mu_scale: float = 1.0
+var rr_scale: float = 1.0
 
 
 func configure(specs: TireDynamicsSpecs, is_front: bool, wheel_radius_m: float, corner_eff_mass_kg: float) -> void:
@@ -158,6 +161,8 @@ func evaluate_step(input: Dictionary) -> Dictionary:
 	var mu_x := _specs.get_effective_mu_long(load_n)
 	var mu_y := _specs.get_effective_mu_lat(load_n)
 	var caps := Vector2(mu_x, mu_y) * load_n
+	if mu_scale != 1.0:
+		caps *= clampf(mu_scale, 0.3, 1.0)
 	var force := Vector2.ZERO
 	var rr := 0.0
 	var engage := maxf(_specs.static_hold_engage_speed_mps, 0.0)
@@ -194,7 +199,7 @@ func evaluate_step(input: Dictionary) -> Dictionary:
 		relaxed_slip_ratio = lerpf(relaxed_slip_ratio, ratio, blend)
 		relaxed_slip_angle_rad = lerpf(relaxed_slip_angle_rad, angle, blend)
 		# 転がり抵抗は符号付きの車体抵抗。接地せん断力だけが車輪へ反トルクを与える。
-		rr = -clampf(v.x / speed, -1.0, 1.0) * maxf(_specs.rolling_resistance_coeff, 0.0) * load_n
+		rr = -clampf(v.x / speed, -1.0, 1.0) * maxf(_specs.rolling_resistance_coeff, 0.0) * load_n * clampf(rr_scale, 1.0, 4.5)
 		rr = _passive_force(clampf(rr, -caps.x, caps.x), -v.x * _mass / dt)
 		var match_force := _rolling_impulse(v.x + rr * dt / _mass, momentum, brake * dt, inertia) / dt
 		var traction := caps.x * _curve(relaxed_slip_ratio, _specs.peak_slip_ratio)

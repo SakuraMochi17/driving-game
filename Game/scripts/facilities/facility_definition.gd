@@ -55,6 +55,9 @@ const DEFAULT_WORLD_HALF_EXTENT_M := 250.0
 @export var vehicle_park_position: Vector3 = Vector3.ZERO
 @export var vehicle_park_yaw_deg: float = 0.0
 @export var has_vehicle_parking: bool = true
+## Phase 9-E: 施設駐車場で NPC 駐車車両を置いてよい枠。Vector3(x, z, yaw_deg)（ワールド座標）。
+## vehicle_park_position（自車の予約枠・搬送先）とは別に持ち、ParkedVehicleManager が予約枠・給油レーン・車線との重なりを再確認する
+@export var npc_parking_slots: Array[Vector3] = []
 
 @export_group("Access")
 ## 道路から駐車位置・入口前までの舗装進入路（中心線の始点＝既存道路の路肩、終点＝建物前）。幅 0 で進入路なし

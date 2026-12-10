@@ -76,6 +76,15 @@ var _profile_min_usec: int = 0
 var _profile_max_usec: int = 0
 var _profile_total_usec: int = 0
 
+# Phase 9-E: 車両個体の損傷係数（VehicleDamageModifiers 由来。健全時はすべて 1.0 / 0.0）
+var _damage_drive_scale: float = 1.0
+var _damage_brake_scale: float = 1.0
+var _damage_steer_rate_scale: float = 1.0
+var _damage_max_steer_scale: float = 1.0
+var _damage_steer_pull_rad: float = 0.0
+var _damage_aero_scale: float = 1.0
+var _damage_radius_ramp_active: bool = false
+
 
 func configure(
 	body: RigidBody3D,
@@ -287,6 +296,14 @@ func integrate_forces(body: RigidBody3D, state: PhysicsDirectBodyState3D) -> voi
 	if grav_mag > 0.01:
 		_last_gravity_mps2 = grav_mag
 
+	# パンク時の有効半径低下は 0.5 秒程度かけて漸進させる（瞬間的な巨大力を防ぐ）
+	if _damage_radius_ramp_active:
+		var still_ramping: bool = false
+		for w in _wheels:
+			if w.step_damage_radius_ramp(dt):
+				still_ramping = true
+		_damage_radius_ramp_active = still_ramping
+
 	# 1. 速度感応アッカーマンステアリング更新
 	_update_steering(state.linear_velocity, dt)
 
@@ -397,7 +414,7 @@ func _step_single(
 			"wheel_right_world": w.get_wheel_right_world(xform.basis),
 			"contact_normal_world": w.contact_normal_world if w.is_grounded else xform.basis.y.normalized(),
 			"drive_torque_nm": drive_t,
-			"service_brake_input": _foot_brake_input,
+			"service_brake_input": _foot_brake_input * _damage_brake_scale,
 			"parking_brake_engaged": _parking_brake_engaged,
 			"park_lock_engaged": park_lock_on,
 			"is_driven_wheel": driven,
@@ -478,7 +495,7 @@ func _step_substepped(
 				"wheel_right_world": w.get_wheel_right_world(sim_xform.basis),
 				"contact_normal_world": w.contact_normal_world if w.is_grounded else sim_xform.basis.y.normalized(),
 				"drive_torque_nm": drive_t,
-				"service_brake_input": _foot_brake_input,
+				"service_brake_input": _foot_brake_input * _damage_brake_scale,
 				"parking_brake_engaged": _parking_brake_engaged,
 				"park_lock_engaged": park_lock_on,
 				"is_driven_wheel": driven,
@@ -547,13 +564,14 @@ func _update_steering(lin_vel: Vector3, dt: float) -> void:
 	var wheelbase_m: float = chassis_specs.get_wheelbase_m()
 	var horiz_speed: float = Vector2(lin_vel.x, lin_vel.z).length()
 	_current_max_steer_rad = tire_specs.compute_speed_sensitive_max_steer_rad(horiz_speed, wheelbase_m)
-	var target_center_rad: float = clampf(_steer_input, -1.0, 1.0) * _current_max_steer_rad
+	_current_max_steer_rad *= _damage_max_steer_scale
+	var target_center_rad: float = clampf(_steer_input, -1.0, 1.0) * _current_max_steer_rad + _damage_steer_pull_rad
 	var returning: bool = (
 		absf(target_center_rad) < absf(_current_center_steer_rad)
 		or (target_center_rad * _current_center_steer_rad < 0.0)
 	)
 	var rate: float = tire_specs.steer_return_rate_rad_s if returning else tire_specs.steer_rate_rad_s
-	_current_center_steer_rad = move_toward(_current_center_steer_rad, target_center_rad, maxf(rate, 0.1) * dt)
+	_current_center_steer_rad = move_toward(_current_center_steer_rad, target_center_rad, maxf(rate * _damage_steer_rate_scale, 0.1) * dt)
 	_apply_ackermann_to_front_wheels(_current_center_steer_rad)
 
 
@@ -645,6 +663,12 @@ func _step_powertrain_substep(sub_dt: float, chassis_basis: Basis, lin_vel: Vect
 	var wt: Variant = _last_pt_output.get("wheel_torques_nm", PackedFloat32Array([0.0, 0.0, 0.0, 0.0]))
 	if wt is PackedFloat32Array and (wt as PackedFloat32Array).size() == 4 and not _refueling_park_lock_override:
 		_current_wheel_torques_nm = wt as PackedFloat32Array
+		if _damage_drive_scale != 1.0:
+			# エンジン出力低下・駆動系効率低下（動力伝達不能時は 0）。テレメトリ配列を汚さないよう複製して掛ける
+			var scaled := PackedFloat32Array(_current_wheel_torques_nm)
+			for i in range(scaled.size()):
+				scaled[i] = scaled[i] * _damage_drive_scale
+			_current_wheel_torques_nm = scaled
 	else:
 		_current_wheel_torques_nm = PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 
@@ -662,7 +686,7 @@ func _apply_aerodynamic_drag(state: PhysicsDirectBodyState3D, dt: float) -> void
 		return
 	var raw_drag_n: float = powertrain_specs.compute_aero_drag_force_n(speed)
 	var max_passive_n: float = maxf(chassis_specs.total_curb_mass_kg, 1.0) * speed / maxf(dt, 0.0001)
-	var drag_n: float = minf(raw_drag_n, max_passive_n)
+	var drag_n: float = minf(raw_drag_n * _damage_aero_scale, max_passive_n)
 	var drag_vec_world: Vector3 = (-vel / speed) * drag_n
 	state.apply_central_force(drag_vec_world * _get_sprung_to_total_mass_ratio())
 	_last_aero_drag_force_n = drag_n
@@ -740,6 +764,31 @@ func _record_step_profile(elapsed_usec: int) -> void:
 ## -----------------------------------------------------------------------------
 ## `VehicleController` 連携用 公開制御・状態・テレポート API
 ## -----------------------------------------------------------------------------
+
+## Phase 9-E: 損傷係数を 1 回だけ適用（重複適用防止のため毎回基準値から設定し直す）。
+func set_damage_modifiers(mods: VehicleDamageModifiers) -> void:
+	if mods == null:
+		mods = VehicleDamageModifiers.new()
+	_damage_drive_scale = clampf(mods.get_drive_torque_scale(), 0.0, 1.0)
+	_damage_brake_scale = clampf(mods.brake_torque_scale, 0.25, 1.0)
+	_damage_steer_rate_scale = clampf(mods.steer_rate_scale, 0.35, 1.0)
+	_damage_max_steer_scale = clampf(mods.max_steer_scale, 0.55, 1.0)
+	_damage_steer_pull_rad = clampf(mods.steer_pull_rad, -deg_to_rad(4.5), deg_to_rad(4.5)) if is_finite(mods.steer_pull_rad) else 0.0
+	_damage_aero_scale = clampf(mods.aero_drag_scale, 1.0, 1.35)
+	for i in range(mini(_wheels.size(), 4)):
+		_wheels[i].apply_damage_scales(mods.spring_scale, mods.damper_scale, mods.tire_radius_offset_m[i])
+		if i < _tire_models.size():
+			_tire_models[i].mu_scale = clampf(mods.tire_mu_scale[i], 0.3, 1.0)
+			_tire_models[i].rr_scale = clampf(mods.tire_rr_scale[i], 1.0, 4.5)
+	_damage_radius_ramp_active = true
+
+
+func get_damage_scales_debug() -> Dictionary:
+	return {
+		"drive": _damage_drive_scale, "brake": _damage_brake_scale, "steer_rate": _damage_steer_rate_scale,
+		"max_steer": _damage_max_steer_scale, "steer_pull_rad": _damage_steer_pull_rad, "aero": _damage_aero_scale,
+	}
+
 
 func set_drive_controls(throttle: float, foot_brake: float, steer_input: float) -> void:
 	_throttle_input = clampf(throttle, 0.0, 1.0)

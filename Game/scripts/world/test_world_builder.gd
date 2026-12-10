@@ -598,11 +598,11 @@ func _build_intersection_markings(parent: Node3D, center: Vector3) -> void:
 	# 交差点中央パッチ（路面重なり防止のためわずかに高く）
 	_add_visual_box(parent, "IntersectionPatch", Vector3(10.6, 0.025, 10.6), center + Vector3(0.0, 0.015, 0.0), _mat_asphalt)
 
-	# 停止線 4 方向
-	_add_visual_box(parent, "StopLineS", Vector3(4.5, 0.01, 0.45), center + Vector3(-2.4, 0.032, -7.0), _mat_line_white)
-	_add_visual_box(parent, "StopLineN", Vector3(4.5, 0.01, 0.45), center + Vector3(2.4, 0.032, 7.0), _mat_line_white)
-	_add_visual_box(parent, "StopLineW", Vector3(0.45, 0.01, 4.5), center + Vector3(-7.0, 0.032, 2.4), _mat_line_white)
-	_add_visual_box(parent, "StopLineE", Vector3(0.45, 0.01, 4.5), center + Vector3(7.0, 0.032, -2.4), _mat_line_white)
+	# 停止線 4 方向（Phase 9-E: 左側通行の進入車線側へ修正。北上車線は +X 側、東進車線は -Z 側）
+	_add_visual_box(parent, "StopLineS", Vector3(4.5, 0.01, 0.45), center + Vector3(2.4, 0.032, -7.0), _mat_line_white)
+	_add_visual_box(parent, "StopLineN", Vector3(4.5, 0.01, 0.45), center + Vector3(-2.4, 0.032, 7.0), _mat_line_white)
+	_add_visual_box(parent, "StopLineW", Vector3(0.45, 0.01, 4.5), center + Vector3(-7.0, 0.032, -2.4), _mat_line_white)
+	_add_visual_box(parent, "StopLineE", Vector3(0.45, 0.01, 4.5), center + Vector3(7.0, 0.032, 2.4), _mat_line_white)
 
 	# 横断歩道ストライプ（南側・北側）
 	for i in range(-4, 5):

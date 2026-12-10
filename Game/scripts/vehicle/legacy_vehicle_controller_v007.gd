@@ -140,6 +140,11 @@ func _init_powertrain_and_transmission() -> void:
 	# 初期状態: P レンジ、エンジン停止（OFF）、燃料満タン（40L）
 
 
+var _damage_mods: VehicleDamageModifiers
+var _driver_restriction: int = 0
+var _legacy_wheel_bases: Array[Dictionary] = []
+
+
 func _apply_specs_to_body() -> void:
 	mass = specs.mass_kg
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
@@ -263,6 +268,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var input_state: VehicleInputState = _sample_input(delta)
+	DriverRestriction.apply_to_input(input_state, _driver_restriction, get_speed_kmh())
 	_copy_last_input_state(input_state)
 
 	_update_steering(input_state.steer, delta)
@@ -333,6 +339,8 @@ func _update_steering(steer_input: float, delta: float) -> void:
 	var speed_kmh: float = get_speed_kmh()
 	var speed_factor: float = specs.get_speed_steer_factor(speed_kmh)
 	var target_steer: float = steer_input * specs.get_max_steer_rad() * speed_factor
+	if _damage_mods != null:
+		target_steer = target_steer * _damage_mods.max_steer_scale + _legacy_puncture_pull_rad()
 	_current_steer_rad = move_toward(_current_steer_rad, target_steer, specs.steer_speed_rad * delta)
 	steering = _current_steer_rad
 
@@ -397,7 +405,7 @@ func _update_powertrain_and_drivetrain(input_state: VehicleInputState, delta: fl
 	# 3. 制動力の合算（フットブレーキ / パーキングブレーキ / パーキングロックはすべて独立系統）
 	var applied_brake: float = 0.0
 	if _is_foot_braking:
-		applied_brake = maxf(applied_brake, specs.max_brake_force * input_state.foot_brake)
+		applied_brake = maxf(applied_brake, specs.max_brake_force * input_state.foot_brake * (_damage_mods.brake_torque_scale if _damage_mods != null else 1.0))
 	if _is_handbrake_active:
 		applied_brake = maxf(applied_brake, specs.handbrake_force)
 	if transmission.is_parking_locked() or _is_refueling_locked:
@@ -445,8 +453,16 @@ func _update_powertrain_and_drivetrain(input_state: VehicleInputState, delta: fl
 		var aero_force: Vector3 = -linear_velocity.normalized() * (specs.aero_drag_coeff * speed_mps * speed_mps)
 		apply_central_force(aero_force)
 
+	if _damage_mods != null:
+		applied_engine_force *= _damage_mods.get_drive_torque_scale()
 	engine_force = applied_engine_force
 	brake = applied_brake
+	# パンク輪の転がり抵抗増加（旧物理の近似）
+	if _damage_mods != null and not _pb_static_hold_active and _pending_teleport_frames <= 0:
+		var legacy_wheels: Array[VehicleWheel3D] = [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]
+		for i in range(4):
+			if _damage_mods.tire_punctured[i] and legacy_wheels[i] != null:
+				legacy_wheels[i].brake = maxf(legacy_wheels[i].brake, 0.6)
 
 
 func _update_fuel_system(input_state: VehicleInputState, delta: float, step_distance_m: float) -> void:
@@ -680,6 +696,12 @@ func try_start_engine() -> Dictionary:
 	if fuel_system != null and fuel_system.is_empty():
 		_set_feedback_message("Cannot start engine: Fuel empty", 2.5, "FEEDBACK_CANNOT_START_EMPTY")
 		return {"ok": false, "reason_key": "FEEDBACK_CANNOT_START_EMPTY"}
+	if DriverRestriction.blocks_engine_start(_driver_restriction):
+		_set_feedback_message("Cannot start engine: driver injured", 2.5, "FEEDBACK_CANNOT_START_INJURED")
+		return {"ok": false, "reason_key": "FEEDBACK_CANNOT_START_INJURED"}
+	if _damage_mods != null and not _damage_mods.engine_operable:
+		_set_feedback_message("Cannot start engine: engine damaged", 2.5, "FEEDBACK_CANNOT_START_ENGINE_DAMAGED")
+		return {"ok": false, "reason_key": "FEEDBACK_CANNOT_START_ENGINE_DAMAGED"}
 	if not _is_engine_interlock_stopped():
 		_set_feedback_message("Stop vehicle before starting engine", 2.4, "FEEDBACK_ENGINE_START_NEED_STOP")
 		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_START_NEED_STOP"}
@@ -788,6 +810,71 @@ func get_light_state() -> Dictionary:
 	}
 
 
+
+# ---------------------------------------------------------------- Phase 9-E 損傷・運転制限
+
+## 損傷係数の適用（VehicleDamageController から変化時のみ呼ばれる）。基準 Resource は変更しない。
+func apply_damage_modifiers(mods: VehicleDamageModifiers) -> void:
+	_damage_mods = mods
+	_apply_legacy_wheel_damage()
+	if _light_controller != null:
+		_light_controller.set_broken_lamps(mods.broken_lamps if mods != null else {})
+	if _visuals != null and _visuals.has_method("set_tire_flat_states") and mods != null:
+		_visuals.call("set_tire_flat_states", mods.tire_punctured)
+	if mods != null and not mods.engine_operable and powertrain != null and (powertrain.is_running() or powertrain.is_starting()):
+		powertrain.stop_engine()
+		_set_feedback_message("Engine stalled: engine damaged", 3.0, "FEEDBACK_ENGINE_DAMAGED_STALL")
+
+
+func get_damage_modifiers() -> VehicleDamageModifiers:
+	return _damage_mods
+
+
+func set_driver_restriction(level: int) -> void:
+	_driver_restriction = clampi(level, DriverRestriction.NONE, DriverRestriction.INCAPACITATED)
+
+
+func get_driver_restriction() -> int:
+	return _driver_restriction
+
+
+## 旧物理（VehicleBody3D）の近似適用: 車輪摩擦・サスペンション・半径を基準値からの倍率で設定する。
+## 転がり抵抗の増加はパンク輪の微小ブレーキ、アライメント狂い・パンクの引っ張りは操舵オフセットで近似する。
+func _apply_legacy_wheel_damage() -> void:
+	var wheels: Array[VehicleWheel3D] = [_wheel_fl, _wheel_fr, _wheel_rl, _wheel_rr]
+	if _legacy_wheel_bases.is_empty():
+		for w in wheels:
+			if w == null:
+				_legacy_wheel_bases.append({})
+				continue
+			_legacy_wheel_bases.append({
+				"friction": w.wheel_friction_slip, "stiffness": w.suspension_stiffness,
+				"comp": w.damping_compression, "relax": w.damping_relaxation, "radius": w.wheel_radius,
+			})
+	var mods: VehicleDamageModifiers = _damage_mods if _damage_mods != null else VehicleDamageModifiers.new()
+	for i in range(4):
+		var w: VehicleWheel3D = wheels[i]
+		var base: Dictionary = _legacy_wheel_bases[i]
+		if w == null or base.is_empty():
+			continue
+		w.wheel_friction_slip = float(base["friction"]) * clampf(mods.tire_mu_scale[i], 0.3, 1.0)
+		w.suspension_stiffness = float(base["stiffness"]) * clampf(mods.spring_scale, 0.55, 1.0)
+		w.damping_compression = float(base["comp"]) * clampf(mods.damper_scale, 0.35, 1.0)
+		w.damping_relaxation = float(base["relax"]) * clampf(mods.damper_scale, 0.35, 1.0)
+		w.wheel_radius = maxf(float(base["radius"]) + clampf(mods.tire_radius_offset_m[i], -0.05, 0.0), 0.1)
+
+
+func _legacy_puncture_pull_rad() -> float:
+	if _damage_mods == null:
+		return 0.0
+	var pull: float = _damage_mods.steer_pull_rad
+	# 左（+X）側のパンクは左へ、右側は右へ引っ張られる（操舵入力の正は左）
+	for i in range(4):
+		if _damage_mods.tire_punctured[i]:
+			pull += deg_to_rad(1.2) * (1.0 if i % 2 == 0 else -1.0)
+	return pull
+
+
 func get_light_controller() -> VehicleLightController:
 	return _light_controller
 
@@ -869,6 +956,9 @@ func request_shift_position(target_pos: TransmissionBase.ShiftPosition) -> bool:
 	if _is_refueling_locked:
 		_set_feedback_message("Cannot shift gear while refueling", 2.2, "FEEDBACK_CANNOT_SHIFT_REFUELING")
 		return false
+	if DriverRestriction.blocks_leaving_park(_driver_restriction) and transmission.get_shift_position() == TransmissionBase.ShiftPosition.P and target_pos != TransmissionBase.ShiftPosition.P:
+		_set_feedback_message("Cannot shift out of P: driver injured", 2.4, "FEEDBACK_SHIFT_LOCKED_INJURED")
+		return false
 	var input_state: VehicleInputState = _sample_input()
 	var ok: bool = (transmission as AutomaticTransmission).request_shift_position(
 		target_pos,
@@ -884,6 +974,9 @@ func _perform_shift_step(direction: int) -> bool:
 		return false
 	if _is_refueling_locked:
 		_set_feedback_message("Cannot shift gear while refueling", 2.2, "FEEDBACK_CANNOT_SHIFT_REFUELING")
+		return false
+	if DriverRestriction.blocks_leaving_park(_driver_restriction) and transmission.get_shift_position() == TransmissionBase.ShiftPosition.P and direction > 0:
+		_set_feedback_message("Cannot shift out of P: driver injured", 2.4, "FEEDBACK_SHIFT_LOCKED_INJURED")
 		return false
 	var input_state: VehicleInputState = _sample_input()
 	var ok: bool = transmission.request_shift_step(

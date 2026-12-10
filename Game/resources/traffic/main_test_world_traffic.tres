@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="TrafficNetworkData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/traffic/traffic_network_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+junctions = Array[Dictionary]([{"id": "J1", "center": Vector3(0, 0, 80), "radius_m": 7.0, "control": "all_way_stop", "priority_roads": []}, {"id": "J2", "center": Vector3(70, 0, 80), "radius_m": 8.0, "control": "priority", "priority_roads": ["MainEastWest"]}, {"id": "J3", "center": Vector3(0, 0, -40), "radius_m": 8.0, "control": "priority", "priority_roads": ["MainNorthSouth"]}])
+dead_end_trim_m = 8.0
+ped_nodes = Array[Vector3]([Vector3(-5.6, 0, -120), Vector3(-5.6, 0, -37.5), Vector3(-5.6, 0, -20), Vector3(-5.6, 0, 7.5), Vector3(-5.6, 0, 46.6), Vector3(-5.6, 0, 66.6), Vector3(-5.6, 0, 74.4), Vector3(-5.6, 0, 85.6), Vector3(-5.6, 0, 140), Vector3(5.6, 0, -120), Vector3(5.6, 0, -20), Vector3(5.6, 0, -5.0), Vector3(5.6, 0, 60), Vector3(5.6, 0, 74.4), Vector3(5.6, 0, 85.6), Vector3(5.6, 0, 140), Vector3(-100, 0, 74.4), Vector3(-45.5, 0, 74.4), Vector3(-100, 0, 85.6), Vector3(60, 0, 74.4), Vector3(100, 0, 85.6), Vector3(40, 0, 85.6), Vector3(-10, 0, 85.6), Vector3(-19.5, 0, 46.6), Vector3(-19.5, 0, 66.6), Vector3(-35.0, 0, 7.5), Vector3(15.5, 0, -5.0), Vector3(-45.0, 0, 65.8)])
+ped_edges = Array[Vector3i]([Vector3i(0, 1, 0), Vector3i(1, 2, 0), Vector3i(2, 3, 0), Vector3i(3, 4, 0), Vector3i(4, 5, 0), Vector3i(5, 6, 0), Vector3i(7, 22, 0), Vector3i(22, 18, 0), Vector3i(7, 8, 0), Vector3i(10, 11, 0), Vector3i(11, 12, 0), Vector3i(12, 13, 0), Vector3i(14, 15, 0), Vector3i(16, 17, 0), Vector3i(17, 6, 0), Vector3i(13, 19, 0), Vector3i(14, 21, 0), Vector3i(21, 20, 0), Vector3i(2, 10, 1), Vector3i(6, 13, 2), Vector3i(7, 14, 2), Vector3i(6, 7, 1), Vector3i(13, 14, 1), Vector3i(23, 4, 0), Vector3i(24, 5, 0), Vector3i(25, 3, 0), Vector3i(26, 11, 0), Vector3i(27, 17, 0)])
+ped_idle_nodes = Array[int]([23, 24, 25, 26, 27])
+sidewalk_visual_width_m = 1.1
+default_moving_vehicles = 8
+default_pedestrians = 12
+default_parked_vehicles = 6

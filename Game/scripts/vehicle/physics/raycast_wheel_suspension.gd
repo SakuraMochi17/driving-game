@@ -64,6 +64,17 @@ var _ray_query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.new()
 var _visual_pivot: Node3D
 var _spin_pivot: Node3D
 
+# Phase 9-E: 損傷係数（基準値は configure_from_specs の結果を保持し、毎回そこから設定し直す）
+var _damage_bases_valid: bool = false
+var _base_spring_stiffness: float = 0.0
+var _base_damper_compression: float = 0.0
+var _base_damper_rebound: float = 0.0
+var _base_wheel_radius: float = 0.0
+var _damage_radius_offset_m: float = 0.0
+var _damage_radius_target_m: float = 0.0
+## パンクによる有効半径の変化速度 [m/s]（0.045 m を約 0.5 s で変化させる）
+const DAMAGE_RADIUS_RATE_MPS: float = 0.09
+
 
 func configure_from_specs(
 	specs: ChassisSuspensionSpecs,
@@ -113,7 +124,42 @@ func configure_from_specs(
 	_ray_query.exclude = chassis_exclude_rids
 	_ray_query.collide_with_areas = false
 	_ray_query.collide_with_bodies = true
+	# Phase 9-E: 一般車両（layer 2）・徒歩プレイヤー（layer 3）・歩行者（layer 5）は路面として扱わない
+	_ray_query.collision_mask = 0xFFFFFFFF & ~(2 | 4 | 16)
+	_base_spring_stiffness = spring_stiffness_n_per_m
+	_base_damper_compression = damper_compression_ns_per_m
+	_base_damper_rebound = damper_rebound_ns_per_m
+	_base_wheel_radius = wheel_radius_m
+	_damage_bases_valid = true
+	_damage_radius_offset_m = 0.0
+	_damage_radius_target_m = 0.0
 	reset_state()
+
+
+func apply_damage_scales(spring_scale: float, damper_scale: float, radius_offset_target_m: float) -> void:
+	if not _damage_bases_valid:
+		_base_spring_stiffness = spring_stiffness_n_per_m
+		_base_damper_compression = damper_compression_ns_per_m
+		_base_damper_rebound = damper_rebound_ns_per_m
+		_base_wheel_radius = wheel_radius_m
+		_damage_bases_valid = true
+	spring_stiffness_n_per_m = maxf(_base_spring_stiffness * clampf(spring_scale, 0.55, 1.0), 100.0)
+	damper_compression_ns_per_m = _base_damper_compression * clampf(damper_scale, 0.35, 1.0)
+	damper_rebound_ns_per_m = _base_damper_rebound * clampf(damper_scale, 0.35, 1.0)
+	_damage_radius_target_m = clampf(radius_offset_target_m if is_finite(radius_offset_target_m) else 0.0, -0.05, 0.0)
+
+
+## 有効半径を目標へ漸進させる。まだ変化中なら true。
+func step_damage_radius_ramp(dt: float) -> bool:
+	if not _damage_bases_valid:
+		return false
+	_damage_radius_offset_m = move_toward(_damage_radius_offset_m, _damage_radius_target_m, DAMAGE_RADIUS_RATE_MPS * maxf(dt, 0.0))
+	wheel_radius_m = maxf(_base_wheel_radius + _damage_radius_offset_m, 0.1)
+	return not is_equal_approx(_damage_radius_offset_m, _damage_radius_target_m)
+
+
+func get_damage_radius_offset_m() -> float:
+	return _damage_radius_offset_m
 
 
 func reset_state() -> void:

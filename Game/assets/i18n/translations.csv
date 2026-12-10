@@ -248,3 +248,61 @@ LOC_DIR_BEHIND_LEFT,左後方,Behind left
 LOC_DIR_LEFT,左,Left
 LOC_DIR_AHEAD_LEFT,左前方,Ahead left
 REFUEL_MENU_OUT_OF_ZONE,給油はガソリンスタンドの給油レーンで停車して F / A,Refuel: stop in a gas station lane and press F / A
+INJURY_STAGE_HEALTHY,健康,Healthy
+INJURY_STAGE_LIGHT,軽傷,Light injury
+INJURY_STAGE_MODERATE,中等傷,Moderate injury
+INJURY_STAGE_SEVERE,重傷,Severe injury
+INJURY_STAGE_INCAPACITATED,行動不能,Incapacitated
+HUD_HEALTH,体力 %d,HP %d
+HUD_VEHICLE_DAMAGE,車両損傷 %d%%,Vehicle damage %d%%
+HUD_VEHICLE_WARN_ENGINE,エンジン損傷,Engine damaged
+HUD_VEHICLE_WARN_PUNCTURE,パンク: %s,Flat: %s
+HUD_VEHICLE_WARN_LIGHTS,灯火故障 %d,Lights out: %d
+HUD_VEHICLE_WARN_UNDRIVABLE,走行不能,Undrivable
+FEEDBACK_CANNOT_START_INJURED,重傷のため運転を始められません,Too injured to start driving
+FEEDBACK_CANNOT_START_ENGINE_DAMAGED,エンジンが損傷していて始動できません,Engine damaged: cannot start
+FEEDBACK_SHIFT_LOCKED_INJURED,重傷のため発進できません,Too injured to drive off
+FEEDBACK_ENGINE_DAMAGED_STALL,エンジン損傷で停止しました,Engine stalled from damage
+FEEDBACK_BOARD_BLOCKED_INJURED,重傷のため運転できません,Too injured to drive
+NOTICE_ACCIDENT_MINOR,接触しました,Minor collision
+NOTICE_ACCIDENT_MODERATE,衝突しました,Collision
+NOTICE_ACCIDENT_SEVERE,激しく衝突しました,Severe collision
+NOTICE_PEDESTRIAN_HIT,歩行者と接触しました,Hit a pedestrian
+NOTICE_PLAYER_HIT,車両にはねられました,Hit by a vehicle
+NOTICE_FALL,落下で負傷しました,Injured by a fall
+NOTICE_INJURY_STAGE,負傷: %s,Injury: %s
+NOTICE_SAFE_STOP,安全な場所に停車してください,Stop the car safely
+NOTICE_INCAPACITATED,行動不能になりました,You are incapacitated
+NOTICE_TIRE_PUNCTURED,タイヤがパンクしました（%s）,Tire punctured (%s)
+NOTICE_LAMP_BROKEN,灯火が故障しました（%s）,Light broken (%s)
+NOTICE_VEHICLE_UNDRIVABLE,車両が走行不能になりました,Vehicle is undrivable
+TIRE_FL,左前,Front left
+TIRE_FR,右前,Front right
+TIRE_RL,左後,Rear left
+TIRE_RR,右後,Rear right
+LAMP_HEADLIGHT_L,左前照灯,Left headlight
+LAMP_HEADLIGHT_R,右前照灯,Right headlight
+LAMP_TAIL_L,左尾灯,Left tail light
+LAMP_TAIL_R,右尾灯,Right tail light
+LAMP_BRAKE_L,左制動灯,Left brake light
+LAMP_BRAKE_R,右制動灯,Right brake light
+LAMP_HIGH_MOUNT,ハイマウントストップランプ,High-mount stop lamp
+LAMP_BLINKER_FL,左前ウインカー,Front left blinker
+LAMP_BLINKER_FR,右前ウインカー,Front right blinker
+LAMP_BLINKER_RL,左後ウインカー,Rear left blinker
+LAMP_BLINKER_RR,右後ウインカー,Rear right blinker
+LAMP_REVERSE,後退灯,Reverse light
+DEBUG_DT_TITLE,事故・交通デバッグ（F5）,Accident / traffic debug (F5)
+DEBUG_DT_AI_TOGGLE,交通 AI 停止/再開,Pause/resume traffic AI
+DEBUG_DT_TRAFFIC_CYCLE,交通量を切替,Cycle traffic volume
+DEBUG_DT_TRAFFIC_SET,交通量: 車両 %d / 歩行者 %d,Traffic: %d vehicles / %d pedestrians
+DEBUG_DT_HP_MINUS,HP -20,HP -20
+DEBUG_DT_HP_SEVERE,HP を 20 に（重傷）,Set HP 20 (severe)
+DEBUG_DT_HP_ZERO,HP を 0 に（行動不能）,Set HP 0 (incapacitated)
+DEBUG_DT_HEAL,開発用回復,Debug heal
+DEBUG_DT_PART_DAMAGE,車両部位に損傷,Damage next vehicle part
+DEBUG_DT_PUNCTURE,次のタイヤをパンク,Puncture next tire
+DEBUG_DT_BREAK_LAMP,次の灯火を故障,Break next lamp
+DEBUG_DT_REPAIR,開発用修理,Debug repair
+DEBUG_DT_LANES,車線・歩行経路を表示,Show lanes / paths
+DEBUG_DT_CLOSE,閉じる,Close

@@ -40,6 +40,8 @@ var _facility_builder: FacilityWorldBuilder
 var _interaction_scanner: InteractionScanner
 # F / Pad A を一度離すまで次のインタラクションを受け付けない（解除は解放イベントと毎フレーム監視で行う）
 var _interact_requires_release: bool = false
+## Phase 9-E: 事故・損傷・交通 AI の統合ノード
+var _damage_traffic: DamageTrafficCoordinator
 
 var _dev_multiplier_index: int = 0
 var _dev_time_scale_index: int = 0
@@ -148,12 +150,25 @@ func _ready() -> void:
 	# 7. 施設・HOME・インタラクション・位置案内（Phase 9-D）
 	_setup_facilities()
 
+	# 7.5 事故・人体/車両損傷・交通 AI（Phase 9-E）。ヘッドレステストでは交通量 0 が既定
+	_setup_damage_and_traffic()
+
 	# 8. タイトル画面の「つづきから」経由なら自動ロード
 	if TitleScreen.pending_load_on_world_start:
 		TitleScreen.pending_load_on_world_start = false
 		perform_load_game()
 
 	_sync_vehicle_input_block()
+
+
+func _setup_damage_and_traffic() -> void:
+	_damage_traffic = DamageTrafficCoordinator.new()
+	add_child(_damage_traffic)
+	_damage_traffic.setup(self, vehicle, player, _game_clock, _day_night_controller, world_builder, _facility_registry, hud)
+
+
+func get_damage_traffic() -> DamageTrafficCoordinator:
+	return _damage_traffic
 
 
 func _connect_hud_signals() -> void:
@@ -359,6 +374,11 @@ func try_exit_vehicle() -> Dictionary:
 func try_board_vehicle() -> Dictionary:
 	if _boarding_service == null:
 		return {"ok": false, "reason_key": "FEEDBACK_BOARD_BLOCKED"}
+	# Phase 9-E: 重傷以上では新たに運転を始めない
+	if _damage_traffic != null and not _damage_traffic.can_start_driving():
+		if hud != null:
+			hud.show_notice(tr("FEEDBACK_BOARD_BLOCKED_INJURED"), true)
+		return {"ok": false, "reason_key": "FEEDBACK_BOARD_BLOCKED_INJURED"}
 	var modal_open: bool = _is_modal_ui_open()
 	var res: Dictionary = _boarding_service.try_board_vehicle(
 		player,
@@ -583,6 +603,9 @@ func reset_player_vehicle() -> void:
 		station.cancel_refuel()
 	if hud != null and hud.is_refuel_menu_visible():
 		hud.set_refuel_menu_visible(false)
+	# Phase 9-E: R は事故として判定しない。HP・車両損傷・パンク・灯火故障は変更しない
+	if _damage_traffic != null:
+		_damage_traffic.on_player_vehicle_reset()
 	if vehicle != null:
 		vehicle.reset_vehicle()
 	if follow_camera != null:
@@ -662,6 +685,8 @@ func perform_load_game() -> Dictionary:
 		_economy_system.apply_save_state(data["economy"])
 	if _game_clock != null and data.has("clock"):
 		_game_clock.apply_save_state(data["clock"])
+	if _damage_traffic != null:
+		_damage_traffic.on_game_loaded()
 	if vehicle != null and data.has("vehicle"):
 		vehicle.apply_save_state(data["vehicle"])
 	_set_player_seated_inactive()

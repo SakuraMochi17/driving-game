@@ -64,6 +64,8 @@ var transmission: TransmissionBase
 var fuel_system: FuelSystem
 
 var _physics: IntegratedVehiclePhysics
+var _damage_mods: VehicleDamageModifiers
+var _driver_restriction: int = 0
 var _light_controller: VehicleLightController
 var _world_builder: TestWorldBuilder
 var _updating_compat_fields: bool = false
@@ -211,6 +213,7 @@ func _physics_process(delta: float) -> void:
 			_physics.force_drive_gear_for_test(transmission.current_gear)
 
 	var input_state: VehicleInputState = _sample_input(delta)
+	DriverRestriction.apply_to_input(input_state, _driver_restriction, get_speed_kmh())
 	_copy_last_input_state(input_state)
 
 	_is_foot_braking = input_state.foot_brake > 0.01
@@ -611,6 +614,12 @@ func try_start_engine() -> Dictionary:
 	if fuel_system != null and fuel_system.is_empty():
 		_set_feedback_message("Cannot start engine: Fuel empty", 2.5, "FEEDBACK_CANNOT_START_EMPTY")
 		return {"ok": false, "reason_key": "FEEDBACK_CANNOT_START_EMPTY"}
+	if DriverRestriction.blocks_engine_start(_driver_restriction):
+		_set_feedback_message("Cannot start engine: driver injured", 2.5, "FEEDBACK_CANNOT_START_INJURED")
+		return {"ok": false, "reason_key": "FEEDBACK_CANNOT_START_INJURED"}
+	if _damage_mods != null and not _damage_mods.engine_operable:
+		_set_feedback_message("Cannot start engine: engine damaged", 2.5, "FEEDBACK_CANNOT_START_ENGINE_DAMAGED")
+		return {"ok": false, "reason_key": "FEEDBACK_CANNOT_START_ENGINE_DAMAGED"}
 	if not _is_engine_interlock_stopped():
 		_set_feedback_message("Stop vehicle before starting engine", 2.4, "FEEDBACK_ENGINE_START_NEED_STOP")
 		return {"ok": false, "reason_key": "FEEDBACK_ENGINE_START_NEED_STOP"}
@@ -809,6 +818,9 @@ func request_shift_position(target_pos: TransmissionBase.ShiftPosition) -> bool:
 		return false
 
 	var cur_pos: TransmissionBase.ShiftPosition = int(_physics.get_shift_range()) as TransmissionBase.ShiftPosition
+	if DriverRestriction.blocks_leaving_park(_driver_restriction) and cur_pos == TransmissionBase.ShiftPosition.P and target_pos != TransmissionBase.ShiftPosition.P:
+		_set_feedback_message("Cannot shift out of P: driver injured", 2.4, "FEEDBACK_SHIFT_LOCKED_INJURED")
+		return false
 	if target_pos == cur_pos:
 		return false
 
@@ -1268,6 +1280,35 @@ func _compute_safe_restore_basis(rot_variant: Variant) -> Basis:
 ## -----------------------------------------------------------------------------
 ## 公開状態・物理テレメトリ・カメラ・HUD 参照 API
 ## -----------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------- Phase 9-E 損傷・運転制限
+
+## 損傷係数の適用（VehicleDamageController から変化時のみ呼ばれる）。基準 Resource は変更しない。
+func apply_damage_modifiers(mods: VehicleDamageModifiers) -> void:
+	_damage_mods = mods
+	if _physics != null:
+		_physics.set_damage_modifiers(mods)
+	if _light_controller != null:
+		_light_controller.set_broken_lamps(mods.broken_lamps if mods != null else {})
+	if _visuals != null and _visuals.has_method("set_tire_flat_states") and mods != null:
+		_visuals.call("set_tire_flat_states", mods.tire_punctured)
+	if mods != null and not mods.engine_operable and (_ignition_state == PowertrainBase.IgnitionState.RUNNING or _ignition_state == PowertrainBase.IgnitionState.STARTING):
+		_force_stop_engine_internal()
+		_set_feedback_message("Engine stalled: engine damaged", 3.0, "FEEDBACK_ENGINE_DAMAGED_STALL")
+
+
+func get_damage_modifiers() -> VehicleDamageModifiers:
+	return _damage_mods
+
+
+func set_driver_restriction(level: int) -> void:
+	_driver_restriction = clampi(level, DriverRestriction.NONE, DriverRestriction.INCAPACITATED)
+
+
+func get_driver_restriction() -> int:
+	return _driver_restriction
+
 
 func get_physics() -> IntegratedVehiclePhysics:
 	return _physics

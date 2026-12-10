@@ -54,6 +54,16 @@ var _last_slide_contacts: Array[Dictionary] = []
 var _safe_spawn_transform: Transform3D = Transform3D.IDENTITY
 var _has_valid_position_sample: bool = false
 
+# Phase 9-E: 負傷による移動制限・はね飛ばし・行動不能（PlayerHealthSystem が設定）
+var _injury_run_allowed: bool = true
+var _injury_run_speed_mps: float = -1.0
+var _injury_walk_speed_mps: float = -1.0
+var _injury_jump_allowed: bool = true
+var _injury_jump_height_m: float = -1.0
+var _incapacitated: bool = false
+var _knockback_timer: float = 0.0
+const KNOCKBACK_DECEL_MPS2: float = 3.5
+
 
 func _ready() -> void:
 	if specs == null:
@@ -246,6 +256,12 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var foot_active: bool = _is_foot_control_active()
+	var look_active: bool = foot_active and not _incapacitated
+	if _knockback_timer > 0.0:
+		_knockback_timer = maxf(_knockback_timer - delta, 0.0)
+	# 行動不能中・はね飛ばされ中は移動・ジャンプ入力を受け付けない
+	if _incapacitated or _knockback_timer > 0.0:
+		foot_active = false
 
 	# 1. 視点入力の更新（操作許可中のみ）
 	_look_input.step_look(
@@ -255,7 +271,7 @@ func _physics_process(delta: float) -> void:
 		specs.look_stick_deadzone,
 		specs.get_pitch_min_rad(),
 		specs.get_pitch_max_rad(),
-		foot_active
+		look_active
 	)
 	_sync_camera_transforms()
 
@@ -268,6 +284,10 @@ func _physics_process(delta: float) -> void:
 		move_vec = sampled["move"]
 		sprint_held = bool(sampled["sprint"])
 		jump_pressed = bool(sampled["jump"])
+		if not _injury_run_allowed:
+			sprint_held = false
+		if not _injury_jump_allowed:
+			jump_pressed = false
 	else:
 		if not _sample_raw_jump_pressed():
 			_jump_require_release = false
@@ -289,13 +309,17 @@ func _physics_process(delta: float) -> void:
 		wish_dir_world = Vector3.ZERO
 		input_mag = 0.0
 
-	var max_speed: float = specs.run_speed_mps if sprint_held else specs.walk_speed_mps
+	var run_speed: float = _injury_run_speed_mps if _injury_run_speed_mps > 0.0 else specs.run_speed_mps
+	var walk_speed: float = _injury_walk_speed_mps if _injury_walk_speed_mps > 0.0 else specs.walk_speed_mps
+	var max_speed: float = run_speed if sprint_held else walk_speed
 	var target_horiz_vel: Vector3 = wish_dir_world * (max_speed * input_mag)
 
 	var cur_horiz_vel := Vector3(velocity.x, 0.0, velocity.z)
 	var accel_rate: float = specs.ground_accel_mps2 if target_horiz_vel.length_squared() > 0.0001 else specs.ground_decel_mps2
 	if not is_on_floor():
 		accel_rate *= clampf(specs.air_control_ratio, 0.0, 1.0)
+	if _knockback_timer > 0.0:
+		accel_rate = 0.0 if not is_on_floor() else KNOCKBACK_DECEL_MPS2
 
 	var next_horiz_vel: Vector3 = cur_horiz_vel.move_toward(target_horiz_vel, accel_rate * delta)
 	velocity.x = next_horiz_vel.x
@@ -307,7 +331,7 @@ func _physics_process(delta: float) -> void:
 
 	var jumped_this_step: bool = false
 	if is_on_floor() and jump_pressed and not _jump_require_release:
-		velocity.y = specs.get_jump_velocity_mps(delta)
+		velocity.y = specs.get_jump_velocity_mps(delta) if _injury_jump_height_m <= 0.0 else maxf(sqrt(2.0 * maxf(specs.gravity_mps2, 0.1) * _injury_jump_height_m) - 0.5 * maxf(specs.gravity_mps2, 0.1) * delta, 0.1)
 		_jump_require_release = true
 		jumped_this_step = true
 	elif not is_on_floor():
@@ -618,3 +642,48 @@ func get_debug_state() -> Dictionary:
 		"play_mode": get_current_play_mode_name(),
 		"last_pre_landing_vy_mps": _last_pre_landing_vy_mps,
 	}
+
+
+# ---------------------------------------------------------------- Phase 9-E 負傷
+
+## limits: { run_allowed, run_speed_mps(-1=既定), walk_speed_mps(-1=既定), jump_allowed, jump_height_m(-1=既定) }
+func set_injury_movement_limits(limits: Dictionary) -> void:
+	_injury_run_allowed = bool(limits.get("run_allowed", true))
+	_injury_run_speed_mps = float(limits.get("run_speed_mps", -1.0))
+	_injury_walk_speed_mps = float(limits.get("walk_speed_mps", -1.0))
+	_injury_jump_allowed = bool(limits.get("jump_allowed", true))
+	_injury_jump_height_m = float(limits.get("jump_height_m", -1.0))
+
+
+func get_injury_movement_limits() -> Dictionary:
+	return {
+		"run_allowed": _injury_run_allowed,
+		"run_speed_mps": _injury_run_speed_mps if _injury_run_speed_mps > 0.0 else specs.run_speed_mps,
+		"walk_speed_mps": _injury_walk_speed_mps if _injury_walk_speed_mps > 0.0 else specs.walk_speed_mps,
+		"jump_allowed": _injury_jump_allowed,
+		"jump_height_m": _injury_jump_height_m if _injury_jump_height_m > 0.0 else specs.jump_height_m,
+	}
+
+
+func set_incapacitated(value: bool) -> void:
+	_incapacitated = value
+	if value:
+		_ext_move_input = Vector2.ZERO
+		_ext_jump_pressed = false
+
+
+func is_incapacitated() -> bool:
+	return _incapacitated
+
+
+## 車両との衝突によるはね飛ばし。一定時間は操作を受け付けず、地上では緩やかに減速する。
+func apply_knockback(knock_velocity: Vector3, stun_sec: float = 0.7) -> void:
+	if not knock_velocity.is_finite():
+		return
+	velocity = knock_velocity
+	_knockback_timer = maxf(_knockback_timer, stun_sec)
+	_was_on_floor = false
+
+
+func is_knocked_back() -> bool:
+	return _knockback_timer > 0.0
