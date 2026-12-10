@@ -165,7 +165,11 @@ func run() -> void:
 	await test_range_and_occlusion()
 	await test_facility_panel()
 	await test_vehicle_locator_hud()
+	await test_locator_eight_directions()
+	await test_hud_screen_layout()
 	await test_driving_isolation()
+	await test_facility_access_routes()
+	await test_drive_into_facilities()
 
 	print("Phase 9-D facility: PASS=%d FAIL=%d" % [passed, failed])
 	quit(0 if failed == 0 else 1)
@@ -266,7 +270,7 @@ func test_geometry_and_layout() -> void:
 		for ix in range(-2, 3):
 			for iz in range(-2, 3):
 				var p := Vector3(def.world_position.x + half.x * ix / 2.0, 0.0, def.world_position.z + half.y * iz / 2.0)
-				if wb.is_on_road(p) and not road_overlap.has(def.facility_id):
+				if on_road_excluding(wb, p, "Access_" + def.facility_id) and not road_overlap.has(def.facility_id):
 					road_overlap.append(def.facility_id)
 		for tp in EXISTING_TEST_POINTS:
 			var margin: float = 3.0
@@ -275,7 +279,7 @@ func test_geometry_and_layout() -> void:
 	check(targets_ok, "Every facility has an InteractableTarget at its interaction position")
 	check(bodies == 5, "5 new simple buildings generated (store / fuel station reuse existing buildings)", "bodies=%d" % bodies)
 	check(interaction_inside.is_empty(), "Interaction points are not inside any collider", str(interaction_inside))
-	check(road_overlap.is_empty(), "Facility buildings (with 1 m margin) do not overlap any road segment", str(road_overlap))
+	check(road_overlap.is_empty(), "Facility buildings (with 1 m margin) do not overlap any road segment except their own driveway", str(road_overlap))
 	check(test_point_overlap.is_empty(), "Facility buildings keep >= 3 m clearance from existing test coordinates", str(test_point_overlap))
 	var fuel: FuelStation = world.get_fuel_station()
 	check(fuel != null and reg.get_by_type("fuel_station")[0].interaction_position.distance_to(fuel.global_position) < 15.0, "Existing gas station kept and registered as facility")
@@ -642,3 +646,324 @@ func test_driving_isolation() -> void:
 	var pb1: bool = vehicle.is_parking_brake_engaged()
 	await tap_key(KEY_SPACE)
 	check(pb1 != pb0 and vehicle.is_parking_brake_engaged() == pb0, "Driving: Space still toggles PB after 9-D flow")
+
+
+
+## ---------------------------------------------------------------------------
+## Phase 9-D 実機フィードバック修正: 画面上の実矩形・方向案内・進入路
+## ---------------------------------------------------------------------------
+static func seg_contains(seg: Dictionary, p: Vector3, margin: float = 0.0) -> bool:
+	var c: Vector3 = seg["center"]
+	var rel := Vector3(p.x - c.x, 0.0, p.z - c.z)
+	return absf(rel.dot(seg["forward"])) <= float(seg["length"]) * 0.5 + margin and absf(rel.dot(seg["right"])) <= float(seg["width"]) * 0.5 + margin
+
+
+func on_road_excluding(wb: TestWorldBuilder, p: Vector3, exclude_id: String) -> bool:
+	for seg in wb.get_road_segments():
+		if str(seg["id"]) != exclude_id and seg_contains(seg, p):
+			return true
+	return false
+
+
+func rect_inside(inner: Rect2, outer: Rect2, tol: float = 0.5) -> bool:
+	return inner.size.x > 1.0 and inner.size.y > 1.0 and inner.position.x >= outer.position.x - tol and inner.position.y >= outer.position.y - tol \
+		and inner.end.x <= outer.end.x + tol and inner.end.y <= outer.end.y + tol
+
+
+func existing_hud_rects() -> Dictionary:
+	var out: Dictionary = {}
+	for n in ["TopInfoPanel", "HelpPanel", "SpeedPanel", "BoardingPromptPanel", "NoticePanel", "StationPromptPanel", "DebugPanel"]:
+		var c: Control = hud.get_node_or_null("RootControl/" + n) as Control
+		if c != null and c.is_visible_in_tree():
+			out[n] = c.get_global_rect()
+	return out
+
+
+## 1 つの画面サイズで、プロンプト・案内・パネル・閉じるボタンの実矩形を検査する
+func check_layout_at(label: String, check_overlap: bool) -> void:
+	var fhud: FacilityHud = hud.get_facility_hud()
+	var screen: Rect2 = root.get_visible_rect()
+	var hud_rect: Rect2 = fhud.get_global_rect()
+	check(hud_rect.is_equal_approx(Rect2(Vector2.ZERO, screen.size)), "[%s] FacilityHud covers the whole screen" % label, "hud=%s screen=%s" % [hud_rect, screen])
+	var prompt: Rect2 = fhud.get_layout_rect("prompt")
+	var loc: Rect2 = fhud.get_layout_rect("locator")
+	var arrow: Rect2 = fhud.get_layout_rect("locator_arrow")
+	check(fhud.is_interaction_prompt_visible() and rect_inside(prompt, screen), "[%s] Interaction prompt fully on screen" % label, "prompt=%s" % prompt)
+	check(absf(prompt.get_center().x - screen.size.x * 0.5) < 1.0 and prompt.position.y > screen.size.y * 0.55 and absf(prompt.end.y - (screen.size.y - FacilityHud.PROMPT_BOTTOM_OFFSET_PX)) < 1.0,
+		"[%s] Prompt is bottom-centre" % label, "prompt=%s" % prompt)
+	check(fhud.is_vehicle_locator_visible() and rect_inside(loc, screen) and rect_inside(arrow, loc) and absf(loc.get_center().x - screen.size.x * 0.5) < 1.0,
+		"[%s] Vehicle locator (with arrow) fully on screen, top-centre" % label, "loc=%s arrow=%s" % [loc, arrow])
+	if check_overlap:
+		var hits: Array[String] = []
+		var others: Dictionary = existing_hud_rects()
+		for n in others.keys():
+			for part in [["prompt", prompt], ["locator", loc]]:
+				if (others[n] as Rect2).intersects(part[1] as Rect2):
+					hits.append("%s/%s" % [part[0], n])
+		check(hits.is_empty(), "[%s] Prompt / locator do not overlap existing HUD panels" % label, str(hits))
+	# 施設情報パネル
+	await tap_key(KEY_F)
+	await frames(2)
+	await process_frame
+	var info: Rect2 = fhud.get_layout_rect("info")
+	var close: Rect2 = fhud.get_layout_rect("close")
+	check(hud.is_facility_panel_visible() and rect_inside(info, screen), "[%s] Facility panel fully on screen" % label, "info=%s" % info)
+	check(info.get_center().distance_to(screen.get_center()) < 1.5, "[%s] Facility panel centred" % label, "centre=%s screen=%s" % [info.get_center(), screen.get_center()])
+	check(rect_inside(close, info) and rect_inside(close, screen) and close.size.x >= 100.0, "[%s] Close button inside panel and screen" % label, "close=%s" % close)
+	if check_overlap:
+		var top: Rect2 = existing_hud_rects().get("TopInfoPanel", Rect2())
+		check(not top.intersects(info), "[%s] Facility panel does not overlap time/money HUD" % label)
+	# パネルの全ラベルが矩形内に収まる（折り返し含む）
+	var all_in: bool = true
+	for lbl in fhud.find_children("*", "Label", true, false):
+		var l := lbl as Label
+		if l.is_visible_in_tree() and info.has_point(l.get_global_rect().get_center()) and not rect_inside(l.get_global_rect(), info):
+			all_in = false
+	check(all_in, "[%s] All panel labels fit inside the panel" % label)
+	await tap_key(KEY_ESCAPE)
+	await frames(8)
+
+
+func test_hud_screen_layout() -> void:
+	var hosp: FacilityDefinition = world.get_facility_registry().get_by_id("hospital_test_01")
+	await place_player(hosp.interaction_position + Vector3(2.0, 0.02, 0.0), hosp.interaction_position)
+	await frames(10)
+	var prev_mode: Window.ContentScaleMode = root.content_scale_mode
+	var prev_size: Vector2i = root.size
+	var prev_locale: String = TranslationServer.get_locale()
+	# 1) プロジェクト既定（canvas_items / keep）: ウィンドウサイズ・比率が変わっても論理 1280×720 内に収まる
+	for win in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080), Vector2i(1024, 768)]:
+		root.size = win
+		await frames(3)
+		await check_layout_at("window %dx%d (keep)" % [win.x, win.y], true)
+	# 2) 実解像度レイアウト（拡大縮小なし）: 1280×720・1920×1080・21:9・4:3・小画面、日本語/英語
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+	for loc in ["ja", "en"]:
+		TranslationServer.set_locale(loc)
+		for sz in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080), Vector2i(1024, 768), Vector2i(800, 600)]:
+			root.size = sz
+			await frames(3)
+			await process_frame
+			check(root.get_visible_rect().size == Vector2(sz), "viewport resized to %dx%d" % [sz.x, sz.y])
+			await check_layout_at("%s %dx%d" % [loc, sz.x, sz.y], sz.x >= 1024)
+	# 3) パネル表示中のサイズ変更に追従
+	TranslationServer.set_locale("ja")
+	root.size = Vector2i(1280, 720)
+	await frames(3)
+	await tap_key(KEY_F)
+	var fhud: FacilityHud = hud.get_facility_hud()
+	for sz in [Vector2i(1920, 1080), Vector2i(1024, 768), Vector2i(1280, 720)]:
+		root.size = sz
+		await frames(2)
+		await process_frame
+		var info: Rect2 = fhud.get_layout_rect("info")
+		check(info.get_center().distance_to(Vector2(sz) * 0.5) < 1.5 and rect_inside(fhud.get_layout_rect("close"), Rect2(Vector2.ZERO, Vector2(sz))),
+			"Open panel follows resize to %dx%d (centred, close button on screen)" % [sz.x, sz.y], "info=%s" % info)
+	await tap_key(KEY_ESCAPE)
+	await frames(8)
+	TranslationServer.set_locale(prev_locale)
+	root.content_scale_mode = prev_mode
+	root.size = prev_size
+	await frames(3)
+
+
+## 8 方位: 実カメラ基準で車の位置を前後左右・斜めに置き、角度・方位文字・矢印先端の画面方向を検証する
+func test_locator_eight_directions() -> void:
+	var fhud: FacilityHud = hud.get_facility_hud()
+	var vpos: Vector3 = vehicle.body.global_position
+	for view_name in ["ThirdPerson", "FirstPerson"]:
+		if player.get_camera_view_name() != view_name:
+			await tap_key(KEY_C)
+			await frames(5)
+		var bad: Array[String] = []
+		for k in range(8):
+			var theta: float = float(k) * PI / 4.0
+			# カメラ前方 -Z（yaw 0）のまま、車が相対角 theta（右 = 正）に来る位置へプレイヤーを置く
+			var dir := Vector3(sin(theta), 0.0, -cos(theta))
+			player.velocity = Vector3.ZERO
+			player.global_position = Vector3(vpos.x, 0.05, vpos.z) - dir * 12.0
+			player.set_look_angles(0.0, 0.0, false)
+			await frames(5)
+			var ang: float = fhud.get_vehicle_locator_angle()
+			# 期待値: プレイヤー位置から見た車の方向を、実カメラの水平な右/前方で表す（右 = 画面 +x、前方 = 画面上 -y）
+			var cam: Camera3D = player.get_active_camera()
+			var cam_r: Vector3 = Vector3(cam.global_transform.basis.x.x, 0.0, cam.global_transform.basis.x.z).normalized()
+			var cam_f: Vector3 = Vector3(-cam.global_transform.basis.z.x, 0.0, -cam.global_transform.basis.z.z).normalized()
+			var to_car: Vector3 = Vector3(vpos.x - player.global_position.x, 0.0, vpos.z - player.global_position.z).normalized()
+			var expect_screen := Vector2(to_car.dot(cam_r), -to_car.dot(cam_f))
+			var tip := Vector2(sin(ang), -cos(ang)) # LocatorArrow の先端方向
+			var dir_key: String = WorldLocatorService.DIRECTION_KEYS[k]
+			var txt: String = fhud.get_vehicle_locator_text()
+			if tip.dot(expect_screen) < cos(deg_to_rad(12.0)) or not txt.ends_with(tr(dir_key)):
+				bad.append("k=%d ang=%.2f tip=%s expect=%s txt=%s" % [k, ang, tip, expect_screen, txt])
+		check(bad.is_empty() and player.get_camera_view_name() == view_name, "%s: arrow tip and direction text correct for 8 directions (ahead/behind/left/right/diagonals)" % view_name, "%s view=%s" % [bad, player.get_camera_view_name()])
+	if player.get_camera_view_name() != "ThirdPerson":
+		await tap_key(KEY_C)
+		await frames(5)
+	# 真下を見下ろしても方向が失われない（水平前方の代替）
+	player.global_position = Vector3(vpos.x, 0.05, vpos.z) - Vector3(10.0, 0.0, 0.0)
+	player.set_look_angles(0.0, -1.5, false)
+	await frames(5)
+	var ang_down: float = fhud.get_vehicle_locator_angle()
+	check(absf(ang_down - PI / 2.0) < 0.35, "Looking steeply down: car to the right still shown as right", "ang=%.2f" % ang_down)
+	player.set_look_angles(0.0, 0.0, false)
+	await frames(3)
+
+
+## 進入路: 路面判定の連続性、建物との接続、車体寸法の通り抜け、駐車位置の安全性
+func test_facility_access_routes() -> void:
+	var reg: FacilityRegistry = world.get_facility_registry()
+	var wb: TestWorldBuilder = world.world_builder
+	var space: PhysicsDirectSpaceState3D = world.get_world_3d().direct_space_state
+	var exclude: Array[RID] = [vehicle.body.get_rid(), player.get_rid()]
+	var hs: HomeService = world.get_home_service()
+	var with_road: Array[String] = []
+	var surface_bad: Array[String] = []
+	var sweep_bad: Array[String] = []
+	var park_bad: Array[String] = []
+	var walk_bad: Array[String] = []
+	var points_bad: Array[String] = []
+	var segs: Array[Dictionary] = wb.get_road_segments()
+	for def in reg.get_all():
+		if def.has_vehicle_parking:
+			var pv: Dictionary = HomeService.validate_park_transform(space, def.get_vehicle_park_transform(), exclude)
+			# 既存駐車場を使う施設（進入路なし: コンビニ）は既存の舗装駐車場上、それ以外は進入路の路面上
+			var paved: bool = wb.is_on_road(def.vehicle_park_position) if def.has_access_road() else true
+			if not bool(pv["ok"]) or not paved:
+				park_bad.append("%s %s on_road=%s" % [def.facility_id, pv, wb.is_on_road(def.vehicle_park_position)])
+			# 駐車位置から入口まで徒歩で行ける（腰の高さで遮蔽なし）
+			var rq := PhysicsRayQueryParameters3D.create(def.vehicle_park_position + Vector3.UP * 0.9, def.interaction_position + Vector3.UP * 0.9, 1)
+			var t: InteractableTarget = world.get_facility_builder().get_target(def.facility_id)
+			var body: StaticBody3D = world.get_facility_builder().get_building_body(def.facility_id)
+			rq.exclude = exclude
+			var hit: Dictionary = space.intersect_ray(rq)
+			if not hit.is_empty() and (body == null or hit.get("collider") != body):
+				walk_bad.append("%s blocked by %s" % [def.facility_id, (hit.get("collider") as Node).name])
+			if t == null:
+				walk_bad.append(def.facility_id + " no target")
+		if not def.has_access_road():
+			continue
+		with_road.append(def.facility_id)
+		# 始点は既存道路上（自分の進入路を除く）、終点は建物前
+		if not on_road_excluding(wb, def.access_road_from - (def.access_road_to - def.access_road_from).normalized() * 0.3, "Access_" + def.facility_id):
+			surface_bad.append(def.facility_id + " start not on existing road")
+		var n: int = 24
+		var to_inner: Vector3 = def.access_road_to - (def.access_road_to - def.access_road_from).normalized() * 0.3
+		for i in range(n + 1):
+			var p: Vector3 = def.access_road_from.lerp(to_inner, float(i) / float(n))
+			if not wb.is_on_road(p):
+				surface_bad.append("%s gap at %s" % [def.facility_id, p])
+				break
+		# 車体（幅 2.0 m・長さ 4.7 m・地上 0.15〜1.6 m）を進入路に沿って動かし、固定物と干渉しない
+		var dir: Vector3 = (def.access_road_to - def.access_road_from).normalized()
+		var yaw: float = atan2(dir.x, dir.z)
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(2.0, 1.45, 4.7)
+		var sq := PhysicsShapeQueryParameters3D.new()
+		sq.shape = shape
+		sq.collision_mask = 1
+		sq.exclude = exclude
+		var travel: float = def.access_road_from.distance_to(def.access_road_to) - 2.6
+		var d: float = 0.0
+		while d <= travel:
+			sq.transform = Transform3D(Basis(Vector3.UP, yaw), def.access_road_from + dir * d + Vector3.UP * 0.875)
+			var hits: Array[Dictionary] = space.intersect_shape(sq, 4)
+			if not hits.is_empty():
+				sweep_bad.append("%s at %.1f m: %s" % [def.facility_id, d, (hits[0].get("collider") as Node).name])
+				break
+			d += 0.5
+		# 進入路が既存テスト座標を含まない
+		for seg in segs:
+			if str(seg["id"]) == "Access_" + def.facility_id:
+				for tp in EXISTING_TEST_POINTS:
+					if seg_contains(seg, tp, 1.0):
+						points_bad.append("%s@%s" % [def.facility_id, tp])
+	check(with_road.size() == 5 and with_road.has("home_test_01") and with_road.has("hospital_test_01") and with_road.has("repair_shop_test_01"),
+		"HOME / hospital / repair shop / inn / depot have paved driveways from an existing road", str(with_road))
+	check(surface_bad.is_empty(), "Driveways start on an existing road and are continuous road surface up to the building", str(surface_bad))
+	check(sweep_bad.is_empty(), "Car-sized box passes along every driveway without hitting fixed objects", str(sweep_bad))
+	check(park_bad.is_empty(), "Every parking spot is on paved road surface, flat and unobstructed", str(park_bad))
+	check(walk_bad.is_empty(), "Walking line from each parking spot to its entrance is clear", str(walk_bad))
+	check(points_bad.is_empty(), "Driveways keep clear of existing test coordinates", str(points_bad))
+	# 道路復帰（R）の復帰先には進入路を使わない（既存の幹線へ戻る）
+	var rec: Dictionary = wb.find_nearest_safe_road(reg.get_by_id("home_test_01").vehicle_park_position)
+	check(bool(rec.get("found", false)) and not str(rec.get("segment_name", "")).begins_with("Access_"), "Road recovery from a driveway targets a through road", str(rec.get("segment_name", "")))
+
+
+## 実走行: 左側通行の車線から進入路へ曲がり、駐車位置付近まで自走できる（統合/旧物理両方）
+func drive_route(waypoints: Array[Vector3], max_sec: float) -> Dictionary:
+	var body: RigidBody3D = vehicle.body
+	var goal: Vector3 = waypoints[waypoints.size() - 1]
+	var idx: int = 1
+	var frames_n: int = int(max_sec * 60.0)
+	var off_road_frames: int = 0
+	var wb: TestWorldBuilder = world.world_builder
+	var reached: bool = false
+	for _f in range(frames_n):
+		var pos: Vector3 = body.global_position
+		var flat := Vector3(pos.x, 0.0, pos.z)
+		while idx < waypoints.size() - 1 and flat.distance_to(Vector3(waypoints[idx].x, 0.0, waypoints[idx].z)) < 3.5:
+			idx += 1
+		var target: Vector3 = waypoints[idx]
+		var to_t := Vector3(target.x - pos.x, 0.0, target.z - pos.z)
+		var fwd: Vector3 = vehicle.get_forward_direction()
+		fwd = Vector3(fwd.x, 0.0, fwd.z).normalized()
+		var right: Vector3 = fwd.cross(Vector3.UP)
+		var ang: float = atan2(to_t.normalized().dot(right), to_t.normalized().dot(fwd))
+		var steer: float = clampf(-ang * 2.2, -1.0, 1.0) # steer + = 左
+		var speed: float = vehicle.get_horizontal_speed_mps()
+		var dist_goal: float = Vector2(goal.x - pos.x, goal.z - pos.z).length()
+		var target_speed: float = 4.0 if dist_goal > 6.0 else 1.6
+		var throttle: float = 0.35 if speed < target_speed else 0.0
+		var brake: float = 0.0 if speed < target_speed + 0.8 else 0.4
+		if dist_goal < 1.2 or (idx == waypoints.size() - 1 and to_t.dot(fwd) < 0.0 and dist_goal < 3.0):
+			reached = true
+			vehicle.set_external_input(0.0, 1.0, 0.0)
+			break
+		vehicle.set_external_input(throttle, brake, steer)
+		if not wb.is_on_road(pos):
+			off_road_frames += 1
+		await physics_frame
+	await frames(60)
+	var end_pos: Vector3 = body.global_position
+	vehicle.body.call("clear_external_input")
+	return {"reached": reached, "end": end_pos, "dist": Vector2(goal.x - end_pos.x, goal.z - end_pos.z).length(), "off_road_frames": off_road_frames,
+		"up": vehicle.get_up_alignment()}
+
+
+func test_drive_into_facilities() -> void:
+	var reg: FacilityRegistry = world.get_facility_registry()
+	if world.is_on_foot():
+		check(false, "Drive test requires the player to be driving")
+		return
+	var body: RigidBody3D = vehicle.body
+	for fid in ["home_test_01", "hospital_test_01", "lodging_test_01", "repair_shop_test_01", "delivery_depot_test_01"]:
+		var def: FacilityDefinition = reg.get_by_id(fid)
+		var into: Vector3 = (def.access_road_to - def.access_road_from).normalized()
+		# 左側通行: 施設側の車線（施設へ左折で入る車線）を、進入路の 12 m 手前から走る
+		var along: Vector3 = Vector3(-into.z, 0.0, into.x) # 進入方向を右へ 90° 回した向き = 施設を左に見る走行方向
+		var lane_center: Vector3 = def.access_road_from - into * 2.5 # 路肩から 2.5 m 内側（左車線の中央）
+		var start: Vector3 = lane_center - along * 12.0 # 配送センター西側の坂道コース（x <= -62）を避ける距離
+		body.call("clear_external_input")
+		body.call("set_parking_brake_engaged", false)
+		body.linear_velocity = Vector3.ZERO
+		body.angular_velocity = Vector3.ZERO
+		body.global_transform = Transform3D(Basis(Vector3.UP, atan2(along.x, along.z)), start + Vector3.UP * 0.3)
+		vehicle.set_external_input(0.0, 1.0, 0.0)
+		await frames(30)
+		# 始動条件（停止・P・ブレーキ）を満たしてからエンジン始動 → D
+		body.call("request_shift_position", TransmissionBase.ShiftPosition.P)
+		await frames(5)
+		if not vehicle.is_engine_running():
+			body.call("start_engine")
+			await frames(60)
+		body.call("request_shift_position", TransmissionBase.ShiftPosition.D)
+		await frames(10)
+		print("drive %s: engine=%s shift=%s pb=%s blocked=%s mode=%s" % [fid, vehicle.is_engine_running(), vehicle.get_shift_position_name(), vehicle.is_parking_brake_engaged(), vehicle.is_input_blocked(), mode_name()])
+		var route: Array[Vector3] = [start, lane_center - along * 4.0, def.access_road_from + into * 2.5, def.vehicle_park_position]
+		var r: Dictionary = await drive_route(route, 30.0)
+		check(bool(r["reached"]) and float(r["dist"]) < 2.5 and float(r["up"]) > 0.95 and int(r["off_road_frames"]) == 0,
+			"Drive from left-hand lane into %s driveway and reach the parking spot" % fid,
+			"reached=%s dist=%.2f off_road_frames=%d up=%.3f" % [r["reached"], r["dist"], r["off_road_frames"], r["up"]])
+		body.call("request_shift_position", TransmissionBase.ShiftPosition.P)
+		await frames(10)

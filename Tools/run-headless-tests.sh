@@ -106,6 +106,6 @@ if selected pb; then
   run legacy-PB-input "$limit" 'PB input: PASS=43 FAIL=0' --fixed-fps 60 --script res://tests/phase9c_pb_input_test.gd -- --legacy-physics
 fi
 if selected p9d; then
-  run integrated-9D "$limit" 'Phase 9-D facility: PASS=93 FAIL=0' --fixed-fps 60 --script res://tests/phase9d_facility_test.gd
-  run legacy-9D "$limit" 'Phase 9-D facility: PASS=93 FAIL=0' --fixed-fps 60 --script res://tests/phase9d_facility_test.gd -- --legacy-physics
+  run integrated-9D "$limit" 'Phase 9-D facility: PASS=257 FAIL=0' --fixed-fps 60 --script res://tests/phase9d_facility_test.gd
+  run legacy-9D "$limit" 'Phase 9-D facility: PASS=257 FAIL=0' --fixed-fps 60 --script res://tests/phase9d_facility_test.gd -- --legacy-physics
 fi
