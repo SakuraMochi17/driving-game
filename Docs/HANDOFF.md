@@ -1,3 +1,14 @@
+# Phase 9-D 実機フィードバック修正 完了記録・Phase 9-E 引き継ぎ
+
+2026-12-10。Phase 9-D の Windows 実機結果（28 OK / 2 NG / 3 未確認・昼夜 60 FPS・ゲームパッド 8/8 正常・9-C 持ち越しゲームパッド確認完了）を受け、`fix/phase9-d-playtest-feedback`（起点 `afad5cc`、**ローカルコミットのみ・未 push**）で施設 UI 表示位置・所有車両の方向表示を修正し、施設と道路を舗装進入路で接続した。根本原因・修正・テストは `Docs/PROTOTYPE_TEST.md` 冒頭「Phase 9-D 実機フィードバック修正」節。
+
+- **根本原因**: `FacilityHud` で `set_anchors_preset(PRESET_FULL_RECT)` が生成直後の 0×0 を保つオフセットを計算し、FacilityHud 全体が画面左上の 0×0 矩形になっていた（子の中央/下端アンカーがすべて (0,0) 基準）。`set_anchors_and_offsets_preset()` に修正し、子はアンカー＋成長方向＋最小サイズで配置。
+- **検証**: `p9d` 新旧 **257/257**（画面上の実矩形・8 方位・進入路・実走行を追加。修正前コードで FAIL することも確認）、syntax / boot / smoke / p9b / p9c / pb / e1 全 PASS。実描画スクリーンショットは環境制約（表示サーバーなし）で未取得。
+- **9-E への注意（追加）**: HUD 部品をコードで生成する場合は `set_anchors_and_offsets_preset()` を使い、画面上の矩形（`get_global_rect()`）をテストで検証する。施設の搬送先は施設データの駐車位置（`get_vehicle_park_transform()`）と `HomeService.validate_park_transform()` を使う。進入路は `approach`・道路復帰対象外。
+- **Phase 9-E は未開始**（Windows 再確認とユーザー承認待ち）。
+
+---
+
 # Phase 9-D（施設・HOME・位置案内）完了記録・Phase 9-E 引き継ぎ
 
 2026-12-10。Phase 9-C PB 補修版の Windows 結果（13 OK / 0 NG / 4 未確認、ゲームパッド未確認）を受け、未確認事項を残したまま Phase 9-D を実施した。あわせて v0.0.9 のフェーズを 9-A〜9-H に再編した（`Docs/DEVELOPMENT_ROADMAP.md`）。テストの詳細は `Docs/PROTOTYPE_TEST.md` 冒頭の「Phase 9-D」節。

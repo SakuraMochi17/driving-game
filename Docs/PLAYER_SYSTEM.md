@@ -279,6 +279,7 @@ PlayMode:
 - **`InteractableTarget`**（`Game/scripts/interaction/interactable_target.gd`、`Node3D`・グループ `"interactable"`）: ノード位置＝インタラクション位置（地面高さ）。`target_id` / `target_type` / `display_name_key` / `action_key` / `priority` / `max_distance_m`（施設は 3.0 m）/ `requires_line_of_sight` / `enabled`、`availability_checker: Callable` で利用可否、`can_interact()` / `get_prompt_info()` / `execute_interact()` と `interacted` シグナル。自身の建物コリジョンは遮蔽判定から除外。
 - **`InteractionScanner`**（`RefCounted`、`WorldManager` が保持。設計案の「`PlayerController` 配下」から変更し、プレイヤー本体を無変更に保った）: 徒歩中のみ毎フレーム評価。水平距離 ≤ `max_distance_m`、高低差 ≤ 2.0 m、カメラ前方 ±75°（1.0 m 以内は方向不問）、目線（足元 + 1.5 m）→ 対象（+1.1 m）のレイで Layer 1/2 の遮蔽なし、`enabled`。スコア = 距離 + (1 − 前方内積) × 1.5 − priority × 0.75。**ちらつき防止**: 保持中は距離 +0.35 m・±85° まで維持、別候補への切替はスコア差 0.5 以上が 0.15 s 継続した場合のみ。**押下時再検証**: `F / Pad A` 押下時点で保持条件を再評価し、範囲外・壁越し・利用不可を拒否。利用不可対象はプロンプトに理由を表示し、押下しても実行しない。
 - **入力**: 新規アクション `interact`（`F` / Pad `A`）。徒歩中のみ施設インタラクションに使い、運転中の `F / Pad A` は従来どおり給油メニュー（`refuel_menu`）。乗降 `G / Pad B` とは分離。押下は非リピートのみ有効。実行後・パネルを閉じた後は `interact` を一度離すまで次の実行を受け付けない（解除は **解放イベント（`_input`）と毎フレーム監視** で行い、押下イベント内では判定しない＝Phase 9-C PB 不具合の教訓）。`InputModeManager` の遷移ガード中も無効。
+- **レイアウト（2026-12-10 実機フィードバック修正）**: `FacilityHud` は `set_anchors_and_offsets_preset(PRESET_FULL_RECT)` で親 `RootControl` 全面に広げ、子は「アンカー点＋左右（上下）均等の成長方向＋最小サイズ」で配置する（プロンプト: 下端中央・画面下から 168 px、案内: 上端中央 118 px、パネル: 中央）。幅は画面幅に応じて `resized` で更新し、長い英語は折り返す。
 - **施設情報パネル**（`FacilityHud`、`MODAL_UI`）: 表示中は徒歩入力をブロック。`Esc` / Pad `B` / `F` / Pad `A` / 閉じるボタン（`Space` / `Enter` は `ui_accept` として解放時に決定）で閉じる。ポーズ（Start）中はパネルを保持し、解除後も `MODAL_UI` に戻る。UI 解除時に `Space` / Pad `X` が押されたままならジャンプへ持ち越さない（`PlayerController.set_input_blocked(false)` で解放待ちを設定）。
 
 ---
@@ -330,4 +331,4 @@ enum PoiCategory {
 
 ### 5.3 【Phase 9-D 実装済】確定仕様
 - `WorldLocatorService`（`Game/scripts/facilities/world_locator_service.gd`）: 上記 `PoiCategory` を実装。`register_node_poi()`（`weakref` 保持、破棄・ツリー外は「見つからない」扱い）/ `register_static_poi()` / `register_facility()`（施設種別→カテゴリ）/ `unregister_poi()`、`get_all_pois()` / `get_pois_by_category()` / `get_poi()` / `get_primary_owned_vehicle_id()`（将来の複数台所有では選択車両 ID を渡す）/ `get_bearing_and_distance_to()`（`relative_angle_rad` は右 = 正、8 方位 `LOC_DIR_*` キー付き）。
-- HUD（`FacilityHud` の `VehicleLocatorPanel`、画面上部中央・乗車プロンプトの下、幅 220 px）: 回転矢印（相対方位）＋「所有車両 42 m」。視点は **実際のアクティブカメラ（1 人称 / 3 人称）の水平前方** を使うため、カメラ回転に追従する。運転中・ポーズ中・モーダル UI 中・所有車両未登録時は非表示。
+- HUD（`FacilityHud` の `VehicleLocatorPanel`、画面上部中央・乗車プロンプトの下、内容幅に合わせて左右均等に伸長）: 円枠付き回転矢印（相対方位。画面上 = カメラ前方、右回り = 正）＋「所有車両 42 m　右前方」（8 方位の文字表示を 2026-12-10 実機フィードバック修正で追加）。真下/真上を見ている時はカメラ上方向の水平成分を前方として使い、方向が失われないようにした。視点は **実際のアクティブカメラ（1 人称 / 3 人称）の水平前方** を使うため、カメラ回転に追従する。運転中・ポーズ中・モーダル UI 中・所有車両未登録時は非表示。
