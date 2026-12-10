@@ -100,6 +100,29 @@ var _notice_timer: float = 0.0
 var _is_on_foot: bool = false
 var _facility_hud: FacilityHud
 var _notice_is_error: bool = false
+## Phase 9-E 実機フィードバック: 入力デバイス別の操作案内
+var _input_tracker: InputDeviceTracker
+var _help_grid: GridContainer
+var _help_title: Label
+var _help_dev_label: Label
+var _help_built_for: String = ""
+var _boarding_glyphs: InputPromptRow
+var _station_glyphs: InputPromptRow
+var _pause_hint_row: InputPromptRow
+
+## 操作案内（運転中 / 徒歩中）。[アクション..., 説明キー]。キーは InputMap から引く
+const HELP_DRIVING: Array = [
+	[["drive_throttle"], "PROMPT_ACCEL"], [["drive_brake"], "PROMPT_BRAKE"], [["@steer"], "PROMPT_STEER"],
+	[["shift_towards_p", "shift_towards_d"], "PROMPT_SHIFT"], [["drive_handbrake"], "PROMPT_PARKING_BRAKE"], [["engine_toggle"], "PROMPT_ENGINE"],
+	[["headlight_toggle"], "PROMPT_LIGHTS"], [["blinker_left", "blinker_right"], "PROMPT_BLINKERS"], [["hazard_toggle"], "PROMPT_HAZARD"],
+	[["vehicle_enter_exit"], "PROMPT_EXIT"], [["camera_toggle"], "PROMPT_CAMERA"], [["vehicle_reset"], "PROMPT_RECOVER"],
+	[["game_pause"], "PROMPT_PAUSE"],
+]
+const HELP_ON_FOOT: Array = [
+	[["@move"], "PROMPT_MOVE"], [["walk_sprint"], "PROMPT_RUN"], [["walk_jump"], "PROMPT_JUMP"],
+	[["@look"], "PROMPT_LOOK"], [["camera_toggle"], "PROMPT_CAMERA"], [["camera_recenter"], "PROMPT_RECENTER"],
+	[["vehicle_enter_exit"], "PROMPT_BOARD"], [["interact"], "PROMPT_INTERACT"], [["game_pause"], "PROMPT_PAUSE"],
+]
 
 
 func _ready() -> void:
@@ -123,8 +146,135 @@ func _ready() -> void:
 
 	_connect_refuel_buttons()
 	_connect_pause_buttons()
+	_setup_input_prompts()
 	_create_facility_hud()
 	refresh_localized_texts()
+
+
+## 操作案内の部品を既存ラベルに付ける（シーン構成は変えず、ラベルを横並びコンテナへ移して先頭にボタン形状を置く）
+func _setup_input_prompts() -> void:
+	_input_tracker = InputDeviceTracker.new()
+	_input_tracker.name = "InputDeviceTracker"
+	add_child(_input_tracker)
+	_input_tracker.device_changed.connect(func(_d: String) -> void: refresh_localized_texts())
+	if _boarding_prompt_label != null:
+		_boarding_glyphs = _wrap_label_with_glyphs(_boarding_prompt_label, ["vehicle_enter_exit"] as Array[String])
+	if _station_prompt_label != null:
+		_station_glyphs = _wrap_label_with_glyphs(_station_prompt_label, ["refuel_menu"] as Array[String])
+	if _pause_hint_label != null:
+		_pause_hint_row = _wrap_label_with_glyphs(_pause_hint_label, ["game_pause", "ui_cancel"] as Array[String])
+	_attach_button_glyph(_btn_cancel, "ui_cancel")
+	_attach_button_glyph(_btn_close, "ui_cancel")
+	var help_panel: Control = get_node_or_null("RootControl/HelpPanel") as Control
+	if help_panel != null and _help_label != null:
+		_help_label.visible = false
+		var vb := VBoxContainer.new()
+		vb.name = "HelpPrompts"
+		vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vb.add_theme_constant_override("separation", 3)
+		help_panel.add_child(vb)
+		_help_title = Label.new()
+		_help_title.add_theme_font_size_override("font_size", 12)
+		vb.add_child(_help_title)
+		_help_grid = GridContainer.new()
+		_help_grid.name = "HelpGrid"
+		_help_grid.columns = 3
+		_help_grid.add_theme_constant_override("h_separation", 14)
+		_help_grid.add_theme_constant_override("v_separation", 3)
+		vb.add_child(_help_grid)
+		_help_dev_label = Label.new()
+		_help_dev_label.add_theme_font_size_override("font_size", 11)
+		_help_dev_label.add_theme_color_override("font_color", Color(0.75, 0.78, 0.82))
+		vb.add_child(_help_dev_label)
+
+
+func _wrap_label_with_glyphs(label: Label, actions: Array[String]) -> InputPromptRow:
+	var parent: Node = label.get_parent()
+	var idx: int = label.get_index()
+	var hb := HBoxContainer.new()
+	hb.name = String(label.name) + "Row"
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_theme_constant_override("separation", 8)
+	parent.add_child(hb)
+	parent.move_child(hb, idx)
+	parent.remove_child(label)
+	hb.add_child(label)
+	var row := InputPromptRow.new(actions, "", 20.0, 13)
+	row.name = "Glyphs"
+	hb.add_child(row)
+	hb.move_child(row, 0)
+	return row
+
+
+## ボタン右端にボタン形状を重ねる（文字と重ならないよう右側に余白を取る）
+func _attach_button_glyph(btn: Button, action: String) -> void:
+	if btn == null:
+		return
+	var row := InputPromptRow.new([action] as Array[String], "", 18.0, 12)
+	row.name = "Glyph"
+	row.anchor_left = 1.0
+	row.anchor_right = 1.0
+	row.anchor_top = 0.5
+	row.anchor_bottom = 0.5
+	row.offset_left = -34.0
+	row.offset_right = -6.0
+	row.offset_top = -10.0
+	row.offset_bottom = 10.0
+	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	btn.add_child(row)
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.custom_minimum_size.x = maxf(btn.custom_minimum_size.x, 150.0)
+
+
+func get_input_tracker() -> InputDeviceTracker:
+	return _input_tracker
+
+
+func apply_input_prompt_mode(mode: String) -> void:
+	if _input_tracker != null:
+		_input_tracker.set_mode(mode)
+
+
+## 運転中 / 徒歩中・デバイスに合わせて操作案内を作り直す（同じ内容なら何もしない）
+func _rebuild_help() -> void:
+	if _help_grid == null:
+		return
+	var dev: String = InputDeviceTracker.current_device()
+	var sig: String = "%s|%s|%s" % [dev, str(_is_on_foot), TranslationServer.get_locale()]
+	_help_title.text = tr("HELP_FOOT_TITLE") if _is_on_foot else tr("HELP_TITLE")
+	_help_dev_label.text = tr("HELP_LINE_DEV")
+	_help_dev_label.visible = not InputPromptDb.is_gamepad(dev)
+	if sig == _help_built_for:
+		return
+	_help_built_for = sig
+	for c in _help_grid.get_children():
+		_help_grid.remove_child(c)
+		c.queue_free()
+	for entry in (HELP_ON_FOOT if _is_on_foot else HELP_DRIVING):
+		var acts: Array[String] = []
+		for a in entry[0]:
+			acts.append(str(a))
+		var row := InputPromptRow.new(acts, str(entry[1]), 18.0, 12)
+		row.hide_when_unbound = true
+		_help_grid.add_child(row)
+
+
+func get_help_rows() -> Array[InputPromptRow]:
+	var out: Array[InputPromptRow] = []
+	if _help_grid != null:
+		for c in _help_grid.get_children():
+			if c is InputPromptRow and not c.is_queued_for_deletion():
+				out.append(c)
+	return out
+
+
+func get_station_prompt_glyphs() -> InputPromptRow:
+	return _station_glyphs
+
+
+func get_boarding_prompt_glyphs() -> InputPromptRow:
+	return _boarding_glyphs
 
 
 ## Phase 9-D: 施設インタラクション・所有車両案内・施設情報パネル（ポーズ/設定より下に描画）
@@ -249,6 +399,8 @@ func bind_sources(
 		set_fuel_station(fuel_station)
 	if _settings_panel != null and _settings_manager != null:
 		_settings_panel.bind_settings_manager(_settings_manager)
+	if _settings_manager != null:
+		apply_input_prompt_mode(_settings_manager.get_input_prompt_mode())
 	if _rpm_bar != null and _vehicle != null and _vehicle.specs != null:
 		_rpm_bar.max_value = _vehicle.specs.rev_limit_rpm
 	refresh_localized_texts()
@@ -315,7 +467,7 @@ func toggle_debug_hud() -> bool:
 
 func set_refuel_menu_visible(visible_state: bool) -> void:
 	if not visible_state and _fuel_station != null and _fuel_station.is_refueling():
-		_refuel_status_note = tr("REFUEL_IN_PROGRESS_CLOSE_BLOCK")
+		_refuel_status_note = InputPromptDb.tr_input("REFUEL_IN_PROGRESS_CLOSE_BLOCK")
 		return
 	_refuel_menu_open = visible_state
 	if _refuel_panel != null:
@@ -353,7 +505,7 @@ func is_refuel_menu_visible() -> bool:
 func toggle_refuel_menu() -> bool:
 	if _refuel_menu_open:
 		if _fuel_station != null and _fuel_station.is_refueling():
-			_refuel_status_note = tr("REFUEL_IN_PROGRESS_CLOSE_BLOCK")
+			_refuel_status_note = InputPromptDb.tr_input("REFUEL_IN_PROGRESS_CLOSE_BLOCK")
 			return true
 		set_refuel_menu_visible(false)
 		return false
@@ -410,24 +562,7 @@ func get_boarding_prompt_text() -> String:
 
 
 func refresh_localized_texts() -> void:
-	if _help_label != null:
-		if _is_on_foot:
-			_help_label.text = "\n".join([
-				tr("HELP_FOOT_TITLE"),
-				tr("HELP_FOOT_LINE_1"),
-				tr("HELP_FOOT_LINE_2"),
-				tr("HELP_FOOT_LINE_3"),
-				tr("HELP_LINE_DEV"),
-			])
-		else:
-			_help_label.text = "\n".join([
-				tr("HELP_TITLE"),
-				tr("HELP_LINE_1"),
-				tr("HELP_LINE_2"),
-				tr("HELP_LINE_3"),
-				tr("HELP_LINE_4"),
-				tr("HELP_LINE_DEV"),
-			])
+	_rebuild_help()
 
 	if _pause_title_label != null:
 		_pause_title_label.text = tr("PAUSE_TITLE")
@@ -613,6 +748,7 @@ func _on_pause_quit_pressed() -> void:
 
 
 func _on_settings_changed(settings: Dictionary) -> void:
+	apply_input_prompt_mode(str(settings.get("input_prompt_mode", InputDeviceTracker.MODE_AUTO)))
 	settings_updated.emit(settings)
 
 
@@ -674,7 +810,7 @@ func _localize_fuel_type(fuel_type_name: String) -> String:
 func _localize_refuel_reason(check: Dictionary) -> String:
 	var raw_key: String = str(check.get("reason_key", ""))
 	if raw_key != "":
-		return tr(raw_key)
+		return InputPromptDb.tr_input(raw_key)
 	var raw_reason: String = str(check.get("reason", ""))
 	if raw_reason == "":
 		return ""
@@ -692,7 +828,7 @@ func _localize_refuel_reason(check: Dictionary) -> String:
 		"Shift to P range":
 			return tr("REFUEL_ERR_NOT_PARK")
 		"Turn OFF the engine (Press I)":
-			return tr("REFUEL_ERR_ENGINE_ON")
+			return InputPromptDb.tr_input("REFUEL_ERR_ENGINE_ON")
 		"Fuel tank is already full":
 			return tr("REFUEL_ERR_TANK_FULL")
 		"Insufficient funds":
@@ -703,11 +839,11 @@ func _localize_refuel_reason(check: Dictionary) -> String:
 
 func _localize_vehicle_feedback(raw_text: String, feedback_key: String = "") -> String:
 	if feedback_key != "":
-		return tr(feedback_key)
+		return InputPromptDb.tr_input(feedback_key)
 	if raw_text == "":
 		return ""
 	if raw_text.begins_with("FEEDBACK_"):
-		return tr(raw_text)
+		return InputPromptDb.tr_input(raw_text)
 	var lower: String = raw_text.to_lower()
 	if lower.contains("refuel") and lower.contains("start"):
 		return tr("FEEDBACK_CANNOT_START_REFUELING")
@@ -720,7 +856,7 @@ func _localize_vehicle_feedback(raw_text: String, feedback_key: String = "") -> 
 	if lower.contains("fuel empty"):
 		return tr("FEEDBACK_FUEL_EMPTY_STOPPED")
 	if lower.contains("brake") and lower.contains("p"):
-		return tr("FEEDBACK_PRESS_BRAKE_FOR_P")
+		return InputPromptDb.tr_input("FEEDBACK_PRESS_BRAKE_FOR_P")
 	if lower.contains("shift to p") or lower.contains("for p"):
 		return tr("FEEDBACK_STOP_TO_ENTER_P")
 	if lower.contains("reverse") or lower.contains("to r"):
@@ -971,6 +1107,9 @@ func _update_station_prompt() -> void:
 
 	_station_prompt_panel.visible = true
 	var st_name: String = _localize_station_name(_fuel_station)
+	var glyph_action: String = "ui_cancel" if _fuel_station.is_refueling() else "refuel_menu"
+	if _station_glyphs != null and (_station_glyphs.actions.size() != 1 or _station_glyphs.actions[0] != glyph_action):
+		_station_glyphs.set_prompt([glyph_action] as Array[String], "")
 
 	if _fuel_station.is_refueling():
 		var summary: Dictionary = _fuel_station.get_refuel_state_summary()

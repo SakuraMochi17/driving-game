@@ -13,6 +13,9 @@ const DEFAULT_SETTINGS_PATH: String = "user://settings.cfg"
 const DEFAULT_LANGUAGE: String = "ja"
 const SUPPORTED_LANGUAGES: Array[String] = ["ja", "en"]
 const DEFAULT_VOLUME_PERCENT: int = 80
+## 操作案内のデバイス（Phase 9-E 実機フィードバック）: auto / keyboard / gamepad
+const DEFAULT_INPUT_PROMPT_MODE: String = "auto"
+const INPUT_PROMPT_MODES: Array[String] = ["auto", "keyboard", "gamepad"]
 
 const VOLUME_KEY_MAP: Dictionary = {
 	"master": "master_volume",
@@ -32,6 +35,7 @@ var _settings: Dictionary = {
 	"engine_volume": DEFAULT_VOLUME_PERCENT,
 	"road_volume": DEFAULT_VOLUME_PERCENT,
 	"wind_volume": DEFAULT_VOLUME_PERCENT,
+	"input_prompt_mode": DEFAULT_INPUT_PROMPT_MODE,
 }
 
 
@@ -56,6 +60,7 @@ func get_defaults() -> Dictionary:
 		"engine_volume": DEFAULT_VOLUME_PERCENT,
 		"road_volume": DEFAULT_VOLUME_PERCENT,
 		"wind_volume": DEFAULT_VOLUME_PERCENT,
+		"input_prompt_mode": DEFAULT_INPUT_PROMPT_MODE,
 	}
 
 
@@ -65,6 +70,21 @@ func get_all() -> Dictionary:
 
 func get_language() -> String:
 	return str(_settings.get("language", DEFAULT_LANGUAGE))
+
+
+func get_input_prompt_mode() -> String:
+	return _normalize_input_prompt_mode(str(_settings.get("input_prompt_mode", DEFAULT_INPUT_PROMPT_MODE)))
+
+
+func set_input_prompt_mode(mode: String) -> String:
+	_settings["input_prompt_mode"] = _normalize_input_prompt_mode(mode)
+	settings_changed.emit(get_all())
+	return get_input_prompt_mode()
+
+
+static func _normalize_input_prompt_mode(mode: String) -> String:
+	var m: String = mode.strip_edges().to_lower()
+	return m if m in INPUT_PROMPT_MODES else DEFAULT_INPUT_PROMPT_MODE
 
 
 func get_volume(channel: String) -> int:
@@ -124,6 +144,7 @@ func load_settings() -> Dictionary:
 			_settings["engine_volume"] = _parse_volume(cfg.get_value("audio", "engine_volume", DEFAULT_VOLUME_PERCENT), DEFAULT_VOLUME_PERCENT)
 			_settings["road_volume"] = _parse_volume(cfg.get_value("audio", "road_volume", DEFAULT_VOLUME_PERCENT), DEFAULT_VOLUME_PERCENT)
 			_settings["wind_volume"] = _parse_volume(cfg.get_value("audio", "wind_volume", DEFAULT_VOLUME_PERCENT), DEFAULT_VOLUME_PERCENT)
+			_settings["input_prompt_mode"] = _normalize_input_prompt_mode(str(cfg.get_value("general", "input_prompt_mode", DEFAULT_INPUT_PROMPT_MODE)))
 
 	apply_language()
 	settings_changed.emit(get_all())
@@ -141,6 +162,7 @@ func save_settings() -> bool:
 
 	var cfg := ConfigFile.new()
 	cfg.set_value("general", "language", _normalize_language(str(_settings.get("language", DEFAULT_LANGUAGE))))
+	cfg.set_value("general", "input_prompt_mode", get_input_prompt_mode())
 	cfg.set_value("audio", "master_volume", clampi(int(_settings.get("master_volume", DEFAULT_VOLUME_PERCENT)), 0, 100))
 	cfg.set_value("audio", "engine_volume", clampi(int(_settings.get("engine_volume", DEFAULT_VOLUME_PERCENT)), 0, 100))
 	cfg.set_value("audio", "road_volume", clampi(int(_settings.get("road_volume", DEFAULT_VOLUME_PERCENT)), 0, 100))

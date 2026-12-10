@@ -43,6 +43,7 @@ func _ready() -> void:
 	_connect_signals()
 	if _settings_panel != null:
 		_settings_panel.bind_settings_manager(_settings_manager)
+	_setup_input_prompts()
 
 	_refresh_save_state()
 	refresh_texts()
@@ -111,7 +112,7 @@ func refresh_texts() -> void:
 	if _btn_quit != null:
 		_btn_quit.text = tr("TITLE_QUIT")
 	if _hint_label != null:
-		_hint_label.text = tr("TITLE_HINT")
+		_hint_label.text = ""
 	if _confirm_title != null:
 		_confirm_title.text = tr("TITLE_NEW_GAME_CONFIRM_TITLE")
 	if _confirm_body != null:
@@ -125,6 +126,36 @@ func refresh_texts() -> void:
 
 func get_save_manager() -> SaveManager:
 	return _save_manager
+
+
+## Phase 9-E 実機フィードバック: 決定・戻るの操作案内をデバイス別のボタン形状で出す（旧 TITLE_HINT の置き換え）
+var _input_tracker: InputDeviceTracker
+
+
+func _setup_input_prompts() -> void:
+	_input_tracker = InputDeviceTracker.new()
+	_input_tracker.name = "InputDeviceTracker"
+	add_child(_input_tracker)
+	_input_tracker.set_mode(_settings_manager.get_input_prompt_mode())
+	if _settings_manager != null and not _settings_manager.settings_changed.is_connected(_on_input_settings_changed):
+		_settings_manager.settings_changed.connect(_on_input_settings_changed)
+	if _hint_label == null:
+		return
+	var parent: Node = _hint_label.get_parent()
+	var row := HBoxContainer.new()
+	row.name = "HintPrompts"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 18)
+	parent.add_child(row)
+	parent.move_child(row, _hint_label.get_index())
+	_hint_label.visible = false
+	row.add_child(InputPromptRow.new(["ui_accept"] as Array[String], "PROMPT_CONFIRM", 20.0, 13))
+	row.add_child(InputPromptRow.new(["ui_cancel"] as Array[String], "PROMPT_BACK", 20.0, 13))
+
+
+func _on_input_settings_changed(settings: Dictionary) -> void:
+	if _input_tracker != null:
+		_input_tracker.set_mode(str(settings.get("input_prompt_mode", InputDeviceTracker.MODE_AUTO)))
 
 
 func get_settings_manager() -> SettingsManager:

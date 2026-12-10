@@ -18,6 +18,8 @@ const ARROW_SIZE_PX := 30.0
 
 var _prompt_panel: PanelContainer
 var _prompt_label: Label
+var _prompt_glyphs: InputPromptRow
+var _hint_glyphs: InputPromptRow
 var _locator_panel: PanelContainer
 var _locator_arrow: LocatorArrow
 var _locator_label: Label
@@ -125,6 +127,8 @@ func set_interaction_prompt(visible_state: bool, text: String = "", available: b
 	_prompt_panel.visible = visible_state and text != ""
 	_prompt_label.text = text
 	_prompt_label.add_theme_color_override("font_color", Color(0.76, 0.94, 1.0) if available else Color(1.0, 0.72, 0.4))
+	# 利用できない対象ではボタン形状を出さない（押しても何も起きないため）
+	_prompt_glyphs.visible = available
 
 
 func is_interaction_prompt_visible() -> bool:
@@ -210,6 +214,10 @@ func get_facility_panel_texts() -> Dictionary:
 	}
 
 
+func get_prompt_glyphs() -> InputPromptRow:
+	return _prompt_glyphs
+
+
 func get_close_button() -> Button:
 	return _btn_close
 
@@ -220,7 +228,7 @@ func _refresh_info_texts() -> void:
 	_info_title.text = tr(str(_info.get("name_key", "")))
 	_info_type.text = tr("FACILITY_PANEL_TYPE_FORMAT") % tr(str(_info.get("type_key", "")))
 	_info_status.text = tr("FACILITY_PANEL_STATUS_FORMAT") % tr(str(_info.get("status_key", "")))
-	_info_service.text = tr(str(_info.get("service_key", "")))
+	_info_service.text = InputPromptDb.tr_input(str(_info.get("service_key", "")))
 	_info_home.visible = bool(_info.get("is_home", false))
 	_info_home.text = tr("FACILITY_PANEL_HOME_REGISTERED")
 	_info_hint.text = tr("FACILITY_PANEL_HINT")
@@ -242,11 +250,21 @@ func _build_prompt() -> void:
 	# 画面下部中央。下端を固定して上へ伸びる（長い英語は折り返し）
 	_anchor_grow(_prompt_panel, 0.5, 1.0, -PROMPT_BOTTOM_OFFSET_PX, Control.GROW_DIRECTION_BEGIN)
 	add_child(_prompt_panel)
+	# [調べるボタンの形] + 説明（9-E 実機フィードバック: デバイス別の操作案内）
+	var row := HBoxContainer.new()
+	row.name = "InteractionPromptRow"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 8)
+	_prompt_panel.add_child(row)
+	_prompt_glyphs = InputPromptRow.new(["interact"] as Array[String], "", 22.0, 14)
+	_prompt_glyphs.name = "Glyphs"
+	row.add_child(_prompt_glyphs)
 	_prompt_label = _make_label(15, HORIZONTAL_ALIGNMENT_CENTER)
 	_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_prompt_label.custom_minimum_size.y = PROMPT_MIN_HEIGHT_PX
+	_prompt_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_prompt_label.name = "InteractionPromptLabel"
-	_prompt_panel.add_child(_prompt_label)
+	row.add_child(_prompt_label)
 
 
 func _build_locator() -> void:
@@ -308,11 +326,18 @@ func _build_info_panel() -> void:
 	_btn_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_btn_close.pressed.connect(close_facility_panel)
 	vbox.add_child(_btn_close)
+	var hint_row := HBoxContainer.new()
+	hint_row.name = "HintRow"
+	hint_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	hint_row.add_theme_constant_override("separation", 6)
+	vbox.add_child(hint_row)
+	_hint_glyphs = InputPromptRow.new(["ui_cancel", "interact"] as Array[String], "", 18.0, 12)
+	_hint_glyphs.name = "Glyphs"
+	hint_row.add_child(_hint_glyphs)
 	_info_hint = _make_label(12, HORIZONTAL_ALIGNMENT_CENTER)
 	_info_hint.name = "HintLabel"
-	_info_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_info_hint.add_theme_color_override("font_color", Color(0.6, 0.68, 0.78))
-	vbox.add_child(_info_hint)
+	hint_row.add_child(_info_hint)
 
 
 func _make_label(font_size: int, align: HorizontalAlignment) -> Label:
