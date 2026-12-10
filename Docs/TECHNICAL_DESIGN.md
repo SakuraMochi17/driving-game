@@ -301,3 +301,8 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
 - 追加モジュール: `scripts/accident/`（事故判定）、`scripts/damage/`（人体・車両損傷）、`scripts/traffic/`（車線網・交差点・一般車両・歩行者・駐車車両）、`scripts/world/damage_traffic_coordinator.gd`（統合）、`scripts/ui/damage_hud.gd`。
 - 事故判定の時間（抑止・クールダウン）は物理フレームで数える（固定 FPS の早送りでも同じ結果になる）。
 - 交通 AI・歩行者は判断を距離で間引き、移動は毎物理フレーム行う。設計は [TRAFFIC_SYSTEM.md](TRAFFIC_SYSTEM.md)、損傷は [DAMAGE_SYSTEM.md](DAMAGE_SYSTEM.md)。
+
+## Phase 9-E 実機フィードバック補修メモ（2026-12-10）
+- 追加: `scripts/ui/input_prompt/`（`InputDeviceTracker` 入力デバイス判定、`InputPromptDb` InputMap → キー / ボタン形状、`InputGlyph` 自作ベクター描画、`InputPromptRow` 共通の操作案内部品）、`scripts/damage/vehicle_condition_summary.gd`（車両総合状態の導出）。
+- 既存シーン（`driving_hud.tscn`・`settings_panel.tscn`）は変更せず、コードで部品を追加・ラベルを横並びコンテナへ移す方式。
+- 仕様は [PLAYER_SYSTEM.md](PLAYER_SYSTEM.md) §6、ゲージは [DAMAGE_SYSTEM.md](DAMAGE_SYSTEM.md) §6。

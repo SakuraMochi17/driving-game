@@ -1,3 +1,31 @@
+# Phase 9-E 実機フィードバック補修 引き継ぎ（2026-12-10、ヘッドレス検証完了／Windows 再確認待ち）
+
+## 1. 状態
+- Phase 9-E 本体: `feature/phase9-e-damage-and-traffic` @ `f747f97`（origin へ push 済み）。Windows 実機 **12/12 OK**、FPS 標準 60 / 高交通量 59、主観平均 4.0/5（記録は PROTOTYPE_TEST.md 冒頭）。
+- 補修ブランチ: `fix/phase9-e-playtest-feedback`（`f747f97` から作成、**ローカルコミットのみ・未 push**）。main / develop へは未統合、タグなし。Phase 9-F は未開始。
+- 物理パラメータ・事故判定閾値は変更していない。
+
+## 2. 変更点（詳細は PROTOTYPE_TEST.md「Phase 9-E Windows 実機結果と実機フィードバック補修」）
+- 人体 HP ゲージ・車両総合状態ゲージ＋個別警告（`DamageHud`、`VehicleConditionSummary`。算出は DAMAGE_SYSTEM.md §6）
+- 通知の原則「条件不足は明示的な操作時だけ通知」: 給油所外の F / Pad A は無通知、停車だけでは降車条件を出さない（PLAYER_SYSTEM.md §6.1）
+- 入力デバイス別の操作案内（`scripts/ui/input_prompt/`、設定「操作案内」自動 / キーボード / ゲームパッド）（PLAYER_SYSTEM.md §6.2）
+- F5 デバッグパネルをモーダル UI 化（カーソル表示・入力遮断・閉じた後の復帰）（PLAYER_SYSTEM.md §6.3）
+
+## 3. 検証
+- 新規 `p9eui` 新旧各 193/193 PASS。`p9c`・`p9d` は新仕様に合わせて 2 か所更新。全回帰（`all`）の結果は PROTOTYPE_TEST.md 同節 §2。
+
+## 4. 既知事項・残課題（継続）
+- 事故・負傷の計算式と車両総合状態の重みは【暫定】。高交通量 16 / 24 で AI 同士の事故 1 件（経緯未追跡、長時間未実施）。AI 車は軽量物理で坂道を走らない前提。HP・車両損傷はセーブ未対応（9-G）。治療・修理は 9-F。
+- キー割り当ての変更 UI（リバインド）はなし。案内は InputMap を読むだけ。
+- Steam Deck / PlayStation 系パッドのボタン表記は Xbox 表記のまま（将来課題）。
+
+## 5. 再開・確認手順
+- テスト: `./Tools/run-headless-tests.sh p9eui`（全回帰は `all`）。
+- Windows 再確認項目: PROTOTYPE_TEST.md 同節 §3（14 項目）。
+- 禁止事項は継続: push・main/develop へのマージ・タグ・リリース・ブログ更新・Phase 9-F の開始（ユーザー承認まで）。
+
+---
+
 # Phase 9-E 引き継ぎ（2026-12-10、実装・ヘッドレス検証完了／Windows 実機確認待ち）
 
 Phase 9-E（事故判定・人体／車両損傷・パンク・灯火損傷・交通 AI・歩行者・駐車車両）は、中断後に同じブランチで再開し、検証と仕上げまで終えた。**Windows 実機確認は未実施**。Phase 9-F は未開始（ユーザー承認待ち）。
