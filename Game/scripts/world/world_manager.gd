@@ -801,7 +801,7 @@ func _setup_facilities() -> void:
 	_facility_builder.name = "Facilities"
 	_facility_builder.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(_facility_builder)
-	_facility_builder.build(_facility_registry)
+	_facility_builder.build(_facility_registry, world_builder)
 	for target in _facility_builder.get_targets():
 		target.availability_checker = _facility_availability.bind(target.target_id)
 
@@ -844,7 +844,11 @@ func _is_foot_interaction_active() -> bool:
 ## 徒歩視点（カメラ前方・目線高さ）
 func _get_foot_view() -> Dictionary:
 	var cam: Camera3D = player.get_active_camera() if player != null else null
-	var fwd: Vector3 = -cam.global_transform.basis.z if cam != null else -player.global_transform.basis.z
+	var basis: Basis = cam.global_transform.basis if cam != null else player.global_transform.basis
+	var fwd: Vector3 = -basis.z
+	# 真下/真上を向いた時は前方の水平成分が消えるため、カメラ上方向の水平成分（画面上 = 進行方向）を使う
+	if Vector2(fwd.x, fwd.z).length() < 0.2:
+		fwd = basis.y * signf(-fwd.y) if absf(fwd.y) > 0.0 else basis.y
 	var exclude: Array[RID] = [player.get_rid()]
 	return {"eye": player.global_position + Vector3.UP * PLAYER_EYE_HEIGHT_M, "forward": fwd, "exclude": exclude}
 
@@ -877,7 +881,7 @@ func _update_interaction_and_locator(delta: float) -> void:
 	if vid != "":
 		var view2: Dictionary = _get_foot_view()
 		var bd: Dictionary = _world_locator.get_bearing_and_distance_to(player.global_position, view2["forward"], vid)
-		hud.set_vehicle_locator(bool(bd["found"]), float(bd["distance_m"]), float(bd["relative_angle_rad"]))
+		hud.set_vehicle_locator(bool(bd["found"]), float(bd["distance_m"]), float(bd["relative_angle_rad"]), str(bd.get("compass_dir_key", "")))
 	else:
 		hud.set_vehicle_locator(false)
 

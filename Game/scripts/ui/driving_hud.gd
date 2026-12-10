@@ -164,9 +164,9 @@ func set_interaction_prompt(visible_state: bool, text: String = "", available: b
 		_facility_hud.set_interaction_prompt(visible_state, text, available)
 
 
-func set_vehicle_locator(visible_state: bool, distance_m: float = 0.0, relative_angle_rad: float = 0.0) -> void:
+func set_vehicle_locator(visible_state: bool, distance_m: float = 0.0, relative_angle_rad: float = 0.0, dir_key: String = "") -> void:
 	if _facility_hud != null:
-		_facility_hud.set_vehicle_locator(visible_state, distance_m, relative_angle_rad)
+		_facility_hud.set_vehicle_locator(visible_state, distance_m, relative_angle_rad, "LOCATOR_OWNED_VEHICLE", dir_key)
 
 
 func _connect_refuel_buttons() -> void:

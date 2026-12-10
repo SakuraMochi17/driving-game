@@ -6,6 +6,16 @@ extends Control
 
 signal facility_panel_closed
 
+## レイアウト（画面サイズに追従。固定座標ではなくアンカー＋成長方向＋最小サイズで決める）
+const SCREEN_MARGIN_PX := 16.0
+const PROMPT_MAX_WIDTH_PX := 520.0
+## 画面下端からプロンプト下端まで（左下のヘルプ表示 152 px の上に置く）
+const PROMPT_BOTTOM_OFFSET_PX := 168.0
+const PROMPT_MIN_HEIGHT_PX := 30.0
+const LOCATOR_TOP_OFFSET_PX := 118.0
+const INFO_PANEL_WIDTH_PX := 460.0
+const ARROW_SIZE_PX := 30.0
+
 var _prompt_panel: PanelContainer
 var _prompt_label: Label
 var _locator_panel: PanelContainer
@@ -23,6 +33,7 @@ var _btn_close: Button
 var _info: Dictionary = {}
 var _locator_distance_m: float = 0.0
 var _locator_label_key: String = ""
+var _locator_dir_key: String = ""
 
 
 class LocatorArrow:
@@ -32,9 +43,12 @@ class LocatorArrow:
 			angle_rad = v
 			queue_redraw()
 
+	## 画面上方向（-Y）= カメラ前方。angle_rad は右回り（右 = 正）で、Godot 2D の回転方向（Y 下向きで時計回り）と一致する
 	func _draw() -> void:
 		var c: Vector2 = size * 0.5
 		var r: float = minf(size.x, size.y) * 0.45
+		draw_arc(c, r, 0.0, TAU, 32, Color(1.0, 1.0, 1.0, 0.35), 1.5, true)
+		r *= 0.86
 		var rot := Transform2D(angle_rad, c)
 		var pts := PackedVector2Array([
 			rot * Vector2(0.0, -r),
@@ -47,7 +61,9 @@ class LocatorArrow:
 
 func _ready() -> void:
 	name = "FacilityHud"
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# 親（RootControl）全面に広げる。set_anchors_preset() は既定で現在の位置・大きさ（生成直後は 0×0）を
+	# 保つようオフセットを再計算するため、子の中央/下端アンカーが画面左上 (0,0) 基準になっていた（9-D 実機不具合）
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_prompt()
@@ -56,6 +72,31 @@ func _ready() -> void:
 	set_interaction_prompt(false)
 	set_vehicle_locator(false)
 	_info_panel.visible = false
+	resized.connect(_apply_responsive_layout)
+	_apply_responsive_layout()
+
+
+## 画面サイズ依存の最小幅だけをここで更新する（位置はアンカー＋成長方向で自動決定）
+func _apply_responsive_layout() -> void:
+	var avail_w: float = maxf(size.x - SCREEN_MARGIN_PX * 2.0, 0.0)
+	if _prompt_panel != null:
+		_prompt_panel.custom_minimum_size.x = minf(PROMPT_MAX_WIDTH_PX, avail_w)
+	if _info_panel != null:
+		_info_panel.custom_minimum_size.x = minf(INFO_PANEL_WIDTH_PX, avail_w)
+
+
+## アンカー点に対して min サイズ分を左右（必要なら上下）へ均等に広げる配置
+static func _anchor_grow(c: Control, ax: float, ay: float, offset_y: float, grow_v: Control.GrowDirection) -> void:
+	c.anchor_left = ax
+	c.anchor_right = ax
+	c.anchor_top = ay
+	c.anchor_bottom = ay
+	c.offset_left = 0.0
+	c.offset_right = 0.0
+	c.offset_top = offset_y
+	c.offset_bottom = offset_y
+	c.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	c.grow_vertical = grow_v
 
 
 func _notification(what: int) -> void:
@@ -95,7 +136,7 @@ func get_interaction_prompt_text() -> String:
 
 
 ## ---- 所有車両案内 ----
-func set_vehicle_locator(visible_state: bool, distance_m: float = 0.0, relative_angle_rad: float = 0.0, label_key: String = "LOCATOR_OWNED_VEHICLE") -> void:
+func set_vehicle_locator(visible_state: bool, distance_m: float = 0.0, relative_angle_rad: float = 0.0, label_key: String = "LOCATOR_OWNED_VEHICLE", dir_key: String = "") -> void:
 	if _locator_panel == null:
 		return
 	_locator_panel.visible = visible_state
@@ -103,6 +144,7 @@ func set_vehicle_locator(visible_state: bool, distance_m: float = 0.0, relative_
 		return
 	_locator_distance_m = distance_m
 	_locator_label_key = label_key
+	_locator_dir_key = dir_key
 	_locator_arrow.angle_rad = relative_angle_rad
 	_refresh_locator_text()
 
@@ -117,6 +159,18 @@ func get_vehicle_locator_text() -> String:
 
 func get_vehicle_locator_angle() -> float:
 	return _locator_arrow.angle_rad if _locator_arrow != null else 0.0
+
+
+## 画面上の矩形（テスト・診断用）。name: "prompt" / "locator" / "locator_arrow" / "info" / "close"
+func get_layout_rect(part: String) -> Rect2:
+	var c: Control = null
+	match part:
+		"prompt": c = _prompt_panel
+		"locator": c = _locator_panel
+		"locator_arrow": c = _locator_arrow
+		"info": c = _info_panel
+		"close": c = _btn_close
+	return c.get_global_rect() if c != null else Rect2()
 
 
 ## ---- 施設情報パネル ----
@@ -177,22 +231,20 @@ func _refresh_locator_text() -> void:
 	if _locator_label == null or _locator_label_key == "":
 		return
 	_locator_label.text = tr("LOCATOR_DISTANCE_FORMAT") % [tr(_locator_label_key), int(round(_locator_distance_m))]
+	if _locator_dir_key != "":
+		_locator_label.text += "  " + tr(_locator_dir_key)
 
 
 func _build_prompt() -> void:
 	_prompt_panel = PanelContainer.new()
 	_prompt_panel.name = "InteractionPromptPanel"
 	_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_prompt_panel.anchor_left = 0.5
-	_prompt_panel.anchor_right = 0.5
-	_prompt_panel.anchor_top = 1.0
-	_prompt_panel.anchor_bottom = 1.0
-	_prompt_panel.offset_left = -240.0
-	_prompt_panel.offset_right = 240.0
-	_prompt_panel.offset_top = -176.0
-	_prompt_panel.offset_bottom = -138.0
+	# 画面下部中央。下端を固定して上へ伸びる（長い英語は折り返し）
+	_anchor_grow(_prompt_panel, 0.5, 1.0, -PROMPT_BOTTOM_OFFSET_PX, Control.GROW_DIRECTION_BEGIN)
 	add_child(_prompt_panel)
 	_prompt_label = _make_label(15, HORIZONTAL_ALIGNMENT_CENTER)
+	_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prompt_label.custom_minimum_size.y = PROMPT_MIN_HEIGHT_PX
 	_prompt_label.name = "InteractionPromptLabel"
 	_prompt_panel.add_child(_prompt_label)
 
@@ -201,12 +253,8 @@ func _build_locator() -> void:
 	_locator_panel = PanelContainer.new()
 	_locator_panel.name = "VehicleLocatorPanel"
 	_locator_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_locator_panel.anchor_left = 0.5
-	_locator_panel.anchor_right = 0.5
-	_locator_panel.offset_left = -110.0
-	_locator_panel.offset_right = 110.0
-	_locator_panel.offset_top = 118.0
-	_locator_panel.offset_bottom = 150.0
+	# 画面上部中央（乗車プロンプトの下）。内容幅に合わせて左右均等に伸びる
+	_anchor_grow(_locator_panel, 0.5, 0.0, LOCATOR_TOP_OFFSET_PX, Control.GROW_DIRECTION_END)
 	add_child(_locator_panel)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -214,7 +262,7 @@ func _build_locator() -> void:
 	_locator_panel.add_child(row)
 	_locator_arrow = LocatorArrow.new()
 	_locator_arrow.name = "LocatorArrow"
-	_locator_arrow.custom_minimum_size = Vector2(24.0, 24.0)
+	_locator_arrow.custom_minimum_size = Vector2(ARROW_SIZE_PX, ARROW_SIZE_PX)
 	_locator_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(_locator_arrow)
 	_locator_label = _make_label(14, HORIZONTAL_ALIGNMENT_LEFT)
@@ -225,14 +273,8 @@ func _build_locator() -> void:
 func _build_info_panel() -> void:
 	_info_panel = PanelContainer.new()
 	_info_panel.name = "FacilityInfoPanel"
-	_info_panel.anchor_left = 0.5
-	_info_panel.anchor_right = 0.5
-	_info_panel.anchor_top = 0.5
-	_info_panel.anchor_bottom = 0.5
-	_info_panel.offset_left = -220.0
-	_info_panel.offset_right = 220.0
-	_info_panel.offset_top = -140.0
-	_info_panel.offset_bottom = 140.0
+	# 画面中央。内容の最小サイズ分を上下左右へ均等に広げる
+	_anchor_grow(_info_panel, 0.5, 0.5, 0.0, Control.GROW_DIRECTION_BOTH)
 	add_child(_info_panel)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
@@ -243,6 +285,7 @@ func _build_info_panel() -> void:
 	margin.add_child(vbox)
 	_info_title = _make_label(22, HORIZONTAL_ALIGNMENT_CENTER)
 	_info_title.name = "TitleLabel"
+	_info_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_info_title)
 	_info_type = _make_label(14, HORIZONTAL_ALIGNMENT_LEFT)
 	_info_type.name = "TypeLabel"
@@ -267,6 +310,7 @@ func _build_info_panel() -> void:
 	vbox.add_child(_btn_close)
 	_info_hint = _make_label(12, HORIZONTAL_ALIGNMENT_CENTER)
 	_info_hint.name = "HintLabel"
+	_info_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_info_hint.add_theme_color_override("font_color", Color(0.6, 0.68, 0.78))
 	vbox.add_child(_info_hint)
 
