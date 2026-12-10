@@ -55,6 +55,9 @@ func _exit_tree() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# 乗車直後 PB ガードの解放検出は押下イベントの外で行う（押下イベント内では常に「押下中」になり永久ブロックになるため）
+	if _require_handbrake_release_after_mount and InputMap.has_action("drive_handbrake") and event.is_action_released("drive_handbrake"):
+		_require_handbrake_release_after_mount = false
 	if event is InputEventKey:
 		var key_ev := event as InputEventKey
 		if key_ev.pressed and not key_ev.echo:
@@ -113,6 +116,7 @@ func sample_input(
 ) -> VehicleInputState:
 	if _post_mount_guard_sec > 0.0 and delta > 0.0:
 		_post_mount_guard_sec = maxf(_post_mount_guard_sec - delta, 0.0)
+	_poll_handbrake_mount_release()
 	if use_external_input:
 		# 外部入力（テスト / AI）のアナログ値はキーボード補正で絶対に上書きしない
 		_current_state.input_device = _active_input_device
@@ -393,11 +397,21 @@ func clear_post_mount_input_guard() -> void:
 	_require_handbrake_release_after_mount = false
 
 
+## PB 押下イベント処理中に呼ばれる。乗車時から押しっぱなしの持ち越し入力だけを無視する。
+## 押下イベント内では Input.is_action_pressed() が常に true になるため、ここでは解放判定を行わない
+## （解放は _input の解放イベントと sample_input の毎フレーム監視で検出する）。
 func consume_handbrake_mount_guard() -> bool:
 	if _post_mount_guard_sec > 0.0:
 		return true
-	if _require_handbrake_release_after_mount:
-		if InputMap.has_action("drive_handbrake") and Input.is_action_pressed("drive_handbrake"):
-			return true
+	return _require_handbrake_release_after_mount
+
+
+func is_handbrake_mount_guard_active() -> bool:
+	return _post_mount_guard_sec > 0.0 or _require_handbrake_release_after_mount
+
+
+func _poll_handbrake_mount_release() -> void:
+	if not _require_handbrake_release_after_mount:
+		return
+	if not InputMap.has_action("drive_handbrake") or not Input.is_action_pressed("drive_handbrake"):
 		_require_handbrake_release_after_mount = false
-	return false
