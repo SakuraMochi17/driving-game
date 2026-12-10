@@ -83,7 +83,7 @@ HELP_LINE_DEV,  開発: F6(5L) F7(燃料倍率) F8(0L) F9(+10L) F10(所持金) F
 HELP_FOOT_TITLE,操作方法 [徒歩] (キーボード・マウス / Xbox ゲームパッド):,Controls [On Foot] (Keyboard/Mouse / Xbox Gamepad):
 HELP_FOOT_LINE_1,  移動: W・A・S・D / 左スティック   走る: Shift / LB   ジャンプ: Space / X,  Move: W/A/S/D / L-Stick   Run: Shift / LB   Jump: Space / X
 HELP_FOOT_LINE_2,  見回し: マウス / 右スティック   視点切替: C / 右押込   視点正面: V / 中ボタン,  Look: Mouse / R-Stick   Cam Toggle: C / R-Stick Click   Recenter: V / Middle Mouse
-HELP_FOOT_LINE_3,  乗車: G / B (車両近く)   ポーズ: Esc / Start,  Board Vehicle: G / B (Near car)   Pause: Esc / Start
+HELP_FOOT_LINE_3,  乗車: G / B (車両近く)   調べる: F / A (施設近く)   ポーズ: Esc / Start,  Board Vehicle: G / B (Near car)   Check: F / A (Near facility)   Pause: Esc / Start
 STATION_NAME_CENTRAL,カゼ中央ガソリンスタンド,Kaze Central Gas Station
 FUEL_TYPE_GASOLINE,レギュラーガソリン,Gasoline
 FUEL_TYPE_DIESEL,軽油,Diesel
@@ -208,3 +208,42 @@ FEEDBACK_BOARD_OBSTRUCTED,壁や障害物越しには乗車できません,Canno
 FEEDBACK_BOARD_BLOCKED,現在は乗車できません,Cannot board vehicle right now
 FEEDBACK_CANNOT_DRIVE_SEVERE,重傷のため運転できません,Cannot drive due to severe injury
 FEEDBACK_RESET_DISABLED_ON_FOOT,徒歩中は車両復帰 (R) を使用できません,Vehicle recovery (R) is disabled on foot
+FACILITY_NAME_HOME_TEST_01,自宅（仮設 HOME）,Home (Temporary)
+FACILITY_NAME_HOSPITAL_TEST_01,病院（仮設）,Hospital (Temporary)
+FACILITY_NAME_LODGING_TEST_01,宿泊施設（仮設）,Inn (Temporary)
+FACILITY_NAME_STORE_TEST_01,コンビニ,Convenience Store
+FACILITY_NAME_REPAIR_SHOP_TEST_01,整備工場（仮設）,Repair Shop (Temporary)
+FACILITY_NAME_DELIVERY_DEPOT_TEST_01,配送センター（仮設）,Delivery Depot (Temporary)
+FACILITY_NAME_FUEL_STATION_TEST_01,ガソリンスタンド,Gas Station
+FACILITY_TYPE_HOME,自宅（HOME）,Home
+FACILITY_TYPE_HOSPITAL,病院,Hospital
+FACILITY_TYPE_REPAIR_SHOP,整備工場,Repair Shop
+FACILITY_TYPE_CONVENIENCE_STORE,コンビニ,Convenience Store
+FACILITY_TYPE_LODGING,宿泊施設,Lodging
+FACILITY_TYPE_DELIVERY_DEPOT,配送拠点,Delivery Depot
+FACILITY_TYPE_FUEL_STATION,ガソリンスタンド,Fuel Station
+FACILITY_SERVICE_NOT_IMPLEMENTED,このサービスは未実装です（今後のアップデートで対応予定）。料金・時間はかかりません。,This service is not implemented yet (planned for a future update). No money or time is used.
+FACILITY_SERVICE_INFO_ONLY,生活拠点の登録と位置管理のみです（休息・搬送は未実装）。料金・時間はかかりません。,Home base registration and location only (rest and transport are not implemented yet). No money or time is used.
+FACILITY_SERVICE_VEHICLE_ONLY,給油は車で給油機の横に停車し、F / A で行います。,"To refuel, park next to a pump and press F / A in the car."
+FACILITY_STATUS_OPEN,営業中,Open
+FACILITY_STATUS_CLOSED,営業時間外,Closed
+FACILITY_PANEL_TYPE_FORMAT,種類: %s,Type: %s
+FACILITY_PANEL_STATUS_FORMAT,状態: %s,Status: %s
+FACILITY_PANEL_HOME_REGISTERED,HOME（生活拠点）に登録されています,Registered as your HOME base
+FACILITY_PANEL_HINT,Esc / B / F で閉じる,Esc / B / F to close
+FACILITY_PANEL_CLOSE,閉じる,Close
+INTERACT_ACTION_INFO,調べる,Check
+INTERACT_PROMPT_FORMAT,[F / A] %s: %s,[F / A] %s: %s
+INTERACT_PROMPT_UNAVAILABLE_FORMAT,%s（%s）,%s (%s)
+INTERACT_REASON_DISABLED,利用できません,Unavailable
+INTERACT_REASON_CLOSED,営業時間外,Closed
+LOCATOR_OWNED_VEHICLE,所有車両,Your car
+LOCATOR_DISTANCE_FORMAT,%s %d m,%s %d m
+LOC_DIR_AHEAD,前方,Ahead
+LOC_DIR_AHEAD_RIGHT,右前方,Ahead right
+LOC_DIR_RIGHT,右,Right
+LOC_DIR_BEHIND_RIGHT,右後方,Behind right
+LOC_DIR_BEHIND,後方,Behind
+LOC_DIR_BEHIND_LEFT,左後方,Behind left
+LOC_DIR_LEFT,左,Left
+LOC_DIR_AHEAD_LEFT,左前方,Ahead left

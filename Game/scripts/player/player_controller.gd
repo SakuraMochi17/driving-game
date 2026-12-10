@@ -125,9 +125,13 @@ func set_safe_spawn_transform(xform: Transform3D) -> void:
 
 
 func set_input_blocked(blocked: bool) -> void:
+	var was_blocked: bool = _input_blocked
 	_input_blocked = blocked
 	if blocked:
 		_look_input.clear_pending_deltas()
+	elif was_blocked and _sample_raw_jump_pressed():
+		# UI を閉じた Space / Pad X をジャンプへ持ち越さない（解放は毎フレームの物理処理で検出）
+		_jump_require_release = true
 
 
 func is_input_blocked() -> bool:

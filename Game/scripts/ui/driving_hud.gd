@@ -98,6 +98,7 @@ var _dev_notice_timer: float = 0.0
 var _notice_message: String = ""
 var _notice_timer: float = 0.0
 var _is_on_foot: bool = false
+var _facility_hud: FacilityHud
 var _notice_is_error: bool = false
 
 
@@ -122,7 +123,50 @@ func _ready() -> void:
 
 	_connect_refuel_buttons()
 	_connect_pause_buttons()
+	_create_facility_hud()
 	refresh_localized_texts()
+
+
+## Phase 9-D: 施設インタラクション・所有車両案内・施設情報パネル（ポーズ/設定より下に描画）
+func _create_facility_hud() -> void:
+	var root_control: Control = get_node_or_null("RootControl") as Control
+	if root_control == null:
+		return
+	_facility_hud = FacilityHud.new()
+	root_control.add_child(_facility_hud)
+	var pause_overlay: Node = get_node_or_null("RootControl/PauseOverlay")
+	if pause_overlay != null:
+		root_control.move_child(_facility_hud, pause_overlay.get_index())
+	_facility_hud.facility_panel_closed.connect(func() -> void: menu_state_changed.emit())
+
+
+func get_facility_hud() -> FacilityHud:
+	return _facility_hud
+
+
+func is_facility_panel_visible() -> bool:
+	return _facility_hud != null and _facility_hud.is_facility_panel_visible()
+
+
+func open_facility_panel(info: Dictionary) -> void:
+	if _facility_hud != null:
+		_facility_hud.open_facility_panel(info)
+		menu_state_changed.emit()
+
+
+func close_facility_panel() -> void:
+	if _facility_hud != null:
+		_facility_hud.close_facility_panel()
+
+
+func set_interaction_prompt(visible_state: bool, text: String = "", available: bool = true) -> void:
+	if _facility_hud != null:
+		_facility_hud.set_interaction_prompt(visible_state, text, available)
+
+
+func set_vehicle_locator(visible_state: bool, distance_m: float = 0.0, relative_angle_rad: float = 0.0) -> void:
+	if _facility_hud != null:
+		_facility_hud.set_vehicle_locator(visible_state, distance_m, relative_angle_rad)
 
 
 func _connect_refuel_buttons() -> void:

@@ -11,6 +11,9 @@ const DEV_TIME_SCALES: Array[float] = [4.0, 60.0, 300.0]
 const INTEGRATED_CAR := preload("res://scenes/vehicles/compact_car.tscn")
 const LEGACY_CAR := preload("res://scenes/vehicles/compact_car_legacy_v007.tscn")
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player/player_character.tscn")
+## Phase 9-D: このワールドの施設データ（施設名・座標は各システムへハードコードしない）
+const FACILITY_CATALOG: FacilityCatalog = preload("res://resources/facilities/main_test_world_facilities.tres")
+const PLAYER_EYE_HEIGHT_M: float = 1.5
 
 var use_legacy_physics := "--legacy-physics" in OS.get_cmdline_user_args()
 var vehicle: PlayableVehicle
@@ -29,6 +32,14 @@ var _input_mode_manager: InputModeManager
 var _boarding_service: BoardingService
 var _owned_vehicle_id: String = "compact_car_main"
 var _mounted_vehicle_id: String = "compact_car_main"
+# Phase 9-D: 施設・HOME・インタラクション・位置案内
+var _facility_registry: FacilityRegistry
+var _home_service: HomeService
+var _world_locator: WorldLocatorService
+var _facility_builder: FacilityWorldBuilder
+var _interaction_scanner: InteractionScanner
+# F / Pad A を一度離すまで次のインタラクションを受け付けない（解除は解放イベントと毎フレーム監視で行う）
+var _interact_requires_release: bool = false
 
 var _dev_multiplier_index: int = 0
 var _dev_time_scale_index: int = 0
@@ -134,7 +145,10 @@ func _ready() -> void:
 		)
 		_connect_hud_signals()
 
-	# 7. タイトル画面の「つづきから」経由なら自動ロード
+	# 7. 施設・HOME・インタラクション・位置案内（Phase 9-D）
+	_setup_facilities()
+
+	# 8. タイトル画面の「つづきから」経由なら自動ロード
 	if TitleScreen.pending_load_on_world_start:
 		TitleScreen.pending_load_on_world_start = false
 		perform_load_game()
@@ -159,6 +173,9 @@ func _connect_hud_signals() -> void:
 		hud.settings_updated.connect(_on_settings_updated)
 	if not hud.menu_state_changed.is_connected(_sync_vehicle_input_block):
 		hud.menu_state_changed.connect(_sync_vehicle_input_block)
+	var fhud: FacilityHud = hud.get_facility_hud()
+	if fhud != null and not fhud.facility_panel_closed.is_connected(_on_facility_panel_closed):
+		fhud.facility_panel_closed.connect(_on_facility_panel_closed)
 
 
 func _find_fuel_station() -> FuelStation:
@@ -237,6 +254,8 @@ func _process(delta: float) -> void:
 	if _input_mode_manager != null:
 		_input_mode_manager.step(delta)
 	_update_boarding_prompt_hud()
+	_poll_interact_release()
+	_update_interaction_and_locator(delta)
 
 
 func _set_player_seated_inactive() -> void:
@@ -259,7 +278,7 @@ func _update_boarding_prompt_hud() -> void:
 	if mode == InputModeManager.PlayMode.PAUSED or mode == InputModeManager.PlayMode.MODAL_UI:
 		hud.set_boarding_prompt(false)
 		return
-	var modal_open: bool = hud.is_settings_open() or hud.is_refuel_menu_visible()
+	var modal_open: bool = _is_modal_ui_open()
 	var station: FuelStation = get_fuel_station()
 	if mode == InputModeManager.PlayMode.ON_FOOT:
 		var b_cond: Dictionary = _boarding_service.check_board_conditions(player, vehicle, station, get_tree().paused, modal_open)
@@ -283,7 +302,7 @@ func _update_boarding_prompt_hud() -> void:
 
 func _sync_vehicle_input_block() -> void:
 	var paused_now: bool = get_tree().paused
-	var modal_open: bool = hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible())
+	var modal_open: bool = _is_modal_ui_open()
 	if _input_mode_manager != null:
 		if paused_now:
 			_input_mode_manager.enter_pause()
@@ -315,7 +334,7 @@ func _sync_vehicle_input_block() -> void:
 func try_exit_vehicle() -> Dictionary:
 	if _boarding_service == null:
 		return {"ok": false, "reason_key": "FEEDBACK_EXIT_FAILED"}
-	var modal_open: bool = hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible())
+	var modal_open: bool = _is_modal_ui_open()
 	var res: Dictionary = _boarding_service.try_exit_vehicle(
 		vehicle,
 		player,
@@ -340,7 +359,7 @@ func try_exit_vehicle() -> Dictionary:
 func try_board_vehicle() -> Dictionary:
 	if _boarding_service == null:
 		return {"ok": false, "reason_key": "FEEDBACK_BOARD_BLOCKED"}
-	var modal_open: bool = hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible())
+	var modal_open: bool = _is_modal_ui_open()
 	var res: Dictionary = _boarding_service.try_board_vehicle(
 		player,
 		vehicle,
@@ -418,6 +437,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		handle_cancel_action()
 		get_viewport().set_input_as_handled()
 		return
+
+	# Phase 9-D: 徒歩中の F / Pad A は施設インタラクション（運転中の F / Pad A は従来どおり給油メニュー）
+	if InputMap.has_action("interact") and event.is_action_pressed("interact", false) and is_on_foot():
+		if _input_mode_manager == null or _input_mode_manager.is_foot_input_allowed():
+			try_interact_focused()
+			get_viewport().set_input_as_handled()
+			return
 
 	if event.is_action_pressed("vehicle_enter_exit", false) and not event.is_echo():
 		if _input_mode_manager == null or (_input_mode_manager.is_boarding_toggle_allowed() and not _input_mode_manager.is_transition_guard_active()):
@@ -597,6 +623,8 @@ func perform_load_game() -> Dictionary:
 		return res
 
 	var data: Dictionary = res.get("data", {})
+	if hud != null and hud.is_facility_panel_visible():
+		hud.close_facility_panel()
 	if _economy_system != null and data.has("economy"):
 		_economy_system.apply_save_state(data["economy"])
 	if _game_clock != null and data.has("clock"):
@@ -743,3 +771,189 @@ func dev_cycle_time_scale() -> void:
 	_game_clock.set_time_scale(next_scale)
 	if hud != null:
 		hud.show_dev_notice(tr("DEV_NOTICE_TIME_SCALE") % int(roundf(next_scale)))
+
+
+## -----------------------------------------------------------------------------
+## Phase 9-D: 施設・HOME・インタラクション・所有車両位置案内
+## -----------------------------------------------------------------------------
+
+func _setup_facilities() -> void:
+	_facility_registry = FacilityRegistry.new()
+	var load_res: Dictionary = _facility_registry.load_catalog(FACILITY_CATALOG)
+	for rej in load_res.get("rejected", []):
+		push_warning("Facility rejected: %s" % str(rej))
+
+	_home_service = HomeService.new()
+	_home_service.bind_registry(_facility_registry)
+	var spawn_xform: Transform3D = $VehicleSpawn.global_transform
+	var fallback_player := Transform3D(spawn_xform.basis, spawn_xform.origin - spawn_xform.basis.x * 2.6)
+	_home_service.set_fallback_transforms(fallback_player, spawn_xform)
+	if FACILITY_CATALOG != null and FACILITY_CATALOG.initial_home_id != "":
+		_home_service.set_home(FACILITY_CATALOG.initial_home_id)
+
+	_world_locator = WorldLocatorService.new()
+	if vehicle != null:
+		_world_locator.register_node_poi(_owned_vehicle_id, WorldLocatorService.PoiCategory.OWNED_VEHICLE, "LOCATOR_OWNED_VEHICLE", vehicle.body)
+	for def in _facility_registry.get_all():
+		_world_locator.register_facility(def)
+
+	_facility_builder = FacilityWorldBuilder.new()
+	_facility_builder.name = "Facilities"
+	_facility_builder.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(_facility_builder)
+	_facility_builder.build(_facility_registry)
+	for target in _facility_builder.get_targets():
+		target.availability_checker = _facility_availability.bind(target.target_id)
+
+	_interaction_scanner = InteractionScanner.new()
+
+
+func _facility_availability(_actor: Node, facility_id: String) -> Dictionary:
+	var def: FacilityDefinition = _facility_registry.get_by_id(facility_id) if _facility_registry != null else null
+	if def == null or not def.enabled:
+		return {"ok": false, "reason_key": "INTERACT_REASON_DISABLED"}
+	# 情報パネルは営業時間外でも閲覧可（状態欄に営業時間外と表示する）
+	return {"ok": true, "reason_key": ""}
+
+
+func _is_modal_ui_open() -> bool:
+	return hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible() or hud.is_facility_panel_visible())
+
+
+func _input(event: InputEvent) -> void:
+	# 入力ガードの解除は押下イベントの外（解放イベント）で行う
+	if _interact_requires_release and InputMap.has_action("interact") and event.is_action_released("interact"):
+		_interact_requires_release = false
+
+
+func _poll_interact_release() -> void:
+	if _interact_requires_release and (not InputMap.has_action("interact") or not Input.is_action_pressed("interact")):
+		_interact_requires_release = false
+
+
+func _is_foot_interaction_active() -> bool:
+	return (
+		is_on_foot()
+		and player != null
+		and not get_tree().paused
+		and not _is_modal_ui_open()
+		and (_input_mode_manager == null or _input_mode_manager.is_foot_input_allowed())
+	)
+
+
+## 徒歩視点（カメラ前方・目線高さ）
+func _get_foot_view() -> Dictionary:
+	var cam: Camera3D = player.get_active_camera() if player != null else null
+	var fwd: Vector3 = -cam.global_transform.basis.z if cam != null else -player.global_transform.basis.z
+	var exclude: Array[RID] = [player.get_rid()]
+	return {"eye": player.global_position + Vector3.UP * PLAYER_EYE_HEIGHT_M, "forward": fwd, "exclude": exclude}
+
+
+func _update_interaction_and_locator(delta: float) -> void:
+	if hud == null:
+		return
+	var foot_active: bool = _is_foot_interaction_active()
+	# インタラクション対象・プロンプト
+	if foot_active and _interaction_scanner != null:
+		var view: Dictionary = _get_foot_view()
+		var target: InteractableTarget = _interaction_scanner.update(delta, player, view["eye"], view["forward"], view["exclude"])
+		if target != null:
+			var info: Dictionary = target.get_prompt_info(player)
+			var text: String
+			if bool(info["available"]):
+				text = tr("INTERACT_PROMPT_FORMAT") % [tr(str(info["action_key"])), tr(str(info["title_key"]))]
+			else:
+				text = tr("INTERACT_PROMPT_UNAVAILABLE_FORMAT") % [tr(str(info["title_key"])), tr(str(info["reason_key"]))]
+			hud.set_interaction_prompt(true, text, bool(info["available"]))
+		else:
+			hud.set_interaction_prompt(false)
+	else:
+		if _interaction_scanner != null:
+			_interaction_scanner.clear_focus()
+		hud.set_interaction_prompt(false)
+
+	# 所有車両の方向・距離（徒歩中のみ）
+	var vid: String = _world_locator.get_primary_owned_vehicle_id() if (foot_active and _world_locator != null) else ""
+	if vid != "":
+		var view2: Dictionary = _get_foot_view()
+		var bd: Dictionary = _world_locator.get_bearing_and_distance_to(player.global_position, view2["forward"], vid)
+		hud.set_vehicle_locator(bool(bd["found"]), float(bd["distance_m"]), float(bd["relative_angle_rad"]))
+	else:
+		hud.set_vehicle_locator(false)
+
+
+## F / Pad A（徒歩中）: フォーカス中の対象を押下時点で再検証してから実行する
+func try_interact_focused() -> Dictionary:
+	if not _is_foot_interaction_active() or _interaction_scanner == null:
+		return {"ok": false, "reason": "inactive"}
+	if _interact_requires_release:
+		return {"ok": false, "reason": "await_release"}
+	if _input_mode_manager != null and _input_mode_manager.is_transition_guard_active():
+		return {"ok": false, "reason": "transition_guard"}
+	var view: Dictionary = _get_foot_view()
+	var check: Dictionary = _interaction_scanner.validate_focused(player, view["eye"], view["forward"], view["exclude"])
+	if not bool(check.get("ok", false)):
+		return {"ok": false, "reason": str(check.get("reason", "no_target"))}
+	var target: InteractableTarget = check["target"]
+	_interact_requires_release = true
+	var res: Dictionary = target.execute_interact(player)
+	if not bool(res.get("ok", false)):
+		if hud != null:
+			hud.show_notice(tr(str(res.get("reason_key", "INTERACT_REASON_DISABLED"))), true)
+		return {"ok": false, "reason": "unavailable", "target_id": target.target_id}
+	var payload: Dictionary = res.get("payload", {})
+	var fid: String = str(payload.get("facility_id", ""))
+	if fid != "":
+		open_facility_info(fid)
+	return {"ok": true, "target_id": target.target_id, "facility_id": fid}
+
+
+## 施設情報パネルを開く（表示のみ。金銭・時間は消費しない）
+func open_facility_info(facility_id: String) -> bool:
+	var def: FacilityDefinition = _facility_registry.get_by_id(facility_id) if _facility_registry != null else null
+	if def == null or hud == null:
+		return false
+	var hour: int = _game_clock.get_hour() if _game_clock != null else 12
+	var info: Dictionary = {
+		"facility_id": def.facility_id,
+		"name_key": def.display_name_key,
+		"type_key": def.get_type_key(),
+		"status_key": "FACILITY_STATUS_OPEN" if def.is_open_at_hour(hour) else "FACILITY_STATUS_CLOSED",
+		"service_key": def.get_service_status_key(),
+		"is_home": _home_service != null and def.facility_id == _home_service.get_home_id(),
+	}
+	hud.open_facility_panel(info)
+	if _interaction_scanner != null:
+		_interaction_scanner.clear_focus()
+	_sync_vehicle_input_block()
+	return true
+
+
+func _on_facility_panel_closed() -> void:
+	# 閉じた操作（F / Pad A 等）がそのまま次の操作に持ち越されないようにする
+	_interact_requires_release = true
+	_sync_vehicle_input_block()
+
+
+func get_facility_registry() -> FacilityRegistry:
+	return _facility_registry
+
+
+func get_home_service() -> HomeService:
+	return _home_service
+
+
+func get_world_locator() -> WorldLocatorService:
+	return _world_locator
+
+
+func get_facility_builder() -> FacilityWorldBuilder:
+	return _facility_builder
+
+
+func get_interaction_scanner() -> InteractionScanner:
+	return _interaction_scanner
+
+
+func is_interact_release_pending() -> bool:
+	return _interact_requires_release
