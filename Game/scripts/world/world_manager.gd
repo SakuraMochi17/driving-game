@@ -165,6 +165,33 @@ func _setup_damage_and_traffic() -> void:
 	_damage_traffic = DamageTrafficCoordinator.new()
 	add_child(_damage_traffic)
 	_damage_traffic.setup(self, vehicle, player, _game_clock, _day_night_controller, world_builder, _facility_registry, hud)
+	if _damage_traffic.hud_overlay != null:
+		_damage_traffic.hud_overlay.debug_panel_toggled.connect(_on_debug_panel_toggled)
+
+
+## F5 デバッグパネルはモーダル UI として扱う（カーソル表示・見回し / 運転 / 徒歩入力の停止）。
+## 閉じたら元のモード・マウスキャプチャへ戻し、押しっぱなしの入力（アクセル・PB・乗降・調べる）は一度離すまで無視する。
+func _on_debug_panel_toggled(visible_state: bool) -> void:
+	_sync_vehicle_input_block()
+	if visible_state:
+		return
+	if vehicle != null and not is_on_foot():
+		vehicle.arm_post_mount_input_guard(0.16)
+	if _input_mode_manager != null:
+		_input_mode_manager.trigger_boarding_guard(0.18, true)
+	if InputMap.has_action("interact") and Input.is_action_pressed("interact"):
+		_interact_requires_release = true
+
+
+func is_debug_panel_open() -> bool:
+	return _damage_traffic != null and _damage_traffic.hud_overlay != null and _damage_traffic.hud_overlay.is_debug_panel_visible()
+
+
+## 他のメニュー（ポーズ・設定・給油・施設情報）表示中は F5 パネルを開かない
+func can_open_debug_panel() -> bool:
+	if get_tree().paused:
+		return false
+	return hud == null or not (hud.is_settings_open() or hud.is_refuel_menu_visible() or hud.is_facility_panel_visible())
 
 
 func get_damage_traffic() -> DamageTrafficCoordinator:
@@ -305,13 +332,12 @@ func _update_boarding_prompt_hud() -> void:
 	if mode == InputModeManager.PlayMode.DRIVING and vehicle != null:
 		var busy_refuel: bool = station != null and (station.is_refueling() or station.is_settling())
 		if not busy_refuel and vehicle.is_stationary() and vehicle.get_horizontal_speed_mps() <= BoardingService.MAX_STOP_HORIZ_SPEED_MPS:
+			# 通知の原則: 条件不足はプレイヤーが降車操作をしたとき（try_exit_vehicle）だけ伝える。
+			# 停車しただけでは不足条件を出さず、降車できる状態のときだけ控えめな操作案内を出す。
 			var e_cond: Dictionary = _boarding_service.check_exit_conditions(vehicle, station, get_tree().paused, modal_open)
 			if bool(e_cond.get("allowed", false)):
 				hud.set_boarding_prompt(true, tr("HUD_PROMPT_EXIT_READY"), true)
-			else:
-				var rk: String = str(e_cond.get("reason_key", "FEEDBACK_EXIT_BLOCKED"))
-				hud.set_boarding_prompt(true, tr("HUD_PROMPT_EXIT_COND") % tr(rk), false)
-			return
+				return
 	hud.set_boarding_prompt(false)
 
 
@@ -435,6 +461,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 		return
 
+	# F5 デバッグパネル表示中はゲーム操作（給油・調べる・乗降・復帰・F3 など）を受けない（閉じる操作はパネル側）
+	if is_debug_panel_open():
+		return
+
 	# 給油メニュー表示中は運転入力・ゲームパッド A（UI 決定と競合する refuel_menu）を遮断する
 	if hud != null and hud.is_refuel_menu_visible():
 		if event.is_action_pressed("ui_cancel_action", false) or event.is_action_pressed("ui_cancel", false):
@@ -475,7 +505,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _input_mode_manager == null or _input_mode_manager.is_driving_input_allowed():
 			reset_player_vehicle()
 		elif hud != null:
-			hud.show_notice(tr("FEEDBACK_RESET_DISABLED_ON_FOOT"), true)
+			hud.show_notice(InputPromptDb.tr_input("FEEDBACK_RESET_DISABLED_ON_FOOT"), true)
 		get_viewport().set_input_as_handled()
 		return
 
@@ -544,8 +574,9 @@ func toggle_road_debug_overlay() -> bool:
 	return shown
 
 
-## 運転中の F / Pad A（Phase 9-D 最終補修）: 給油レーン内で停車・P・エンジン停止のときだけ給油メニューを開く。
-## 条件を満たさないときは開かず、範囲内なら不足条件（停車 / P / エンジン停止）、範囲外なら利用場所を短く案内する。
+## 運転中の F / Pad A（Phase 9-D 最終補修 → 9-E 実機フィードバックで変更）: 給油レーン内で停車・P・エンジン停止のときだけ給油メニューを開く。
+## 条件を満たさないときは開かない。範囲内なら不足条件（停車 / P / エンジン停止）を通知する（明示的な給油操作への応答）。
+## 範囲外（給油所の外）では何も通知しない（F / Pad A は給油所外では給油操作ではないため。9-E 実機フィードバック）。
 ## 開いているメニューを閉じる操作と給油中の表示は従来どおり。満タン・残高不足は従来どおりメニュー内で案内する。
 ## toggle_refuel_menu() 自体（UI・テストからの直接呼び出し）は従来仕様のまま。
 func request_refuel_menu_from_input() -> Dictionary:
@@ -553,7 +584,7 @@ func request_refuel_menu_from_input() -> Dictionary:
 	if bool(gate["ok"]):
 		toggle_refuel_menu()
 	elif hud != null and str(gate["notice_key"]) != "":
-		hud.show_notice(tr(str(gate["notice_key"])), true, 2.4)
+		hud.show_notice(InputPromptDb.tr_input(str(gate["notice_key"])), true, 2.4)
 	return gate
 
 
@@ -567,7 +598,7 @@ func get_refuel_menu_gate() -> Dictionary:
 		return {"ok": false, "notice_key": "REFUEL_ERR_NO_STATION", "reason": "no_station"}
 	var cond: Dictionary = station.check_refuel_conditions(vehicle)
 	if not bool(cond.get("in_zone", false)):
-		return {"ok": false, "notice_key": "REFUEL_MENU_OUT_OF_ZONE", "reason": "out_of_zone"}
+		return {"ok": false, "notice_key": "", "reason": "out_of_zone"}
 	if not bool(cond.get("is_stationary", false)):
 		return {"ok": false, "notice_key": "REFUEL_ERR_NOT_STATIONARY", "reason": "moving"}
 	if not bool(cond.get("is_park_range", false)):
@@ -875,7 +906,7 @@ func _facility_availability(_actor: Node, facility_id: String) -> Dictionary:
 
 
 func _is_modal_ui_open() -> bool:
-	return hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible() or hud.is_facility_panel_visible())
+	return (hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible() or hud.is_facility_panel_visible())) or is_debug_panel_open()
 
 
 func _input(event: InputEvent) -> void:
