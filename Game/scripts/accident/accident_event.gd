@@ -99,6 +99,8 @@ func to_log_dictionary() -> Dictionary:
 		"kind": get_kind_name(),
 		"game_time_sec": snappedf(game_time_sec, 0.1),
 		"involved": involved_ids,
+		"collider_category": collider_category,
+		"caused_by_vehicle_id": caused_by_vehicle_id,
 		"owned_vehicle_involved": owned_vehicle_involved,
 		"player_involved": player_involved,
 		"position": contact_point_world,

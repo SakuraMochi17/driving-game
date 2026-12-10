@@ -15,6 +15,11 @@ const LANDING_MIN_FALL_MPS: float = 5.0
 const LANDING_MIN_DV_MPS: float = 4.0
 const SPAWN_SUPPRESS_SEC: float = 0.5
 const RESET_SUPPRESS_SEC: float = 0.25
+## 静止継続接触（押し付け・接したままの停車）の集約。事故の最低接近速度（2.8 m/s）より十分低い窓だけが対象で、
+## 事故になり得る窓は常にそのまま報告する。集約中は 1 秒ごと（と接触終了時）に要約だけを AccidentManager へ送る。
+const REST_MAX_CLOSING_MPS: float = 1.0
+const REST_MAX_DV_MPS: float = 1.0
+const REST_SUMMARY_FRAMES: int = 60
 
 var body: RigidBody3D
 var participant_id: String = ""
@@ -26,11 +31,13 @@ var _hist_frames: PackedInt64Array = PackedInt64Array()
 var _hist_vel: PackedVector3Array = PackedVector3Array()
 var _prev_pos: Vector3 = Vector3.ZERO
 var _has_prev_pos: bool = false
-var _suppress_until_msec: int = 0
 var _suppress_frames: int = 0
 var _windows: Dictionary = {}
 var _rolled_latched: bool = false
 var _suppressed_count: int = 0
+## cid -> {frames, windows, since_frame, last_frame, max_closing, max_impulse, point, normal, collider, other_detector, last_summary_frame}
+var _resting: Dictionary = {}
+var _resting_windows_total: int = 0
 
 
 func setup(p_body: RigidBody3D, p_id: String, p_category: String, p_manager: Node) -> void:
@@ -52,15 +59,15 @@ func _ready() -> void:
 
 ## 道路復帰・セーブロード・スポーン・テレポート直後は判定しない（DAMAGE_SYSTEM §1.2 フィルタ 1）。
 func suppress(seconds: float) -> void:
-	_suppress_until_msec = maxi(_suppress_until_msec, Time.get_ticks_msec() + int(seconds * 1000.0))
-	# 固定 FPS 早送り時も最低限の物理フレーム数は抑止する
+	# 抑止はシミュレーション時間（物理フレーム数）で数える。実時間で数えると固定 FPS 早送りや処理落ちで長さが変わる
 	_suppress_frames = maxi(_suppress_frames, int(ceil(seconds * float(Engine.physics_ticks_per_second))))
 	_windows.clear()
+	_resting.clear()
 	_reset_history()
 
 
 func is_suppressed() -> bool:
-	return _suppress_frames > 0 or Time.get_ticks_msec() < _suppress_until_msec
+	return _suppress_frames > 0
 
 
 func get_suppressed_window_count() -> int:
@@ -190,6 +197,11 @@ func _scan_contacts(frame: int) -> void:
 
 
 func _finalize_windows(frame: int, v_now: Vector3) -> void:
+	if not _resting.is_empty():
+		for cid in _resting.keys():
+			var rs: Dictionary = _resting[cid]
+			if not _windows.has(cid) and frame - int(rs["last_frame"]) >= 3:
+				_flush_resting(cid, frame, true)
 	if _windows.is_empty():
 		return
 	var done: Array = []
@@ -220,6 +232,28 @@ func _emit_window(w: Dictionary, frame: int, v_now: Vector3) -> void:
 		other_post = other_det.body.linear_velocity
 	# 法線は相手→自分。接近速度は相対速度の法線逆方向成分
 	var closing: float = maxf((pre_v - other_pre).dot(-normal), 0.0) if normal != Vector3.ZERO else 0.0
+	var cid: int = int(w["collider_id"])
+	var low_energy: bool = closing < REST_MAX_CLOSING_MPS and float(w["max_dv"]) < REST_MAX_DV_MPS
+	if low_energy and _resting.has(cid) and int(w["start_frame"]) - int((_resting[cid] as Dictionary)["last_frame"]) <= 2:
+		# 静止継続接触の続き：窓ごとの報告はせず集約する
+		var rs: Dictionary = _resting[cid]
+		rs["frames"] = int(rs["frames"]) + (frame - int(rs["last_frame"]))
+		rs["windows"] = int(rs["windows"]) + 1
+		rs["last_frame"] = frame
+		rs["max_closing"] = maxf(float(rs["max_closing"]), closing)
+		rs["max_impulse"] = maxf(float(rs["max_impulse"]), float(w["impulse_mag"]))
+		rs["point"] = point
+		rs["normal"] = normal
+		_resting_windows_total += 1
+		if frame - int(rs["last_summary_frame"]) >= REST_SUMMARY_FRAMES:
+			_flush_resting(cid, frame, false)
+		return
+	if _resting.has(cid):
+		_flush_resting(cid, frame, true)
+	if low_energy:
+		_resting[cid] = {"frames": 0, "windows": 0, "since_frame": int(w["start_frame"]), "last_frame": frame,
+			"max_closing": 0.0, "max_impulse": 0.0, "point": point, "normal": normal, "collider": w["collider"],
+			"other_detector": other_det, "last_summary_frame": frame}
 	var report: Dictionary = {
 		"detector": self,
 		"participant_id": participant_id,
@@ -243,6 +277,37 @@ func _emit_window(w: Dictionary, frame: int, v_now: Vector3) -> void:
 		"closing_speed_mps": closing,
 	}
 	manager.call("submit_collision_report", report)
+
+
+## 静止継続接触の要約を送る。ended = 接触終了（または高エネルギー窓への切替）で集約を閉じる。
+func _flush_resting(cid: int, frame: int, ended: bool) -> void:
+	var rs: Dictionary = _resting.get(cid, {})
+	if rs.is_empty():
+		return
+	if int(rs["windows"]) > 0 and manager != null and is_instance_valid(manager) and manager.has_method("note_resting_contact"):
+		manager.call("note_resting_contact", {
+			"detector": self, "participant_id": participant_id, "category": category,
+			"collider": rs["collider"], "collider_id": cid, "other_detector": rs["other_detector"],
+			"windows": int(rs["windows"]), "frames": int(rs["frames"]), "since_frame": int(rs["since_frame"]),
+			"last_frame": int(rs["last_frame"]), "max_closing": float(rs["max_closing"]), "max_impulse": float(rs["max_impulse"]),
+			"point": rs["point"], "normal": rs["normal"], "ended": ended,
+		})
+	if ended:
+		_resting.erase(cid)
+	else:
+		rs["windows"] = 0
+		rs["frames"] = 0
+		rs["max_closing"] = 0.0
+		rs["max_impulse"] = 0.0
+		rs["last_summary_frame"] = frame
+
+
+func get_resting_contact_count() -> int:
+	return _resting.size()
+
+
+func get_resting_windows_total() -> int:
+	return _resting_windows_total
 
 
 func _check_rollover_and_landing(frame: int, v_now: Vector3) -> void:

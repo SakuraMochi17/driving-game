@@ -33,13 +33,20 @@ var game_time_provider: Callable
 var _vehicles: Dictionary = {}      # id -> info
 var _humans: Dictionary = {}        # id -> info
 var _pending: Array[Dictionary] = []
-var _pair_last: Dictionary = {}     # pair_key -> {msec, normal, closing}
+var _pair_last: Dictionary = {}     # pair_key -> {frame, normal, closing}（クールダウン等はすべて物理フレーム＝シミュレーション時間で数える）
 var _human_pair_last: Dictionary = {}
 var _exceptions: Array[Dictionary] = []
 var _log: Array[Dictionary] = []
 var _events_by_kind: Dictionary = {}
 var _total_events: int = 0
 var _rejected_minor: int = 0
+var _resting_windows: int = 0
+## 事故にしなかった接触（閾値未満）をペア単位で集約する（ログ肥大防止と原因調査用）。
+## pair_key -> {a, a_cat, b, b_cat, b_kind, reports, frames_contact, streak_frames, max_streak_frames,
+##              first_frame, last_frame, max_closing, max_impulse, max_dv, last_point, last_normal, class}
+var _minor_contacts: Dictionary = {}
+const MINOR_STREAK_GAP_FRAMES: int = 6
+const MINOR_TABLE_CAPACITY: int = 256
 var _vehicle_grid := SpatialHash2D.new(VEHICLE_GRID_CELL_M)
 var _last_event: AccidentEvent
 
@@ -168,6 +175,8 @@ func report_fall(human_id: String, fall_speed_mps: float) -> AccidentEvent:
 
 func _physics_process(delta: float) -> void:
 	_expire_exceptions()
+	if Engine.get_physics_frames() % 600 == 0:
+		_prune_pair_history()
 	if not _pending.is_empty():
 		_process_pending()
 	_check_human_contacts(delta)
@@ -214,23 +223,23 @@ func _build_collision_event(reps: Array) -> void:
 	# 誤検知防止（フィルタ 3: 有効衝突エネルギーのデッドゾーン）
 	if closing < VEHICLE_MIN_CLOSING_MPS or (imp_max < VEHICLE_MIN_IMPULSE_NS and dv_max < VEHICLE_MIN_DELTA_V_MPS):
 		_rejected_minor += 1
+		_record_minor_contact(primary, closing, imp_max, dv_max)
 		return
 	var det: AccidentDetector = primary["detector"]
 	var other_det: AccidentDetector = primary.get("other_detector") as AccidentDetector
 	var pair_key: String = _pair_key(det.participant_id, other_det.participant_id if other_det != null else "static_%d" % int(primary["collider_id"]))
 	var normal: Vector3 = primary["normal_world"]
-	var now_msec: int = Time.get_ticks_msec()
 	# フィルタ 4: 同一ペアの連続フレーム重複を防止（別方向・再接近の強い衝突は二次衝突として許可）
 	if _pair_last.has(pair_key):
 		var last: Dictionary = _pair_last[pair_key]
-		var within: bool = now_msec - int(last["msec"]) < int(PAIR_COOLDOWN_SEC * 1000.0) or Engine.get_physics_frames() - int(last["frame"]) < int(PAIR_COOLDOWN_SEC * Engine.physics_ticks_per_second)
+		var within: bool = Engine.get_physics_frames() - int(last["frame"]) < int(PAIR_COOLDOWN_SEC * Engine.physics_ticks_per_second)
 		if within:
 			var same_dir: bool = (last["normal"] as Vector3).dot(normal) >= SECONDARY_NORMAL_DOT
 			if same_dir and closing < SECONDARY_MIN_CLOSING_MPS:
 				return
 			if same_dir and Engine.get_physics_frames() - int(last["frame"]) < 6:
 				return
-	_pair_last[pair_key] = {"msec": now_msec, "frame": Engine.get_physics_frames(), "normal": normal, "closing": closing}
+	_pair_last[pair_key] = {"frame": Engine.get_physics_frames(), "normal": normal, "closing": closing}
 
 	var ev := AccidentEvent.new()
 	ev.event_id = AccidentEvent.make_id()
@@ -359,6 +368,133 @@ static func _pair_key(a: String, b: String) -> String:
 	return (a + "|" + b) if a < b else (b + "|" + a)
 
 
+## 閾値未満の接触をペア単位で集約する。分類は路面（上向き法線）・壁/段差（固定物の側面）・車両同士。
+func _record_minor_contact(r: Dictionary, closing: float, impulse: float, dv: float) -> void:
+	var det: AccidentDetector = r["detector"]
+	var other_det: AccidentDetector = r.get("other_detector") as AccidentDetector
+	var col: Object = r.get("collider")
+	var b_id: String
+	var b_cat: String
+	if other_det != null and is_instance_valid(other_det):
+		b_id = other_det.participant_id
+		b_cat = other_det.category
+	else:
+		b_id = (col as Node).name if col is Node and is_instance_valid(col) else "static_%d" % int(r["collider_id"])
+		b_cat = "static"
+	var key: String = _pair_key(det.participant_id, b_id)
+	var frame: int = int(r["end_frame"])
+	var normal: Vector3 = r["normal_world"]
+	var e: Dictionary = _minor_contacts.get(key, {})
+	if e.is_empty():
+		if _minor_contacts.size() >= MINOR_TABLE_CAPACITY:
+			_evict_oldest_minor()
+		e = {"a": det.participant_id, "a_cat": det.category, "b": b_id, "b_cat": b_cat,
+			"b_kind": col.get_class() if col != null and is_instance_valid(col) else "",
+			"reports": 0, "frames_contact": 0, "streak_frames": 0, "max_streak_frames": 0,
+			"first_frame": int(r["frame"]), "last_frame": -100000, "max_closing": 0.0, "max_impulse": 0.0, "max_dv": 0.0}
+		_minor_contacts[key] = e
+	var span: int = maxi(frame - int(r["frame"]) + 1, 1)
+	if int(r["frame"]) - int(e["last_frame"]) <= MINOR_STREAK_GAP_FRAMES:
+		e["streak_frames"] = int(e["streak_frames"]) + (frame - int(e["last_frame"]))
+	else:
+		e["streak_frames"] = span
+	e["max_streak_frames"] = maxi(int(e["max_streak_frames"]), int(e["streak_frames"]))
+	e["reports"] = int(e["reports"]) + 1
+	e["frames_contact"] = int(e["frames_contact"]) + span
+	e["last_frame"] = frame
+	e["max_closing"] = maxf(float(e["max_closing"]), closing)
+	e["max_impulse"] = maxf(float(e["max_impulse"]), impulse)
+	e["max_dv"] = maxf(float(e["max_dv"]), dv)
+	e["last_point"] = r["contact_point_world"]
+	e["last_normal"] = normal
+	e["rel_speed"] = ((r["pre_velocity"] as Vector3) - (r["other_pre_velocity"] as Vector3)).length()
+	e["self_speed"] = (r["post_velocity"] as Vector3).length()
+	e["class"] = classify_minor_contact(b_cat, normal)
+
+
+## AccidentDetector が集約した静止継続接触の要約（窓ごとの報告の代わり）。事故判定には使わない。
+func note_resting_contact(summary: Dictionary) -> void:
+	var det: AccidentDetector = summary["detector"]
+	var other_det: AccidentDetector = summary.get("other_detector") as AccidentDetector
+	var col: Object = summary.get("collider")
+	var b_id: String
+	var b_cat: String
+	if other_det != null and is_instance_valid(other_det):
+		b_id = other_det.participant_id
+		b_cat = other_det.category
+	else:
+		b_id = (col as Node).name if col is Node and is_instance_valid(col) else "static_%d" % int(summary["collider_id"])
+		b_cat = "static"
+	var key: String = _pair_key(det.participant_id, b_id)
+	var e: Dictionary = _minor_contacts.get(key, {})
+	if e.is_empty():
+		if _minor_contacts.size() >= MINOR_TABLE_CAPACITY:
+			_evict_oldest_minor()
+		e = {"a": det.participant_id, "a_cat": det.category, "b": b_id, "b_cat": b_cat,
+			"b_kind": col.get_class() if col != null and is_instance_valid(col) else "",
+			"reports": 0, "frames_contact": 0, "streak_frames": 0, "max_streak_frames": 0,
+			"first_frame": int(summary["since_frame"]), "last_frame": -100000, "max_closing": 0.0, "max_impulse": 0.0, "max_dv": 0.0}
+		_minor_contacts[key] = e
+	var windows: int = int(summary["windows"])
+	var frames: int = int(summary["frames"])
+	_resting_windows += windows
+	e["resting_windows"] = int(e.get("resting_windows", 0)) + windows
+	e["frames_contact"] = int(e["frames_contact"]) + frames
+	e["streak_frames"] = int(e["streak_frames"]) + frames
+	e["max_streak_frames"] = maxi(int(e["max_streak_frames"]), int(e["streak_frames"]))
+	e["last_frame"] = int(summary["last_frame"])
+	e["max_closing"] = maxf(float(e["max_closing"]), float(summary["max_closing"]))
+	e["max_impulse"] = maxf(float(e["max_impulse"]), float(summary["max_impulse"]))
+	e["last_point"] = summary["point"]
+	e["last_normal"] = summary["normal"]
+	e["resting"] = not bool(summary["ended"])
+	e["class"] = classify_minor_contact(b_cat, summary["normal"])
+
+
+static func classify_minor_contact(b_cat: String, normal: Vector3) -> String:
+	if b_cat.ends_with("vehicle"):
+		return "vehicle_vehicle"
+	if normal.y > AccidentDetector.GROUND_NORMAL_Y:
+		return "ground"
+	return "static_side"
+
+
+func _evict_oldest_minor() -> void:
+	var oldest_key: String = ""
+	var oldest: int = 1 << 62
+	for k in _minor_contacts.keys():
+		var lf: int = int((_minor_contacts[k] as Dictionary)["last_frame"])
+		if lf < oldest:
+			oldest = lf
+			oldest_key = String(k)
+	if oldest_key != "":
+		_minor_contacts.erase(oldest_key)
+
+
+## 閾値未満接触の集約表（報告数の多い順）。recent_frames > 0 なら最近接触したものだけ。
+func get_minor_contact_summary(limit: int = 16, recent_frames: int = 0) -> Array[Dictionary]:
+	var now: int = Engine.get_physics_frames()
+	var list: Array[Dictionary] = []
+	for k in _minor_contacts.keys():
+		var e: Dictionary = _minor_contacts[k]
+		if recent_frames > 0 and now - int(e["last_frame"]) > recent_frames:
+			continue
+		var d: Dictionary = e.duplicate()
+		d["key"] = k
+		list.append(d)
+	list.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return int(x["reports"]) > int(y["reports"]))
+	return list.slice(0, limit)
+
+
+func get_minor_contact_counts_by_class() -> Dictionary:
+	var out: Dictionary = {}
+	for k in _minor_contacts.keys():
+		var e: Dictionary = _minor_contacts[k]
+		var c: String = String(e.get("class", "?"))
+		out[c] = int(out.get(c, 0)) + int(e["reports"]) + int(e.get("resting_windows", 0))
+	return out
+
+
 # ---------------------------------------------------------------- 人と車両
 
 func _check_human_contacts(delta: float) -> void:
@@ -371,7 +507,8 @@ func _check_human_contacts(delta: float) -> void:
 		if b == null or not is_instance_valid(b) or not b.is_inside_tree():
 			continue
 		_vehicle_grid.insert(info, b.global_position)
-	var now_msec: int = Time.get_ticks_msec()
+	var now_frame: int = Engine.get_physics_frames()
+	var cooldown_frames: int = int(HUMAN_PAIR_COOLDOWN_SEC * Engine.physics_ticks_per_second)
 	var dt: float = maxf(delta, 1.0 / 120.0)
 	for hid in _humans.keys():
 		var h: Dictionary = _humans[hid]
@@ -411,12 +548,13 @@ func _check_human_contacts(delta: float) -> void:
 			n_world = n_world.normalized() if n_world.length_squared() > 0.0001 else Vector3.FORWARD
 			var point_world: Vector3 = xf * (Vector3(cx, local.y, cz) + (info["center"] as Vector3))
 			var v_pt: Vector3 = body.linear_velocity + body.angular_velocity.cross(point_world - body.global_position)
-			var closing: float = (v_pt - node.velocity).dot(n_world)
+			# 車両側が人へ向かう速度だけで判定する。人が止まっている車へ歩いて（走って）当たっても事故・押し出しにはしない
+			var closing: float = v_pt.dot(n_world)
 			var pair_key: String = _pair_key(String(hid), String(info["id"]))
 			if closing >= HUMAN_HIT_MIN_CLOSING_MPS:
-				if _human_pair_last.has(pair_key) and now_msec - int(_human_pair_last[pair_key]) < int(HUMAN_PAIR_COOLDOWN_SEC * 1000.0):
+				if _human_pair_last.has(pair_key) and now_frame - int(_human_pair_last[pair_key]) < cooldown_frames:
 					continue
-				_human_pair_last[pair_key] = now_msec
+				_human_pair_last[pair_key] = now_frame
 				_human_hit(h, info, n_world, point_world, closing, v_pt)
 			elif closing >= HUMAN_PUSH_MIN_CLOSING_MPS:
 				var push_cb: Callable = h.get("on_push", Callable())
@@ -429,7 +567,7 @@ func _human_hit(h: Dictionary, vinfo: Dictionary, n_world: Vector3, point_world:
 	var body: RigidBody3D = vinfo["body"]
 	# 運動学的な人の体で車両が壁のように止まらないよう、短時間だけ衝突を除外する
 	body.add_collision_exception_with(node)
-	_exceptions.append({"body": body, "node": node, "until": Time.get_ticks_msec() + int(HUMAN_COLLISION_EXCEPTION_SEC * 1000.0), "frames": int(HUMAN_COLLISION_EXCEPTION_SEC * Engine.physics_ticks_per_second)})
+	_exceptions.append({"body": body, "node": node, "frames": int(HUMAN_COLLISION_EXCEPTION_SEC * Engine.physics_ticks_per_second)})
 	# 車両側の反作用（人の運動量分）。質量比が大きいので小さな速度変化になる
 	var reaction: Vector3 = -n_world * HUMAN_MASS_KG * closing * 0.8
 	body.apply_impulse(reaction, point_world - body.global_position)
@@ -466,10 +604,23 @@ func _human_hit(h: Dictionary, vinfo: Dictionary, n_world: Vector3, point_world:
 	_finish_event(ev)
 
 
+## ペア単位クールダウン履歴は期限を過ぎたら不要。長時間の交通で辞書が増え続けないよう間引く。
+func _prune_pair_history() -> void:
+	var frame: int = Engine.get_physics_frames()
+	for k in _pair_last.keys():
+		if frame - int((_pair_last[k] as Dictionary)["frame"]) > 600:
+			_pair_last.erase(k)
+	for k in _human_pair_last.keys():
+		if frame - int(_human_pair_last[k]) > 600:
+			_human_pair_last.erase(k)
+	for k in _minor_contacts.keys():
+		if frame - int((_minor_contacts[k] as Dictionary)["last_frame"]) > 36000:
+			_minor_contacts.erase(k)
+
+
 func _expire_exceptions() -> void:
 	if _exceptions.is_empty():
 		return
-	var now: int = Time.get_ticks_msec()
 	var keep: Array[Dictionary] = []
 	for e in _exceptions:
 		e["frames"] = int(e["frames"]) - 1
@@ -477,7 +628,7 @@ func _expire_exceptions() -> void:
 		var node: Node = e["node"]
 		if not is_instance_valid(body) or not is_instance_valid(node):
 			continue
-		if now >= int(e["until"]) and int(e["frames"]) <= 0:
+		if int(e["frames"]) <= 0:
 			body.remove_collision_exception_with(node)
 		else:
 			keep.append(e)
@@ -513,6 +664,9 @@ func get_debug_state() -> Dictionary:
 		"events": _total_events,
 		"by_kind": _events_by_kind.duplicate(),
 		"rejected_minor": _rejected_minor,
+		"minor_pairs": _minor_contacts.size(),
+		"resting_windows": _resting_windows,
+		"pair_history": _pair_last.size() + _human_pair_last.size(),
 		"active_exceptions": _exceptions.size(),
 	}
 
