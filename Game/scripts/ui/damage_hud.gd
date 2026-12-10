@@ -1,18 +1,33 @@
 class_name DamageHud
 extends CanvasLayer
-## Phase 9-E の HUD 追加分（DrivingHud のシーンは変えず、別レイヤーで重ねる）。
-## - 状態行：HP と負傷段階、車両警告（損傷・パンク位置・灯火故障・走行不能）。異常がないときは出さない
+## Phase 9-E の HUD 追加分（DrivingHud のシーンは変えず、RootControl に部品を追加する）。
+## - 状態ゲージ（左上、時計・所持金の下）：人体 HP（数値・ゲージ・負傷段階・段階色。徒歩中・運転中とも常時、HP 0 でも表示）と
+##   車両総合状態（運転中のみ。部位別損傷から VehicleConditionSummary で導出）＋個別警告（パンク・重大部位故障・灯火・走行不能）
 ## - F3（デバッグ HUD 表示中）：部位損傷・事故ログ・交通 AI の詳細
 ## - F5：開発用デバッグパネル（AI 切替・交通量・HP・車両損傷・パンク・灯火・車線表示）。
-##   ここの回復・修理は開発用で、通常プレイの回復手段ではない（R とも別）
+##   開いている間はモーダル UI（マウスカーソル表示・見回し / 運転 / 徒歩入力を停止）。F5 / Esc / B / 閉じるで閉じる。
+##   ゲーム世界は止めない（従来どおり）。ここの回復・修理は開発用で、通常プレイの回復手段ではない（R とも別）
 
 const TIRE_KEYS: Array[String] = ["TIRE_FL", "TIRE_FR", "TIRE_RL", "TIRE_RR"]
 const TRAFFIC_PRESETS: Array[Vector2i] = [Vector2i(0, 0), Vector2i(4, 6), Vector2i(8, 12), Vector2i(16, 24)]
 const DAMAGE_PARTS: Array[String] = ["engine", "drivetrain", "steering", "suspension", "brakes", "body"]
 
+signal debug_panel_toggled(visible_state: bool)
+
+const VITALS_TOP_PX: float = 136.0
+const VITALS_WIDTH_PX: float = 314.0
+
 var coordinator: DamageTrafficCoordinator
 var driving_hud: Node
-var status_label: Label
+var vitals_panel: PanelContainer
+var hp_bar: ProgressBar
+var hp_value_label: Label
+var hp_title_label: Label
+var vehicle_box: VBoxContainer
+var vehicle_bar: ProgressBar
+var vehicle_value_label: Label
+var vehicle_title_label: Label
+var warning_label: Label
 var detail_label: Label
 var debug_panel: PanelContainer
 var _debug_buttons: VBoxContainer
@@ -28,14 +43,8 @@ func bind(p_coordinator: DamageTrafficCoordinator, p_hud: Node) -> void:
 	driving_hud = p_hud
 	name = "DamageHud"
 	layer = 6
-	status_label = Label.new()
-	status_label.name = "DamageStatus"
-	status_label.position = Vector2(16, 168)
-	status_label.add_theme_font_size_override("font_size", 18)
-	status_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	status_label.add_theme_constant_override("outline_size", 5)
-	status_label.visible = false
-	add_child(status_label)
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_build_vitals_panel()
 	detail_label = Label.new()
 	detail_label.name = "DamageDetail"
 	detail_label.anchor_left = 1.0
@@ -51,17 +60,153 @@ func bind(p_coordinator: DamageTrafficCoordinator, p_hud: Node) -> void:
 	_build_debug_panel()
 
 
+## 状態ゲージ。DrivingHud の RootControl に置き、ポーズ・設定画面より下に描く（FacilityHud と同じ方式）
+func _build_vitals_panel() -> void:
+	vitals_panel = PanelContainer.new()
+	vitals_panel.name = "VitalsPanel"
+	vitals_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vitals_panel.position = Vector2(16, VITALS_TOP_PX)
+	vitals_panel.custom_minimum_size = Vector2(VITALS_WIDTH_PX, 0)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	vitals_panel.add_child(vb)
+	var hp_row: Array = _gauge_rows(vb, "HUD_HP_TITLE")
+	hp_title_label = hp_row[0]
+	hp_value_label = hp_row[1]
+	hp_bar = hp_row[2]
+	vehicle_box = VBoxContainer.new()
+	vehicle_box.add_theme_constant_override("separation", 2)
+	vb.add_child(vehicle_box)
+	var v_row: Array = _gauge_rows(vehicle_box, "HUD_VEHICLE_TITLE")
+	vehicle_title_label = v_row[0]
+	vehicle_value_label = v_row[1]
+	vehicle_bar = v_row[2]
+	warning_label = Label.new()
+	warning_label.name = "VehicleWarnings"
+	warning_label.add_theme_font_size_override("font_size", 13)
+	warning_label.add_theme_color_override("font_color", Color(1.0, 0.62, 0.45))
+	warning_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vehicle_box.add_child(warning_label)
+	var root: Control = driving_hud.get_node_or_null("RootControl") as Control if driving_hud != null else null
+	if root != null:
+		root.add_child(vitals_panel)
+		var pause_overlay: Node = root.get_node_or_null("PauseOverlay")
+		if pause_overlay != null:
+			root.move_child(vitals_panel, pause_overlay.get_index())
+	else:
+		add_child(vitals_panel)
+	refresh_vitals()
+
+
+func _gauge_rows(parent: Container, title_key: String) -> Array:
+	var head := HBoxContainer.new()
+	parent.add_child(head)
+	var title := Label.new()
+	title.text = tr(title_key)
+	title.add_theme_font_size_override("font_size", 13)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var value := Label.new()
+	value.add_theme_font_size_override("font_size", 13)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	head.add_child(value)
+	var bar := ProgressBar.new()
+	bar.min_value = 0.0
+	bar.max_value = 100.0
+	bar.show_percentage = false
+	bar.custom_minimum_size = Vector2(0, 9)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.25, 0.27, 0.30, 0.9)
+	bg.set_corner_radius_all(4)
+	bar.add_theme_stylebox_override("background", bg)
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color(0.4, 0.78, 0.52)
+	fill.set_corner_radius_all(4)
+	bar.add_theme_stylebox_override("fill", fill)
+	parent.add_child(bar)
+	return [title, value, bar]
+
+
+static func _set_bar_color(bar: ProgressBar, col: Color) -> void:
+	var sb: StyleBoxFlat = bar.get_theme_stylebox("fill") as StyleBoxFlat
+	if sb != null:
+		sb.bg_color = col
+
+
+## ゲージ・数値・段階・警告を現在値で更新する（正本は PlayerHealthSystem と VehicleDamageState）
+func refresh_vitals() -> void:
+	if vitals_panel == null or coordinator == null:
+		return
+	hp_title_label.text = tr("HUD_HP_TITLE")
+	vehicle_title_label.text = tr("HUD_VEHICLE_TITLE")
+	var hs: PlayerHealthSystem = coordinator.health
+	var hp: int = hs.get_hp() if hs != null else HumanHealth.MAX_HP
+	var stage: int = HumanHealth.stage_for_hp(hp)
+	hp_bar.value = hp
+	hp_value_label.text = tr("HUD_HP_VALUE_FORMAT") % [hp, HumanHealth.MAX_HP, tr(HumanHealth.stage_label_key(stage))]
+	var hp_col: Color = VehicleConditionSummary.injury_color(stage)
+	_set_bar_color(hp_bar, hp_col)
+	hp_value_label.add_theme_color_override("font_color", hp_col.lightened(0.25))
+	var driving: bool = not coordinator._is_on_foot()
+	vehicle_box.visible = driving
+	if driving:
+		var st: VehicleDamageState = coordinator.owned_damage.state if coordinator.owned_damage != null else null
+		var sm: Dictionary = VehicleConditionSummary.compute(st)
+		var pct: float = float(sm["percent"])
+		var grade: int = int(sm["grade"])
+		vehicle_bar.value = pct
+		vehicle_value_label.text = tr("HUD_VEHICLE_VALUE_FORMAT") % [int(round(pct)), tr(VehicleConditionSummary.grade_label_key(grade))]
+		var vcol: Color = VehicleConditionSummary.grade_color(grade)
+		_set_bar_color(vehicle_bar, vcol)
+		vehicle_value_label.add_theme_color_override("font_color", vcol.lightened(0.25))
+		var parts: Array[String] = []
+		for w in sm["warnings"]:
+			parts.append(_warning_text(w))
+		warning_label.text = " / ".join(parts)
+		warning_label.visible = not parts.is_empty()
+
+
+func _warning_text(w: Dictionary) -> String:
+	var key: String = str(w["key"])
+	var arg: Variant = w["arg"]
+	if arg is String and str(arg) != "":
+		return "(!) " + tr(key) % tr(str(arg))
+	if arg is int:
+		return "(!) " + tr(key) % int(arg)
+	return "(!) " + tr(key)
+
+
+## テスト用: 表示中の値
+func get_vitals_snapshot() -> Dictionary:
+	return {
+		"hp_bar": hp_bar.value, "hp_text": hp_value_label.text, "hp_color": (hp_bar.get_theme_stylebox("fill") as StyleBoxFlat).bg_color,
+		"vehicle_visible": vehicle_box.is_visible_in_tree(), "vehicle_bar": vehicle_bar.value, "vehicle_text": vehicle_value_label.text,
+		"warnings": warning_label.text if warning_label.visible else "", "panel_visible": vitals_panel.is_visible_in_tree(),
+	}
+
+
 func _build_debug_panel() -> void:
 	debug_panel = PanelContainer.new()
 	debug_panel.name = "DamageTrafficDebugPanel"
-	debug_panel.position = Vector2(16, 220)
+	# 画面中央（状態ゲージ・操作案内・メーターと重ならない）
+	debug_panel.anchor_left = 0.5
+	debug_panel.anchor_right = 0.5
+	debug_panel.anchor_top = 0.5
+	debug_panel.anchor_bottom = 0.5
+	debug_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	debug_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	debug_panel.visible = false
+	debug_panel.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(debug_panel)
 	_debug_buttons = VBoxContainer.new()
 	debug_panel.add_child(_debug_buttons)
 	var title := Label.new()
 	title.text = tr("DEBUG_DT_TITLE")
 	_debug_buttons.add_child(title)
+	var close_hint := InputPromptRow.new(["ui_cancel_action"] as Array[String], "PROMPT_CLOSE", 18.0, 12)
+	close_hint.name = "CloseHint"
+	_debug_buttons.add_child(close_hint)
 	_add_button("DEBUG_DT_AI_TOGGLE", func(): coordinator.debug_toggle_ai())
 	_add_button("DEBUG_DT_TRAFFIC_CYCLE", _cycle_traffic)
 	_add_button("DEBUG_DT_HP_MINUS", func(): coordinator.debug_damage_player(20))
@@ -80,14 +225,26 @@ func _add_button(key: String, cb: Callable) -> void:
 	var b := Button.new()
 	b.text = tr(key)
 	b.focus_mode = Control.FOCUS_ALL
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	b.pressed.connect(cb)
 	_debug_buttons.add_child(b)
 
 
+## 開閉は world 側へ通知し、InputModeManager のモーダル UI（カーソル表示・入力遮断）に入れる
 func set_debug_panel_visible(v: bool) -> void:
+	if debug_panel.visible == v:
+		return
 	debug_panel.visible = v
-	if v and _debug_buttons.get_child_count() > 1:
-		(_debug_buttons.get_child(1) as Control).grab_focus()
+	if v:
+		for c in _debug_buttons.get_children():
+			if c is Button:
+				(c as Button).grab_focus()
+				break
+	else:
+		var f: Control = get_viewport().gui_get_focus_owner() if get_viewport() != null else null
+		if f != null and debug_panel.is_ancestor_of(f):
+			f.release_focus()
+	debug_panel_toggled.emit(v)
 
 
 func is_debug_panel_visible() -> bool:
@@ -126,12 +283,24 @@ func _notice(text: String) -> void:
 		driving_hud.call("show_notice", text, false)
 
 
+## パネル表示中は Esc / B（ui_cancel 系）とポーズキーで閉じる（ポーズメニューを開かない）。
+## GUI より先に受けるため _input で処理する（ボタン決定の A / Enter は GUI へ通す）
+func _input(event: InputEvent) -> void:
+	if debug_panel == null or not debug_panel.visible:
+		return
+	if event.is_action_pressed("ui_cancel", false) or event.is_action_pressed("ui_cancel_action", false) or event.is_action_pressed("game_pause", false):
+		set_debug_panel_visible(false)
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo:
 			var kc: Key = k.keycode if k.keycode != KEY_NONE else k.physical_keycode
 			if kc == KEY_F5 and not get_tree().paused:
+				if not debug_panel.visible and coordinator != null and coordinator.world != null and coordinator.world.has_method("can_open_debug_panel") and not bool(coordinator.world.call("can_open_debug_panel")):
+					return
 				set_debug_panel_visible(not debug_panel.visible)
 				get_viewport().set_input_as_handled()
 
@@ -141,42 +310,11 @@ func _process(delta: float) -> void:
 	if _refresh_timer > 0.0 or coordinator == null:
 		return
 	_refresh_timer = 0.25
-	status_label.text = build_status_text()
-	status_label.visible = status_label.text != ""
+	refresh_vitals()
 	var show_detail: bool = driving_hud != null and driving_hud.has_method("is_debug_hud_visible") and bool(driving_hud.call("is_debug_hud_visible"))
 	detail_label.visible = show_detail
 	if show_detail:
 		detail_label.text = build_detail_text()
-
-
-## 異常があるときだけ 1〜2 行で出す（健康・無損傷なら空文字）。
-func build_status_text() -> String:
-	var lines: Array[String] = []
-	var hs: PlayerHealthSystem = coordinator.health
-	if hs != null and hs.get_hp() < HumanHealth.MAX_HP:
-		lines.append("%s  %s" % [tr("HUD_HEALTH") % hs.get_hp(), tr(HumanHealth.stage_label_key(hs.get_stage()))])
-	var dc: VehicleDamageController = coordinator.owned_damage
-	if dc != null and dc.state != null and dc.state.has_any_damage():
-		var st: VehicleDamageState = dc.state
-		var parts: Array[String] = []
-		var worst: float = 100.0
-		for part in DAMAGE_PARTS:
-			worst = minf(worst, st.get_part_health(part))
-		parts.append(tr("HUD_VEHICLE_DAMAGE") % int(round(100.0 - worst)))
-		if not st.is_engine_operable():
-			parts.append(tr("HUD_VEHICLE_WARN_ENGINE"))
-		var flats: Array[String] = []
-		for i in st.get_punctured_tires():
-			flats.append(tr(TIRE_KEYS[i]))
-		if not flats.is_empty():
-			parts.append(tr("HUD_VEHICLE_WARN_PUNCTURE") % ", ".join(flats))
-		var broken: int = st.get_broken_lamps().size()
-		if broken > 0:
-			parts.append(tr("HUD_VEHICLE_WARN_LIGHTS") % broken)
-		if not st.is_drivable():
-			parts.append(tr("HUD_VEHICLE_WARN_UNDRIVABLE"))
-		lines.append("  ".join(parts))
-	return "\n".join(lines)
 
 
 func build_detail_text() -> String:
