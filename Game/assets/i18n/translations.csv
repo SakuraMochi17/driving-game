@@ -247,3 +247,4 @@ LOC_DIR_BEHIND,後方,Behind
 LOC_DIR_BEHIND_LEFT,左後方,Behind left
 LOC_DIR_LEFT,左,Left
 LOC_DIR_AHEAD_LEFT,左前方,Ahead left
+REFUEL_MENU_OUT_OF_ZONE,給油はガソリンスタンドの給油レーンで停車して F / A,Refuel: stop in a gas station lane and press F / A

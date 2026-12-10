@@ -461,7 +461,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event.is_action_pressed("refuel_menu", false):
 		if _input_mode_manager == null or _input_mode_manager.is_driving_input_allowed():
-			toggle_refuel_menu()
+			request_refuel_menu_from_input()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -522,6 +522,39 @@ func toggle_road_debug_overlay() -> bool:
 	if hud != null:
 		hud.show_dev_notice(tr("DEV_NOTICE_ROAD_OVERLAY_ON") if shown else tr("DEV_NOTICE_ROAD_OVERLAY_OFF"))
 	return shown
+
+
+## 運転中の F / Pad A（Phase 9-D 最終補修）: 給油レーン内で停車・P・エンジン停止のときだけ給油メニューを開く。
+## 条件を満たさないときは開かず、範囲内なら不足条件（停車 / P / エンジン停止）、範囲外なら利用場所を短く案内する。
+## 開いているメニューを閉じる操作と給油中の表示は従来どおり。満タン・残高不足は従来どおりメニュー内で案内する。
+## toggle_refuel_menu() 自体（UI・テストからの直接呼び出し）は従来仕様のまま。
+func request_refuel_menu_from_input() -> Dictionary:
+	var gate: Dictionary = get_refuel_menu_gate()
+	if bool(gate["ok"]):
+		toggle_refuel_menu()
+	elif hud != null and str(gate["notice_key"]) != "":
+		hud.show_notice(tr(str(gate["notice_key"])), true, 2.4)
+	return gate
+
+
+func get_refuel_menu_gate() -> Dictionary:
+	var station: FuelStation = get_fuel_station()
+	if hud != null and hud.is_refuel_menu_visible():
+		return {"ok": true, "notice_key": "", "reason": "menu_open"}
+	if station != null and station.is_refueling():
+		return {"ok": true, "notice_key": "", "reason": "refueling"}
+	if station == null or vehicle == null:
+		return {"ok": false, "notice_key": "REFUEL_ERR_NO_STATION", "reason": "no_station"}
+	var cond: Dictionary = station.check_refuel_conditions(vehicle)
+	if not bool(cond.get("in_zone", false)):
+		return {"ok": false, "notice_key": "REFUEL_MENU_OUT_OF_ZONE", "reason": "out_of_zone"}
+	if not bool(cond.get("is_stationary", false)):
+		return {"ok": false, "notice_key": "REFUEL_ERR_NOT_STATIONARY", "reason": "moving"}
+	if not bool(cond.get("is_park_range", false)):
+		return {"ok": false, "notice_key": "REFUEL_ERR_NOT_PARK", "reason": "not_park"}
+	if not bool(cond.get("is_engine_off", false)):
+		return {"ok": false, "notice_key": "REFUEL_ERR_ENGINE_ON", "reason": "engine_on"}
+	return {"ok": true, "notice_key": "", "reason": "ready"}
 
 
 func toggle_refuel_menu() -> void:
