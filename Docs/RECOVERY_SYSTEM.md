@@ -209,3 +209,11 @@ $$\text{repair\_minutes} = \begin{cases} 0 & (\text{damage} \le 0.01\%) \\ \max\
 ## Phase 9-E 実装メモ（2026-12-10）
 - `R`（道路復帰）とロードは事故判定だけを短時間止め、HP・車両損傷・パンク・灯火故障は変更しない（`p9e` で確認）。
 - 坂道コース下端を `RampDown`（z 36〜66）と `RampDownApproach`（z 66〜73.8）に分けて登録し直した（[TRAFFIC_SYSTEM.md](TRAFFIC_SYSTEM.md) §8）。道路復帰の 9-D テストは変更なしで PASS。
+
+## Phase 9-E 最終補修メモ（2026-12-10）: 道路復帰の交通安全検査
+- `RoadRecoveryPlanner.plan()` は、すべての候補（近隣道路・最後の安全地点・初期スポーン）で、既存の静的干渉検査に加えて交通の安全検査（`traffic_block_reason()`）を行う。
+  - 占有: AI 走行車・駐車車両・事故車・歩行者が自車の最大寸法に前後 1.0 m・左右 0.5 m を足した範囲にいない
+  - 接近: 動いている AI 車両・歩行者（グループ `recovery_hazards`）を等速で 3 秒先まで予測し、復帰位置の範囲に入らない（進行方向を考慮）
+- 安全な候補がなければ `ok = false`（`source = "none"`）を返す。車両はテレポートせず、何も変えずに `FEEDBACK_ROAD_RECOVERY_NO_SAFE_SPOT` を通知する。`WorldManager.reset_player_vehicle()` は、テレポートしたときだけ事故判定を抑止（0.6 秒）し、カメラを合わせる。
+- 探索半径（60 m）・候補数（12）・勾配・高低差の条件は変えていない。復帰先の AI 車両を削除・移動する処理はない。
+- 9-F の搬送（病院・整備工場・HOME）でも、車両をテレポートするときは同じ検査（`traffic_block_reason()`）を通すこと。

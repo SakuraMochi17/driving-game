@@ -51,7 +51,7 @@
   - カメラ・HUD・ワールド管理・施設に対しては公開メソッド経由でのみ接続し、**将来的に独自のレイキャスト車両物理へ置き換えやすい構造**を維持している。
 - **表示処理（`Game/scripts/vehicle/vehicle_visuals.gd`）**:
   - 車体・車輪・ライト・簡易インテリア（ダッシュボード・メーターフード・操舵連動ステアリングホイール）の描画を物理制御から分離。`v0.0.6` で左右 2 灯の夜間照射用 `SpotLight3D`（`HeadlightSpotL/R`、Compatibility 対応）および独立制御テールランプ（`TailLightL/R`）を追加。
-  - **表示レイヤー分離**: `Layer 1`（共通描画：ボディ、ボンネット、屋根、ピラー、簡易内装、車輪）と `Layer 2`（後方追従カメラ専用の半透明ガラス等）に分離し、運転席視点の視界遮蔽を防止している。
+  - **表示レイヤー分離**: 車体・内装・車輪は `Layer 1`（共通描画）。ガラスは「所有者の視点で隠す」印を付けて `Layer 1` に作り、プレイヤーの車だけがガラスを `Layer 2` へ移して運転席カメラから隠す（Phase 9-E 最終補修。用途の一覧は末尾「描画レイヤー」）。
 - **カメラ（`Game/scripts/player/follow_camera.gd`, `compact_car.tscn` 内 `DriverSeatMarker/DriverCameraRig/DriverCamera`）**:
   - 後方追従カメラ（`Chase`）は車両と独立配置して滑らかに追従する。
   - 運転席カメラ（`Driver`）は車両ローカルの専用アンカー（`DriverSeatMarker/DriverCameraRig/DriverCamera`）に固定配置し、視点切替時にアクティブカメラを切り替えることで遅延追従・物理/描画フレーム差による振動を排除。将来の首振り・ミラー確認・頭部揺れは `DriverCameraRig` のローカルオフセットで拡張可能。
@@ -162,7 +162,7 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
  │    ├── VehicleDamageState (個体別 8 部位健全度・パンク・灯火故障)
  │    └── AccidentDetector (contact_monitor=true / _integrate_forces 衝突検知・誤検知/重複防止)
  ├── PlayerCharacter -> PlayerController (CharacterBody3D / PROCESS_MODE_PAUSABLE)
- │    ├── PlayerVisuals (簡易人型・Layer 1/2 分離)
+ │    ├── PlayerVisuals (簡易人型・本人のみ頭部を Layer 3 へ)
  │    ├── FirstPersonCamera / SpringArm3D + ThirdPersonCamera
  │    └── InteractionScanner (共通 InteractableTarget 検知)
  ├── FollowCamera (PROCESS_MODE_PAUSABLE — 乗車時 Chase / Driver 管理)
@@ -306,3 +306,18 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
 - 追加: `scripts/ui/input_prompt/`（`InputDeviceTracker` 入力デバイス判定、`InputPromptDb` InputMap → キー / ボタン形状、`InputGlyph` 自作ベクター描画、`InputPromptRow` 共通の操作案内部品）、`scripts/damage/vehicle_condition_summary.gd`（車両総合状態の導出）。
 - 既存シーン（`driving_hud.tscn`・`settings_panel.tscn`）は変更せず、コードで部品を追加・ラベルを横並びコンテナへ移す方式。
 - 仕様は [PLAYER_SYSTEM.md](PLAYER_SYSTEM.md) §6、ゲージは [DAMAGE_SYSTEM.md](DAMAGE_SYSTEM.md) §6。
+
+## Phase 9-E 最終補修メモ（2026-12-10）: 描画レイヤー
+描画レイヤー（`VisualInstance3D.layers` / `Camera3D.cull_mask`）の用途は `Game/scripts/render/render_layers.gd`（`RenderLayers`）で一元管理する。
+
+| レイヤー（値） | 定数 | 用途 | 描画するカメラ |
+| :--- | :--- | :--- | :--- |
+| 1（1） | `COMMON` | 世界・他車（車体とガラス）・歩行者 NPC（頭部を含む）・自車の車体と内装・プレイヤーの胴体と手足 | すべて |
+| 2（2） | `OWN_CABIN_HIDDEN` | プレイヤーの車のガラス（前方視界の確保） | 追従・徒歩一人称・三人称（運転席は描画しない） |
+| 3（4） | `OWN_HEAD_HIDDEN` | プレイヤー本人の頭部（首・頭・髪・顔） | 追従・運転席・三人称（徒歩一人称は描画しない） |
+| 4〜20 | — | 未使用。追加するときはこの表と `RenderLayers` を更新する | — |
+
+- **「自分を隠す」仕組みと他個体の描画を分ける。** モデル（`PlayerVisuals` / `VehicleVisuals`、将来の Blender 製モデル）は、隠したい部品に `RenderLayers.mark_self_hidden()`（メタデータ `render_self_hidden = true`）で印を付けるだけで、既定ではすべてを `COMMON` に置く。所有者（`PlayerController` / 新旧 `VehicleController`）だけが `set_self_view_hidden(true)` / `set_owner_view_hidden(true)` を呼び、自分の部品を 2 / 3 へ移す。同じモデルを使う歩行者 NPC・AI 車両は印があっても移さないので、どのカメラでも描画される。
+- カメラの描画マスクは `RenderLayers.configure_driver_camera()` / `configure_walk_first_person_camera()` / `configure_full_camera()` だけで設定する（`FollowCamera` と `PlayerController`）。
+- 旧仕様（〜`6605779`）では、`PlayerVisuals` の頭部と全車両のガラスを常にレイヤー 2 に置いていた。そのため運転席カメラで NPC の頭部と他車のガラスが消えていた。
+- コリジョンレイヤー（物理）は別物で、変更していない。道路復帰の交通安全検査は、物理レイヤー 2（車両）・5（歩行者）を見る（R は運転中だけなので徒歩プレイヤーは対象外）（RECOVERY_SYSTEM.md 末尾）。

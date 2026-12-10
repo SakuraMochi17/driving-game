@@ -1,8 +1,22 @@
-# Phase 9-E 実機フィードバック補修 引き継ぎ（2026-12-10、ヘッドレス検証完了／Windows 再確認待ち）
+# Phase 9-E 最終補修 引き継ぎ（2026-12-10、ヘッドレス検証完了／Windows 再確認待ち）
+
+## 1. 状態
+- ブランチ `fix/phase9-e-playtest-feedback`。UI 補修は `6605779` まで origin へ push 済みで、Windows 再確認 **14/14 OK**（昼夜 60 FPS）。
+- その上に最終補修（不具合 2 件）を**ローカルコミットのみ**で追加した（未 push）。main / develop へは未統合、タグなし。Phase 9-F は未開始。
+- A. 道路復帰（R）の交通安全検査: `RoadRecoveryPlanner.traffic_block_reason()` を追加し、新旧物理で共通に使う。全候補で、AI 車両（走行・駐車・事故車）・歩行者の占有と 3 秒以内の接近を確認する。安全な地点がなければテレポートせず通知する。抑止はテレポートしたときだけかける。
+- B. 描画レイヤーの整理（`scripts/render/render_layers.gd`）: 「自分を隠す」部品に印を付け、所有者だけが専用レイヤーへ移す方式。これで NPC の頭部と他車のガラスが運転席から見えるようになった。用途の表は TECHNICAL_DESIGN.md 末尾。
+- テスト: `./Tools/run-headless-tests.sh p9efix`（新旧各 52/52）。詳細・Windows 再確認 6 項目は PROTOTYPE_TEST.md 冒頭。
+- 残課題
+  - `AccidentDetector._emit_window()` には既存の問題がある。衝突判定の途中で相手の AI 車両を消すと、「freed object」のスクリプトエラーがログに出る（動作は継続）。今回の範囲外なので未修正。
+  - 復帰の安全検査は等速予測のため、急加速する車両は考慮しない。
+
+---
+
+# Phase 9-E 実機フィードバック補修 引き継ぎ（2026-12-10、`6605779` で Windows 再確認 14/14 OK・push 済み）
 
 ## 1. 状態
 - Phase 9-E 本体: `feature/phase9-e-damage-and-traffic` @ `f747f97`（origin へ push 済み）。Windows 実機 **12/12 OK**、FPS 標準 60 / 高交通量 59、主観平均 4.0/5（記録は PROTOTYPE_TEST.md 冒頭）。
-- 補修ブランチ: `fix/phase9-e-playtest-feedback`（`f747f97` から作成、**ローカルコミットのみ・未 push**）。main / develop へは未統合、タグなし。Phase 9-F は未開始。
+- 補修ブランチ: `fix/phase9-e-playtest-feedback`（`f747f97` から作成）。`6605779` まで origin へ push 済み、Windows 再確認 14/14 OK。main / develop へは未統合、タグなし。Phase 9-F は未開始。
 - 物理パラメータ・事故判定閾値は変更していない。
 
 ## 2. 変更点（詳細は PROTOTYPE_TEST.md「Phase 9-E Windows 実機結果と実機フィードバック補修」）
@@ -26,7 +40,7 @@
 
 ---
 
-# Phase 9-E 引き継ぎ（2026-12-10、実装・ヘッドレス検証完了／Windows 実機確認待ち）
+# Phase 9-E 引き継ぎ（2026-12-10、実装・ヘッドレス検証完了。その後 `f747f97` で Windows 実機 12/12 OK・push 済み）
 
 Phase 9-E（事故判定・人体／車両損傷・パンク・灯火損傷・交通 AI・歩行者・駐車車両）は、中断後に同じブランチで再開し、検証と仕上げまで終えた。**Windows 実機確認は未実施**。Phase 9-F は未開始（ユーザー承認待ち）。
 
