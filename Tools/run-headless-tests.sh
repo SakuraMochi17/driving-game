@@ -6,8 +6,8 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../Game" && pwd)"
 godot_bin="${GODOT_BIN:-${HOME}/.local/opt/godot/godot}"
 suite="${1:-all}"
 case "$suite" in
-  all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb) ;;
-  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb]" >&2; exit 2 ;;
+  all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d) ;;
+  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d]" >&2; exit 2 ;;
 esac
 if [[ ! -x "$godot_bin" ]]; then
   echo "Set GODOT_BIN to the Godot executable" >&2
@@ -104,4 +104,8 @@ fi
 if selected pb; then
   run integrated-PB-input "$limit" 'PB input: PASS=43 FAIL=0' --fixed-fps 60 --script res://tests/phase9c_pb_input_test.gd
   run legacy-PB-input "$limit" 'PB input: PASS=43 FAIL=0' --fixed-fps 60 --script res://tests/phase9c_pb_input_test.gd -- --legacy-physics
+fi
+if selected p9d; then
+  run integrated-9D "$limit" 'Phase 9-D facility: PASS=93 FAIL=0' --fixed-fps 60 --script res://tests/phase9d_facility_test.gd
+  run legacy-9D "$limit" 'Phase 9-D facility: PASS=93 FAIL=0' --fixed-fps 60 --script res://tests/phase9d_facility_test.gd -- --legacy-physics
 fi
