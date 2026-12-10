@@ -667,20 +667,37 @@ func _build_gentle_slope_course(parent: Node3D) -> void:
 	)
 	_register_road_segment("SlopePlateau", Vector3(base_x, peak_h, 23.0), road_w, 26.0, 0.0, peak_h, peak_h, "slope", "asphalt", 40, 2, true)
 
-	# 下りスロープ (z = +36 -> +81) — 少し手前までにして z=80 道路に自然接続
-	var down_ramp := _add_static_box(
-		slope_root,
-		"RampDown",
-		Vector3(road_w, 0.5, hyp_len),
-		Vector3(base_x, peak_h * 0.5 - 0.25, 58.5),
-		_mat_asphalt
-	)
-	down_ramp.rotation.x = slope_angle_rad
-	_register_road_segment("RampDown", Vector3(base_x, 0.0, 58.5), road_w, ramp_len, 0.0, peak_h, 0.0, "slope", "asphalt", 40, 2, true)
+	# 下りスロープ (z = +36 -> +66, 勾配約 5.7°) ＋ 取付部 (z = +66 -> +73.8, 約 10.9°) で地面に下ろし、
+	# 歩道 (z = 74.4 ± 0.55) と東西幹線 (z = 75〜85) は平坦なまま横切って合流する（通常の出入口と同じ）。
+	# 旧版は同じ勾配のまま z = 81 まで延びており、歩道と東行き車線 (z = 75〜80) 上に高さ 0.05〜0.66 m の
+	# 段差（側面は垂直）として張り出していた（Phase 9-E で東西方向の車両・歩行者がこの側面に衝突して判明）。
+	# 坂道試験で使う z = 36〜66 の面（中心 z = 58.5 付近の高さ・勾配）は旧版と同一に保つ。
+	var tan_s: float = peak_h / ramp_len
+	var down_top_z: float = 36.0
+	var down_cut_z: float = 66.0
+	var road_edge_z: float = 73.8
+	var cut_h: float = peak_h - (down_cut_z - down_top_z) * tan_s
+	_add_slope_box(slope_root, "RampDown", base_x, road_w, down_top_z, peak_h, down_cut_z, cut_h)
+	_add_slope_box(slope_root, "RampDownApproach", base_x, road_w, down_cut_z, cut_h, road_edge_z, 0.0)
+	_register_road_segment("RampDown", Vector3(base_x, 0.0, (down_top_z + down_cut_z) * 0.5), road_w, down_cut_z - down_top_z, 0.0, peak_h, cut_h, "slope", "asphalt", 40, 2, true)
+	_register_road_segment("RampDownApproach", Vector3(base_x, 0.0, (down_cut_z + road_edge_z) * 0.5), road_w, road_edge_z - down_cut_z, 0.0, cut_h, 0.0, "slope", "asphalt", 40, 2, true)
 
 	# 高台の両脇ガードレール（転落防止・衝突判定あり）
 	_add_static_box(slope_root, "PlateauGuardL", Vector3(0.3, 0.9, 26.0), Vector3(base_x - road_w * 0.5, peak_h + 0.45, 23.0), _mat_guardrail)
 	_add_static_box(slope_root, "PlateauGuardR", Vector3(0.3, 0.9, 26.0), Vector3(base_x + road_w * 0.5, peak_h + 0.45, 23.0), _mat_guardrail)
+
+
+## 上面が (z0, y0) から (z1, y1) を結ぶ厚さ 0.5 m の傾斜板（z 方向に下る/上る）を置く。
+func _add_slope_box(parent: Node3D, node_name: String, x: float, width: float, z0: float, y0: float, z1: float, y1: float) -> StaticBody3D:
+	var dz: float = z1 - z0
+	var dy: float = y1 - y0
+	var length: float = sqrt(dz * dz + dy * dy)
+	var angle: float = atan2(-dy, dz)
+	var normal := Vector3(0.0, cos(angle), sin(angle))
+	var top_mid := Vector3(x, (y0 + y1) * 0.5, (z0 + z1) * 0.5)
+	var box := _add_static_box(parent, node_name, Vector3(width, 0.5, length), top_mid - normal * 0.25, _mat_asphalt)
+	box.rotation.x = angle
+	return box
 
 
 func _build_obstacles_and_markers(parent: Node3D) -> void:
