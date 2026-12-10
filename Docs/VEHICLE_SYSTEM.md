@@ -167,3 +167,9 @@ Phase 9-G にてヘッドレスベンチマークを新設し、調整前（v0.0
 ### 5.3 v0.0.8 からの継続確認・既知事項の引継ぎ
 1. **1 速〜4 速の連続変速の自然さ**: v0.0.8 Windows 実機テスト 63 項目のうち未確認 1 件として引き続き Phase 9-H チェックリストへ引き継ぐ。
 2. **Linux ヘッドレス終了時の `AudioStreamGeneratorPlayback` 解放警告**: 既存の既知事項（`TECHNICAL_DESIGN.md §4.5`）として記録・監視を維持する（v0.0.9 実装時にクリーン終了の調査余地はあるが、無理な回帰リスクを避けつつ扱う）。
+
+---
+
+## Phase 9-E 実装メモ（2026-12-10）
+- 車両損傷は `VehicleDamageController` → `VehicleDamageModifiers` の係数で新旧物理へ適用する（基準 `.tres` は変更しない）。パンクは輪ごと（統合物理: タイヤモデル `mu_scale`・半径、旧物理: `VehicleWheel3D` の摩擦・半径）、灯火は灯火ごとに消灯。詳細は [DAMAGE_SYSTEM.md](DAMAGE_SYSTEM.md) §4。
+- 一般車両・駐車車両（`AIVehicle`）の物理・寸法は [TRAFFIC_SYSTEM.md](TRAFFIC_SYSTEM.md) §4.2。

@@ -203,3 +203,9 @@ $$\text{repair\_minutes} = \begin{cases} 0 & (\text{damage} \le 0.01\%) \\ \max\
 3. **キャンセル・事故中断・セーブ/ロード**:
    - 受付またはポーズ/HUD 内のキャンセル操作で無ペナルティ中断可能。
    - `active_job`（`job_id`, `target_id`, `reward_yen`, `start_odometer_m`, `disqualified`）は `schema_version = 2` に保存し、ロード後も配送先案内を継続する。
+
+---
+
+## Phase 9-E 実装メモ（2026-12-10）
+- `R`（道路復帰）とロードは事故判定だけを短時間止め、HP・車両損傷・パンク・灯火故障は変更しない（`p9e` で確認）。
+- 坂道コース下端を `RampDown`（z 36〜66）と `RampDownApproach`（z 66〜73.8）に分けて登録し直した（[TRAFFIC_SYSTEM.md](TRAFFIC_SYSTEM.md) §8）。道路復帰の 9-D テストは変更なしで PASS。

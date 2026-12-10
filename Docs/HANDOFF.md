@@ -1,101 +1,34 @@
-# Phase 9-E 中断・引き継ぎ（2026-12-10）
+# Phase 9-E 引き継ぎ（2026-12-10、実装・ヘッドレス検証完了／Windows 実機確認待ち）
 
-Phase 9-E は**実装途中で中断**している。以下で「確認済み」と書いたもの以外は未検証として扱うこと。
-（下の「Phase 9-D 完了記録」節は 9-D 時点の記録で、そのまま残している）
+Phase 9-E（事故判定・人体／車両損傷・パンク・灯火損傷・交通 AI・歩行者・駐車車両）は、中断後に同じブランチで再開し、検証と仕上げまで終えた。**Windows 実機確認は未実施**。Phase 9-F は未開始（ユーザー承認待ち）。
 
-## 1. コミットと変更状態
-- ブランチ `feature/phase9-e-damage-and-traffic`（基点 `338c824`）。ローカルのみ・未 push
-- `2b7e7fb` Phase 9-E 作業途中（WIP）: 実装一式。歩行者の判断と移動を分ける直前の修正も含む
-- 続く引き継ぎコミット: 本節の追記、誤ってリポジトリ直下に作成した `HANDOFF.md` の削除、開発用プローブ `Game/tests/dev_probe_traffic.gd` の追加
-- 未コミット差分なし。残っている Godot プロセスなし（中断したプローブ実行は残存していないことを確認）
+## 1. ブランチ・コミット
+- `feature/phase9-e-damage-and-traffic`（基点 `338c824`）。**ローカルのみ・未 push**。main / develop へは未統合、タグなし。
+- `2b7e7fb` WIP 実装一式 → `a7ab8a3` 中断時の引き継ぎ → 再開後の機能単位コミット（坂道形状 / 事故判定 / 交通 AI・歩行者 / テスト / 文書）。WIP コミットは書き換えていない。
 
-## 2. 実装済みの機能と主要クラス（実装のみ。動作確認の範囲は §3）
-- 事故判定 `Game/scripts/accident/`: `AccidentEvent`, `AccidentDetector`（剛体ごと、接触インパルス・Δv・横転・着地）, `AccidentManager`（集約・二重計上防止・人との接触判定・ログ）
-- 人体損傷 `Game/scripts/damage/`: `HumanHealth`（HP 0〜100・5 段階・自然回復）, `PlayerHealthSystem`（移動制限・重傷時の安全停止・行動不能イベント・9-F 向け照会）, `DriverRestriction`
-  - `PlayerController` に負傷制限・行動不能・ノックバックを追加
-- 車両損傷: `VehicleDamageState`, `VehicleDamageModifiers`, `VehicleDamageController`
-  - 新旧物理・タイヤモデル・サスペンション・灯火（灯火ごとの実点灯）・パンク表示へ係数で反映（共有 Resource は不変）
-- 交通 `Game/scripts/traffic/`
-  - 車線・交差点: `LaneNetwork`（道路区間から自動生成）, `IntersectionController`, `TrafficSignalProvider`
-  - 車両: `AIVehicle`（軽量剛体）, `AIDriver`（IDM・pure pursuit・交差点予約・歩行者譲り・事故車追い越し）, `TrafficManager`, `TrafficSettings`, `SpatialHash2D`
-  - 歩行者・駐車: `PedestrianNetwork`, `PedestrianNPC`, `PedestrianManager`, `ParkedVehicleManager`
-- データ: `Game/resources/traffic/main_test_world_traffic.tres`（交差点・歩行経路・既定交通量）、施設定義の `npc_parking_slots`
-- 統合: `Game/scripts/world/damage_traffic_coordinator.gd`
-  - WorldManager の `_setup_damage_and_traffic()` から生成
-  - R とロードでは事故判定を抑止し、HP・損傷を変えない
-  - 重傷では乗車不可
-  - 9-F 向けに `get_phase9f_snapshot()`、9-G 向けに `export_state()`/`restore_state()`（セーブには未統合）
-- UI: `Game/scripts/ui/damage_hud.gd`（状態行・F3 詳細・F5 デバッグパネル）、`translations.csv` に日英キーを追加
-- 既存変更
-  - `PlayerVisuals` に色の export を追加（既定値は不変）
-  - 交差点停止線の表示を左側通行側へ移動
-- `--script` 実行（ヘッドレステスト）では交通量 0 が既定。`-- --traffic=車両,歩行者,駐車` で指定
+## 2. 再開後に直したこと（詳細は PROTOTYPE_TEST.md の Phase 9-E §1）
+- 継続接触の増加（根本原因は坂道 `RampDown` 下端の張り出し）。坂道形状を修正し、静止継続接触を集約した（DAMAGE_SYSTEM.md §5、TRAFFIC_SYSTEM.md §8）。
+- 事故判定の抑止・クールダウンを物理フレームで数える。人との接触を車両側の速度で判定。
+- 事故車の即削除、追い越し時の押し付け・対向車対応、歩行者の経由点停止・ふさがれ時の永久停止・間引き中の重力。
+- AI 車体の衝突箱の下端を 0.30 m にした（見た目・自車と整合）。車高は中央と前後軸の平均で決める。
 
-## 3. 実行済みテストと結果
-- `./Tools/run-headless-tests.sh syntax`: PASS（WIP コミット時点）
-- `./Tools/run-headless-tests.sh boot`: PASS（import / title / integrated-world / legacy-world / walk-world）。ただし歩行者の修正より前に実行
-- `smoke`: 出力が boot と同じ行しか確認できず、**結果は未確認**
-- 開発用プローブ（8/12/6、90 秒相当）: 修正前の版で実行
-  - AI 車の周回・交差点通過・停止線待ち・U ターンを目視ログで確認
-  - 交差点の予約: 許可 17 / 解放 16 / タイムアウト 0
-  - AI 処理時間は平均 1〜2 ms/フレーム（ヘッドレス、参考値）
-- 歩行者の判断/移動分離後のプローブ: **途中で中断。結果なし**
-- 既存回帰（smoke, b, c, d, e1, e2, p9b, p9c, pb, p9d、旧物理を含む）: **未実行**
-- Phase 9-E 専用テスト: **未作成**
+## 3. 検証結果
+- `p9e` 新旧各 104/104、既存全回帰（`all`）PASS。通常プレイで 8 / 12 / 6 が生成されることを確認。
+- 性能: 0 / 4+6 / 8+12 / 16+24 と 8+12+6 の 600 秒（TRAFFIC_SYSTEM.md §10）。いずれもヘッドレスの処理時間で、描画 FPS ではない。
 
-## 4. 中断したテストの再実行方法
-```
-cd Game
-godot --headless --path . --script res://tests/dev_probe_traffic.gd -- --traffic=8,12,6
-```
-- 開発環境のパスを使う。実行時間は数分
-- 確認点
-  - 遠方（間引き更新）の歩行者が約 1.35 m/s で移動すること
-  - 向かい合った歩行者が詰まらないこと
-  - `ai_00x` が長時間 `FOLLOW` / `st` 増加で止まらないこと
-  - `acc` の `rejected_minor` の推移
+## 4. 暫定仕様・残課題
+- 事故・負傷の閾値とダメージ式は【暫定】（DAMAGE_SYSTEM.md §4）。HP・損傷はセーブ v1 に含めない（9-G）。
+- AI 車は前後に傾かず横転しない（軽量物理）。坂道は走らない前提。
+- 16 / 24 で AI 同士の事故 1 件（経緯は未追跡）。16 / 24 の長時間は未実施。メモリは Godot 静的メモリのみ。
+- 治療・修理・搬送などのサービスは 9-F（F5 の回復・修理は開発用）。
+- 9-F 以降の検討事項（ミニマップ・地図・配送目的地表示、Blender/GLB、経路探索・カーナビ）は DEVELOPMENT_ROADMAP.md の未解決事項 12〜14 と TRAFFIC_SYSTEM.md §11。
 
-## 5. 継続接触問題（未解決）
-- 現象: 8/12/6 のプローブで、AccidentManager の `rejected_minor`（閾値未満で事故にしなかった接触報告）が開始約 20 秒後から毎秒約 15 件増え続けた。事故イベント自体は 2 件のみ
-- 推定（未検証）。候補は次の 3 つ
-  - 停止中の AI 車と事故車・駐車車両の押し付け
-  - 駐車車両と車止め（WheelStop）・地面
-  - 停止保持中の AI 車
-- 次の手順
-  - `AccidentManager._build_collision_event` の棄却時に、参加 ID と衝突相手名を一時的に記録する
-  - どの組み合わせかを特定する
-  - 実害（CPU・誤検知）がなければ、同じ組の継続接触を報告前に間引く対策を検討する
-
-## 6. 坂道コースのはみ出しと AI 車体下端の変更
-- 既存の坂道コース `RampDown`（x = -74〜-62）の低い端が、東西道路の東行き車線（z ≈ 75〜80）へ高さ約 0.2〜0.5 m ではみ出している。既存ジオメトリで、今回は変更していない
-- AI 車がこの段差の側面に正面から当たり、開始直後に「中程度の事故」として停止していた
-- 対策（AI 車のみ。自車・ワールドは不変）
-  - `AIVehicle` の衝突箱の下端を 0.185 m から 0.40 m へ上げた（`BODY_SIZE`/`BODY_CENTER`）
-  - 車高保持レイを中央・前方 2.3 m / 3.6 m・後方 1.9 m の最高路面に合わせる方式へ変更
-  - 車体より高い障害物（柵の上面など）は路面とみなさない
-- 結果: 同じ条件の短時間プローブ（8 台、10 秒）で衝突イベントが出ないことを確認。長時間・他の段差での確認は未実施
-- 影響の確認が必要: 下端を上げたため、低い位置への衝突（自車バンパーとの接触の見た目、縁石）
-
-## 7. 残りの作業
-- テスト: `Game/tests/phase9e_damage_traffic_test.gd` を作成し、`run-headless-tests.sh` に `p9e` を追加
-  - 要件 17 の全項目: 事故・人体損傷・車両損傷・AI 交通・歩行者・駐車車両
-  - 新旧両物理で実行。交通量 0 での既存テストの決定性も確認する
-- 性能: 0 / 4+6 / 8+12 / 16+24 で比較（駐車台数を記録）
-  - 物理フレーム時間・AI 時間・ノード数・メモリ・長時間の停止/スタック/NaN
-  - ヘッドレス値と Windows FPS は分けて記録する
-- 文書: `TRAFFIC_SYSTEM.md` を新規作成。DAMAGE / VEHICLE / PLAYER / RECOVERY / TECHNICAL の設計文書、DEVELOPMENT_ROADMAP、PROTOTYPE_TEST、本 HANDOFF を更新
-- 仕上げ
-  - 公開前監査（秘密・絶対パス・内部 IP・ライセンス）
-  - WIP コミットを機能ごとの日本語コミットへ整理するかを判断（ローカルのみ）
-  - 最終報告 15 項目（同一セッションで継続した経緯も記載）
-- 禁止事項は継続: push・main/develop へのマージ・タグ・リリース・ブログ更新・Phase 9-F の開始（ユーザー承認まで）
-
-## 8. 新規セッションで最初に行う作業
-1. `git status` と `git log --oneline -3` でこのブランチ・コミットを確認する
-2. `./Tools/run-headless-tests.sh syntax` と `boot`、続けて既存回帰を交通量 0 のまま実行する。新旧物理の両方で、Phase 9-E のフックが損傷なしの状態で既存挙動を変えていないことを確かめる
-3. §4 のプローブで、歩行者の判断/移動分離の修正を確認する
-4. §5 の継続接触を特定する
-5. そのうえで §7 のテスト作成へ進む
+## 5. 再開・確認手順
+- テスト: `./Tools/run-headless-tests.sh p9e`（全回帰は `all`）。
+- 交通の様子: `cd Game && godot --headless --path . --fixed-fps 60 --script res://tests/dev_probe_traffic.gd -- --traffic=8,12,6 --seconds=90 --contacts`
+- 性能: `... --script res://tests/dev_perf_traffic.gd -- --traffic=8,12,6 --seconds=600`
+- Windows 実機の確認項目は PROTOTYPE_TEST.md の Phase 9-E §5。
+- 禁止事項は継続: push・main/develop へのマージ・タグ・リリース・ブログ更新・Phase 9-F の開始（ユーザー承認まで）。
 
 ---
 

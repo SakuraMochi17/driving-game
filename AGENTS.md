@@ -90,7 +90,7 @@
 
 - ゲーム構想: `Docs/GAME_DESIGN.md`
 - ワールド設計: `Docs/WORLD_DESIGN.md`
-- 車両・交通システム: `Docs/VEHICLE_SYSTEM.md`
+- 車両・交通システム: `Docs/VEHICLE_SYSTEM.md`、交通 AI・歩行者: `Docs/TRAFFIC_SYSTEM.md`、事故・損傷: `Docs/DAMAGE_SYSTEM.md`
 - 技術設計: `Docs/TECHNICAL_DESIGN.md`
 - 開発ロードマップ: `Docs/DEVELOPMENT_ROADMAP.md`
 - 開発環境・運用情報: `Docs/ENVIRONMENT.md`

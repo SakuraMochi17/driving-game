@@ -294,3 +294,10 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
     - 病院・休息パネル（現在 HP・治療費/時間・緊急給油救済/休息選択肢）
     - 搬送結果モーダル（HP0 復帰時サマリー）
   - **日英多言語対応**: `Game/assets/i18n/translations.csv`（現在 176 キー）へ新規キーを追加し、`ja` / `en` 両方の翻訳とフォーマットプレースホルダ一致を維持する。
+
+---
+
+## Phase 9-E 実装メモ（2026-12-10）
+- 追加モジュール: `scripts/accident/`（事故判定）、`scripts/damage/`（人体・車両損傷）、`scripts/traffic/`（車線網・交差点・一般車両・歩行者・駐車車両）、`scripts/world/damage_traffic_coordinator.gd`（統合）、`scripts/ui/damage_hud.gd`。
+- 事故判定の時間（抑止・クールダウン）は物理フレームで数える（固定 FPS の早送りでも同じ結果になる）。
+- 交通 AI・歩行者は判断を距離で間引き、移動は毎物理フレーム行う。設計は [TRAFFIC_SYSTEM.md](TRAFFIC_SYSTEM.md)、損傷は [DAMAGE_SYSTEM.md](DAMAGE_SYSTEM.md)。

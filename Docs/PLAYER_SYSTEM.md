@@ -332,3 +332,9 @@ enum PoiCategory {
 ### 5.3 【Phase 9-D 実装済】確定仕様
 - `WorldLocatorService`（`Game/scripts/facilities/world_locator_service.gd`）: 上記 `PoiCategory` を実装。`register_node_poi()`（`weakref` 保持、破棄・ツリー外は「見つからない」扱い）/ `register_static_poi()` / `register_facility()`（施設種別→カテゴリ）/ `unregister_poi()`、`get_all_pois()` / `get_pois_by_category()` / `get_poi()` / `get_primary_owned_vehicle_id()`（将来の複数台所有では選択車両 ID を渡す）/ `get_bearing_and_distance_to()`（`relative_angle_rad` は右 = 正、8 方位 `LOC_DIR_*` キー付き）。
 - HUD（`FacilityHud` の `VehicleLocatorPanel`、画面上部中央・乗車プロンプトの下、内容幅に合わせて左右均等に伸長）: 円枠付き回転矢印（相対方位。画面上 = カメラ前方、右回り = 正）＋「所有車両 42 m　右前方」（8 方位の文字表示を 2026-12-10 実機フィードバック修正で追加）。真下/真上を見ている時はカメラ上方向の水平成分を前方として使い、方向が失われないようにした。視点は **実際のアクティブカメラ（1 人称 / 3 人称）の水平前方** を使うため、カメラ回転に追従する。運転中・ポーズ中・モーダル UI 中・所有車両未登録時は非表示。
+
+---
+
+## Phase 9-E 実装メモ（2026-12-10）
+- 負傷段階による徒歩の制限（中等傷: 走行・ジャンプ低下、重傷: 走行・ジャンプ不可、行動不能: 移動不可）と、重傷時の乗車拒否は `PlayerHealthSystem` が `PlayerController` / `WorldManager` に適用する。
+- 徒歩のプレイヤーが止まっている車へ当たっても事故にしない（車両側の接近速度で判定。[DAMAGE_SYSTEM.md](DAMAGE_SYSTEM.md) §4）。
