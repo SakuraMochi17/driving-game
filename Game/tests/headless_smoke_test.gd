@@ -1511,7 +1511,8 @@ func _run_all_tests() -> void:
 	fuel_sys.set_consumption_multiplier(1.0)
 	fuel_sys.set_fuel_l(12.34)
 	economy.dev_set_balance_yen(18500)
-	await _place_vehicle(world, vehicle, Vector3(10.0, 0.25, 25.0), 45.0)
+	# Phase 9-D 最終補修: 初期スポーンは近隣 60 m に道路が無く安全地点も無い場合のみ → 道路から離れた草地から検証
+	await _place_vehicle(world, vehicle, Vector3(-150.0, 0.25, -150.0), 45.0)
 	vehicle.clear_external_input()
 	vehicle.clear_safe_road_checkpoint()
 	world.reset_player_vehicle()
@@ -2259,7 +2260,8 @@ func _run_all_tests() -> void:
 	fuel_sys.set_fuel_l(22.22)
 	economy.dev_set_balance_yen(19800)
 	var rolled_basis := Basis.from_euler(Vector3(0.0, deg_to_rad(60.0), deg_to_rad(120.0)))
-	vehicle.global_transform = Transform3D(rolled_basis, Vector3(38.0, 1.2, 38.0))
+	# Phase 9-D 最終補修: 近隣（60 m）に道路が無い草地で横転 → 最後の安全地点へ復帰（近くに道路があれば最寄り道路が優先）
+	vehicle.global_transform = Transform3D(rolled_basis, Vector3(-150.0, 1.2, -150.0))
 	vehicle.linear_velocity = Vector3(5.0, 0.0, 3.0)
 	vehicle.angular_velocity = Vector3(1.0, 1.0, 2.0)
 	await _step_physics_frames(3)
@@ -2317,11 +2319,13 @@ func _run_all_tests() -> void:
 	vehicle.set_external_input(0.55, 0.0, 0.0, false)
 	await _step_physics_frames(75)
 	vehicle.set_external_input(0.0, 0.0, 0.0, false)
-	await _place_vehicle(world, vehicle, Vector3(-35.0, 0.25, -20.0), 45.0)
+	await _place_vehicle(world, vehicle, Vector3(-150.0, 0.25, -150.0), 45.0)
 	world.reset_player_vehicle()
 	await _step_physics_frames(15)
 	var south_rec_dot: float = vehicle.get_forward_direction().dot(Vector3(0.0, 0.0, -1.0))
 
+	vehicle.clear_safe_road_checkpoint()
+	await _place_vehicle(world, vehicle, Vector3(-150.0, 0.25, -150.0), 45.0)
 	vehicle.clear_safe_road_checkpoint()
 	var clock_pre_spawn_reset_sec: float = clock.get_total_elapsed_game_seconds()
 	world.reset_player_vehicle()
@@ -2797,21 +2801,37 @@ func _run_all_tests() -> void:
 	await _step_physics_frames(60)
 	var curve_cp_ok: bool = vehicle.has_safe_road_checkpoint()
 	vehicle.set_external_input(0.0, 0.0, 0.0, false)
-	vehicle.global_transform = Transform3D(Basis.IDENTITY, Vector3(115.0, 0.25, 75.0))
+	# Phase 9-D 最終補修: R は現在地付近の道路を優先する。カーブ外側（中心 (70,50) から 20°・半径 40 m の草地）から
+	# 最寄りのカーブ区間へ、接線方向に整列して復帰すること（旧仕様は直近チェックポイント優先で DONE キー）
+	var curve_off := Vector3(70.0 + cos(deg_to_rad(20.0)) * 40.0, 0.25, 50.0 + sin(deg_to_rad(20.0)) * 40.0)
+	vehicle.global_transform = Transform3D(Basis.IDENTITY, curve_off)
 	if vehicle.get_rid().is_valid():
 		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, vehicle.global_transform)
 	await _step_physics_frames(3)
 	world.reset_player_vehicle()
+	var curve_rd: Dictionary = vehicle.get_road_recovery_debug_state()
 	await _step_physics_frames(20)
-	var curve_rec_ok: bool = curve_cp_ok and wb.is_on_road(vehicle.global_position) and vehicle.get_shift_feedback_key() == "FEEDBACK_ROAD_RECOVERY_DONE"
+	var curve_p: Vector3 = vehicle.global_position
+	var curve_tangent := Vector3(-(curve_p.z - 50.0), 0.0, curve_p.x - 70.0).normalized()
+	var curve_rec_ok: bool = (
+		curve_cp_ok and wb.is_on_road(curve_p) and vehicle.get_shift_feedback_key() == "FEEDBACK_ROAD_RECOVERY_FALLBACK_NEAREST"
+		and str(curve_rd["last_reset_segment"]).begins_with("CurveNorthEast") and absf(vehicle.get_forward_direction().dot(curve_tangent)) > 0.95
+		and float(curve_rd["last_reset_distance_m"]) < 12.0
+	)
 	_assert(
 		fallback_key == "FEEDBACK_ROAD_RECOVERY_FALLBACK_NEAREST" and fallback_on_road and curve_rec_ok,
-		"v0.0.7-fix Road recovery falls back to nearest safe road when checkpoint is blocked and recovers cleanly on curves",
-		"fallback_key=%s, fallback_ok=%s, curve_rec=%s" % [fallback_key, str(fallback_on_road), str(curve_rec_ok)]
+		"v0.0.7-fix Road recovery uses the nearest safe road (not the blocked checkpoint) and recovers cleanly onto curves",
+		"fallback_key=%s, fallback_ok=%s, curve_rec=%s seg=%s dist=%.1f" % [fallback_key, str(fallback_on_road), str(curve_rec_ok), str(curve_rd["last_reset_segment"]), float(curve_rd["last_reset_distance_m"])]
 	)
 
 	# Q4: 4 系統フィードバックキー（成功/最寄り代替/初期スポーン/検証失敗）と実復帰結果の厳密一致
 	var orig_spawn_q4: Transform3D = vehicle._spawn_transform
+	# 初期スポーンは「近隣（60 m）に安全な道路が無く、最後の安全地点も無い」場合のみ。道路から離れた草地から検証する
+	var far_q4 := Transform3D(Basis.IDENTITY, Vector3(-150.0, 0.25, -150.0))
+	vehicle.global_transform = far_q4
+	if vehicle.get_rid().is_valid():
+		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, far_q4)
+	await _step_physics_frames(2)
 	vehicle.clear_safe_road_checkpoint()
 	world.reset_player_vehicle()
 	var q4_spawn_key: String = vehicle.get_shift_feedback_key()
@@ -2819,6 +2839,11 @@ func _run_all_tests() -> void:
 	var q4_spawn_ok: bool = q4_spawn_key == "FEEDBACK_SPAWN_RESET_DONE" and bool(q4_spawn_rd["last_reset_verified_on_road"]) and wb.is_on_road(vehicle.global_position)
 	# 道路外の復帰先（検証不可条件）では決して成功メッセージを出さず FEEDBACK_ROAD_RECOVERY_FAILED になること
 	vehicle.set_spawn_transform(Transform3D(Basis.IDENTITY, Vector3(45.0, 0.25, 45.0)))
+	await _step_physics_frames(5) # 直前のリセットの確定テレポート（次の物理フレームで適用）を待つ
+	vehicle.global_transform = far_q4
+	if vehicle.get_rid().is_valid():
+		PhysicsServer3D.body_set_state(vehicle.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, far_q4)
+	await _step_physics_frames(2)
 	vehicle.clear_safe_road_checkpoint()
 	world.reset_player_vehicle()
 	var q4_fail_key: String = vehicle.get_shift_feedback_key()

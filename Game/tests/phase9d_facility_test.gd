@@ -170,6 +170,8 @@ func run() -> void:
 	await test_driving_isolation()
 	await test_facility_access_routes()
 	await test_drive_into_facilities()
+	await test_refuel_menu_gate()
+	await test_road_recovery()
 
 	print("Phase 9-D facility: PASS=%d FAIL=%d" % [passed, failed])
 	quit(0 if failed == 0 else 1)
@@ -634,12 +636,16 @@ func test_driving_isolation() -> void:
 	await frames(20)
 	check(not world.is_on_foot() and mode_name() == "DRIVING", "Re-boarded with G")
 	check(not fhud.is_vehicle_locator_visible() and not fhud.is_interaction_prompt_visible(), "Driving: locator and interaction prompt hidden")
-	# 運転中の F は従来どおり給油メニュー（施設パネルではない）
+	# 運転中の F はガソリンスタンド外では給油メニューも施設パネルも開かない（Phase 9-D 最終補修。給油レーン内の検証は test_refuel_menu_gate）
 	await tap_key(KEY_F)
-	check(hud.is_refuel_menu_visible() and not hud.is_facility_panel_visible(), "Driving: F opens refuel menu, not facility panel")
+	check(not hud.is_refuel_menu_visible() and not hud.is_facility_panel_visible() and hud.get_notice_text() == tr("REFUEL_MENU_OUT_OF_ZONE"),
+		"Driving away from gas station: F opens neither refuel menu nor facility panel (short hint only)", hud.get_notice_text())
 	await tap_key(KEY_ESCAPE)
 	await frames(10)
-	check(not hud.is_refuel_menu_visible() and not paused, "Refuel menu closes with Esc")
+	check(paused, "Esc after F pauses normally (no hidden menu consumed it)")
+	await tap_key(KEY_ESCAPE)
+	await frames(10)
+	check(not paused and not hud.is_refuel_menu_visible(), "Pause closed")
 	# PB（Space）
 	var pb0: bool = vehicle.is_parking_brake_engaged()
 	await tap_key(KEY_SPACE)
@@ -967,3 +973,236 @@ func test_drive_into_facilities() -> void:
 			"reached=%s dist=%.2f off_road_frames=%d up=%.3f" % [r["reached"], r["dist"], r["off_road_frames"], r["up"]])
 		body.call("request_shift_position", TransmissionBase.ShiftPosition.P)
 		await frames(10)
+
+
+
+## ---------------------------------------------------------------------------
+## Phase 9-D 最終補修: 給油メニューの表示条件・道路復帰
+## ---------------------------------------------------------------------------
+func teleport_car(pos: Vector3, yaw: float, vel: Vector3 = Vector3.ZERO) -> void:
+	var body: RigidBody3D = vehicle.body
+	body.linear_velocity = Vector3.ZERO
+	body.angular_velocity = Vector3.ZERO
+	body.global_transform = Transform3D(Basis(Vector3.UP, yaw), pos)
+	PhysicsServer3D.body_set_state(body.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, body.global_transform)
+	if vel != Vector3.ZERO:
+		body.linear_velocity = vel
+		PhysicsServer3D.body_set_state(body.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, vel)
+
+
+func car_shift(pos: TransmissionBase.ShiftPosition) -> void:
+	vehicle.set_external_input(0.0, 1.0, 0.0)
+	await frames(3)
+	vehicle.body.call("request_shift_position", pos)
+	await frames(5)
+
+
+func car_engine(on: bool) -> void:
+	await car_shift(TransmissionBase.ShiftPosition.P)
+	if on and not vehicle.is_engine_running():
+		vehicle.body.call("start_engine")
+		await frames(60)
+	elif not on and vehicle.is_engine_running():
+		vehicle.body.call("try_stop_engine")
+		await frames(10)
+
+
+func expect_refuel_gate(label: String, use_pad: bool, expect_open: bool, expect_notice_key: String) -> void:
+	hud.show_notice("", false, 0.5)
+	if use_pad:
+		await tap_pad(JOY_BUTTON_A)
+	else:
+		await tap_key(KEY_F)
+	var opened: bool = hud.is_refuel_menu_visible()
+	var notice: String = hud.get_notice_text()
+	var ok: bool = opened == expect_open and not hud.is_facility_panel_visible()
+	if expect_notice_key != "":
+		ok = ok and notice == tr(expect_notice_key)
+	check(ok, "Refuel %s (%s): menu %s" % [label, "Pad A" if use_pad else "F", "opens" if expect_open else "stays closed"], "opened=%s notice=%s" % [opened, notice])
+
+
+func test_refuel_menu_gate() -> void:
+	var station: FuelStation = world.get_fuel_station()
+	var econ: EconomySystem = world.get_economy_system()
+	var fuel: FuelSystem = vehicle.get_fuel_system()
+	vehicle.body.call("clear_external_input")
+	# 1) 範囲外（停車・P・エンジン停止でも開かない）
+	teleport_car(Vector3(2.5, 0.3, -60.0), 0.0)
+	await car_engine(false)
+	await frames(20)
+	await expect_refuel_gate("out of zone, P / engine OFF", false, false, "REFUEL_MENU_OUT_OF_ZONE")
+	await expect_refuel_gate("out of zone, P / engine OFF", true, false, "REFUEL_MENU_OUT_OF_ZONE")
+	# 2) 範囲内で走行中 → 停車の案内のみ
+	var lane: Vector3 = station.get_refuel_lane_world_position(0)
+	teleport_car(lane - Vector3(0.0, 0.0, 5.0), 0.0)
+	await car_engine(true)
+	await car_shift(TransmissionBase.ShiftPosition.D)
+	vehicle.set_external_input(0.6, 0.0, 0.0)
+	for _i in range(120):
+		await physics_frame
+		if vehicle.get_horizontal_speed_mps() > 1.0:
+			break
+	var moving_in_zone: bool = station.is_vehicle_in_zone(vehicle) and vehicle.get_horizontal_speed_mps() > 0.5
+	check(moving_in_zone, "Setup: moving inside the refuel zone", "speed=%.2f" % vehicle.get_horizontal_speed_mps())
+	await expect_refuel_gate("in zone, moving", false, false, "REFUEL_ERR_NOT_STATIONARY")
+	# 3) 停車・D → P を案内、4) P・エンジン ON → エンジン停止を案内
+	vehicle.set_external_input(0.0, 1.0, 0.0)
+	await frames(90)
+	await expect_refuel_gate("in zone, stopped in D", true, false, "REFUEL_ERR_NOT_PARK")
+	await car_shift(TransmissionBase.ShiftPosition.P)
+	await frames(10)
+	await expect_refuel_gate("in zone, P / engine ON", false, false, "REFUEL_ERR_ENGINE_ON")
+	# 5) 停車・P・エンジン停止 → 開く（F で閉じる、Pad A で開く、B で閉じる）
+	await car_engine(false)
+	vehicle.body.call("clear_external_input")
+	await frames(20)
+	check(bool(station.check_refuel_conditions(vehicle)["in_zone"]) and vehicle.get_engine_state_name() == "OFF" and vehicle.get_shift_position_name() == "P", "Setup: stopped in zone, P, engine OFF")
+	await expect_refuel_gate("ready", false, true, "")
+	await tap_key(KEY_F)
+	check(not hud.is_refuel_menu_visible(), "F closes the open refuel menu")
+	await expect_refuel_gate("ready", true, true, "")
+	await tap_pad(JOY_BUTTON_B)
+	await frames(5)
+	check(not hud.is_refuel_menu_visible() and not vehicle.is_input_blocked(), "Pad B closes the refuel menu and unblocks driving input")
+	# 6) 給油・決済は従来どおり
+	fuel.set_fuel_l(maxf(fuel.get_fuel_l() - 10.0, 5.0))
+	var fuel0: float = fuel.get_fuel_l()
+	var bal0: int = econ.get_balance_yen()
+	await tap_key(KEY_F)
+	var started: bool = hud.is_refuel_menu_visible() and station.start_refuel_amount(vehicle, 3.0)
+	for _i in range(600):
+		await physics_frame
+		if not station.is_refueling():
+			break
+	var added: float = fuel.get_fuel_l() - fuel0
+	var paid: int = bal0 - econ.get_balance_yen()
+	check(started and absf(added - 3.0) < 0.05 and paid == station.get_last_paid_yen() and paid > 0, "Refuel 3 L and settlement unchanged",
+		"added=%.2f paid=%d last_paid=%d" % [added, paid, station.get_last_paid_yen()])
+	await tap_key(KEY_ESCAPE)
+	await frames(10)
+	check(not hud.is_refuel_menu_visible() and not paused, "Refuel menu closed after refuelling")
+
+
+## 1 回の R 復帰を実行し、前後の位置・距離・選択理由を記録して返す
+func do_reset(label: String) -> Dictionary:
+	var from: Vector3 = vehicle.body.global_position
+	await tap_key(KEY_R)
+	await frames(20)
+	var rd: Dictionary = vehicle.get_road_recovery_debug_state()
+	var to: Vector3 = vehicle.body.global_position
+	var info: Dictionary = {
+		"from": from, "to": to, "dist": Vector2(to.x - from.x, to.z - from.z).length(),
+		"source": str(rd["last_reset_source"]), "segment": str(rd["last_reset_segment"]), "key": str(rd["last_reset_reason_key"]),
+		"verified": bool(rd["last_reset_verified_on_road"]), "on_road": world.world_builder.is_on_road(to),
+		"up": vehicle.get_up_alignment(), "checked": int(rd["last_reset_candidates_checked"]), "rejected": rd["last_reset_rejected"],
+	}
+	print("recovery %s: from=(%.1f, %.1f, %.1f) to=(%.1f, %.1f, %.1f) dist=%.1f m source=%s segment=%s checked=%d rejected=%s" % [
+		label, from.x, from.y, from.z, to.x, to.y, to.z, info["dist"], info["source"], info["segment"], info["checked"], str(info["rejected"])])
+	return info
+
+
+func record_checkpoint_at(pos: Vector3, yaw: float) -> bool:
+	vehicle.body.call("clear_safe_road_checkpoint")
+	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
+	for _i in range(8):
+		teleport_car(pos, yaw, fwd * 6.0)
+		await frames(2)
+		if bool(vehicle.body.call("has_safe_road_checkpoint")):
+			return true
+	return false
+
+
+func test_road_recovery() -> void:
+	var wb: TestWorldBuilder = world.world_builder
+	vehicle.body.call("clear_external_input")
+	await car_engine(true)
+	var fuel: FuelSystem = vehicle.get_fuel_system()
+	var econ: EconomySystem = world.get_economy_system()
+	# A) 最後の安全地点が遠く、現在地付近に別の安全な道路がある
+	var cp_ok: bool = await record_checkpoint_at(Vector3(2.5, 0.3, -150.0), 0.0)
+	var cp_pos: Vector3 = vehicle.get_road_recovery_debug_state()["safe_checkpoint_pos"]
+	teleport_car(Vector3(60.0, 0.3, 92.0), PI / 2.0)
+	await frames(5)
+	var fuel0: float = fuel.get_fuel_l()
+	var bal0: int = econ.get_balance_yen()
+	var odo0: float = float(vehicle.body.call("get_odometer_m"))
+	var a: Dictionary = await do_reset("far checkpoint, near other road")
+	check(cp_ok and a["source"] == "nearest" and str(a["segment"]) == "MainEastWest" and float(a["dist"]) < 16.0 and bool(a["verified"])
+		and (a["to"] as Vector3).distance_to(cp_pos) > 100.0, "R: far checkpoint ignored, recovers to nearby road (MainEastWest)", str(a))
+	# 左側通行: 東向き（+X）なら南側（z < 80）の車線
+	var fwd_a: Vector3 = vehicle.get_forward_direction()
+	check(fwd_a.dot(Vector3(1.0, 0.0, 0.0)) > 0.98 and (a["to"] as Vector3).z < 80.0, "R: aligned to road direction and left-hand lane", "fwd=%s z=%.2f" % [fwd_a, (a["to"] as Vector3).z])
+	check(absf(fuel.get_fuel_l() - fuel0) < 0.01 and econ.get_balance_yen() == bal0 and absf(float(vehicle.body.call("get_odometer_m")) - odo0) < 0.05,
+		"R: fuel, money and odometer unchanged")
+	# B) 道路外を長時間走行（草地を 4 秒）
+	teleport_car(Vector3(-20.0, 0.3, -100.0), -PI / 2.0)
+	await car_shift(TransmissionBase.ShiftPosition.D)
+	vehicle.set_external_input(0.45, 0.0, 0.0)
+	await frames(240)
+	vehicle.set_external_input(0.0, 1.0, 0.0)
+	await frames(60)
+	var off_pos: Vector3 = vehicle.body.global_position
+	var b: Dictionary = await do_reset("long off-road drive")
+	check(not wb.is_on_road(off_pos) and b["source"] == "nearest" and bool(b["verified"]) and float(b["dist"]) < RoadRecoveryPlanner.SEARCH_RADIUS_M,
+		"R after long off-road drive: nearest road (not the old checkpoint)", str(b))
+	# C) 最寄り道路に障害物 → 周辺候補
+	teleport_car(Vector3(14.0, 0.3, -100.0), 0.0)
+	await frames(5)
+	var blocker := add_static_box(Vector3(10.0, 3.0, 7.0), Vector3(0.0, 1.5, -100.0))
+	await frames(3)
+	var c: Dictionary = await do_reset("nearest lane blocked")
+	var rej: String = str(c["rejected"])
+	check(c["source"] == "nearest" and bool(c["verified"]) and rej.contains("blocked") and absf((c["to"] as Vector3).z + 100.0) > 3.0 and float(c["dist"]) < 30.0,
+		"R: blocked nearest point skipped, nearby point on the same road chosen", str(c))
+	blocker.queue_free()
+	temp_nodes.erase(blocker)
+	await frames(3)
+	# D) カーブ（南東カーブ外側）
+	var ce := Vector3(70.0 + cos(deg_to_rad(-45.0)) * 40.0, 0.3, -40.0 + sin(deg_to_rad(-45.0)) * 40.0)
+	teleport_car(ce, PI / 2.0)
+	await frames(5)
+	var d: Dictionary = await do_reset("outside curve")
+	check(d["source"] == "nearest" and str(d["segment"]).begins_with("CurveSouthEast") and bool(d["verified"]) and float(d["dist"]) < 12.0, "R near a curve: recovers onto the curve", str(d))
+	# E) 交差点付近（北東角の草地）
+	teleport_car(Vector3(9.0, 0.3, 93.0), 0.0)
+	await frames(5)
+	var e: Dictionary = await do_reset("near intersection")
+	check(e["source"] == "nearest" and bool(e["verified"]) and float(e["dist"]) < 10.0 and e["up"] > 0.99, "R near the main intersection: nearby road, upright", str(e))
+	# F) 施設付近（HOME 進入路の駐車位置）→ 進入路は復帰先にしない
+	var home: FacilityDefinition = world.get_facility_registry().get_by_id("home_test_01")
+	teleport_car(home.vehicle_park_position + Vector3.UP * 0.25, -PI / 2.0)
+	await frames(5)
+	var f: Dictionary = await do_reset("HOME driveway")
+	check(f["source"] == "nearest" and not str(f["segment"]).begins_with("Access_") and bool(f["verified"]) and float(f["dist"]) < 20.0,
+		"R from a facility driveway: through road, never the driveway", str(f))
+	# G) 坂道: 高台の横の地面（高さ 4.5 m の高台へは上げない）/ 高台の上（同じ高さへ）
+	teleport_car(Vector3(-56.0, 0.3, 23.0), 0.0)
+	await frames(5)
+	var g1: Dictionary = await do_reset("ground beside slope plateau")
+	check(bool(g1["verified"]) and str(g1["segment"]) != "SlopePlateau" and (g1["to"] as Vector3).y < 3.0, "R beside the raised plateau: not lifted to a different level", str(g1))
+	teleport_car(Vector3(-66.0, 4.8, 23.0), PI)
+	await frames(5)
+	var g2: Dictionary = await do_reset("on slope plateau")
+	check(bool(g2["verified"]) and str(g2["segment"]) == "SlopePlateau" and absf((g2["to"] as Vector3).y - 4.5) < 0.6, "R on the plateau: stays on the same level", str(g2))
+	# H) 横転
+	var body: RigidBody3D = vehicle.body
+	body.global_transform = Transform3D(Basis(Vector3(0.0, 0.0, 1.0), deg_to_rad(170.0)), Vector3(12.0, 1.2, -60.0))
+	PhysicsServer3D.body_set_state(body.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, body.global_transform)
+	await frames(30)
+	var h: Dictionary = await do_reset("rolled over")
+	check(h["source"] == "nearest" and bool(h["verified"]) and float(h["up"]) > 0.99 and float(h["dist"]) < 15.0, "R when rolled over: upright on nearby road", str(h))
+	# I) 近隣に候補なし → 最後の安全地点 → それも無ければ初期スポーン
+	var cp2_ok: bool = await record_checkpoint_at(Vector3(-2.5, 0.3, 120.0), PI)
+	var cp2: Vector3 = vehicle.get_road_recovery_debug_state()["safe_checkpoint_pos"]
+	teleport_car(Vector3(-150.0, 0.3, -150.0), 0.0)
+	await frames(5)
+	var i1: Dictionary = await do_reset("no nearby road, checkpoint available")
+	check(cp2_ok and i1["source"] == "checkpoint" and (i1["to"] as Vector3).distance_to(cp2) < 1.0 and bool(i1["verified"]), "R with no road within 60 m: last safe checkpoint", str(i1))
+	vehicle.body.call("clear_safe_road_checkpoint")
+	teleport_car(Vector3(-150.0, 0.3, -150.0), 0.0)
+	await frames(5)
+	var i2: Dictionary = await do_reset("no nearby road, no checkpoint")
+	check(i2["source"] == "spawn" and str(i2["key"]) == "FEEDBACK_SPAWN_RESET_DONE" and bool(i2["verified"]), "R with no road nearby and no checkpoint: initial spawn", str(i2))
+	# J) 道路区間の空間グリッド: 毎フレームの路面判定は近傍区間のみ
+	var near_n: int = wb.get_road_segment_indices_near(Vector3(0.0, 0.0, 0.0), 0.0).size()
+	check(near_n > 0 and near_n < wb.get_road_segment_count() / 3, "Road grid: a point query scans only nearby segments", "%d of %d" % [near_n, wb.get_road_segment_count()])
