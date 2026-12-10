@@ -1,0 +1,143 @@
+[gd_resource type="Resource" script_class="FacilityCatalog" load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://scripts/facilities/facility_catalog.gd" id="1_catalog"]
+[ext_resource type="Script" path="res://scripts/facilities/facility_definition.gd" id="2_facility"]
+
+[sub_resource type="Resource" id="fac_home_test_01"]
+script = ExtResource("2_facility")
+facility_id = "home_test_01"
+facility_type = "home"
+display_name_key = "FACILITY_NAME_HOME_TEST_01"
+service_status = "info_only"
+world_position = Vector3(-27.0, 0.0, -40.0)
+building_size = Vector3(8.0, 4.5, 7.0)
+interaction_position = Vector3(-22.4, 0.0, -40.0)
+interaction_radius_m = 3.0
+player_spawn_position = Vector3(-21.5, 0.05, -40.0)
+player_spawn_yaw_deg = -90.0
+vehicle_park_position = Vector3(-15.0, 0.05, -40.0)
+vehicle_park_yaw_deg = 0.0
+has_vehicle_parking = true
+build_sign = true
+build_parking_marking = true
+building_color = Color(0.86, 0.78, 0.62, 1)
+
+[sub_resource type="Resource" id="fac_hospital_test_01"]
+script = ExtResource("2_facility")
+facility_id = "hospital_test_01"
+facility_type = "hospital"
+display_name_key = "FACILITY_NAME_HOSPITAL_TEST_01"
+service_status = "not_implemented"
+world_position = Vector3(-27.0, 0.0, 46.0)
+building_size = Vector3(12.0, 6.0, 10.0)
+interaction_position = Vector3(-20.4, 0.0, 46.0)
+interaction_radius_m = 3.0
+player_spawn_position = Vector3(-19.5, 0.05, 46.0)
+player_spawn_yaw_deg = -90.0
+vehicle_park_position = Vector3(-14.0, 0.05, 46.0)
+vehicle_park_yaw_deg = 0.0
+has_vehicle_parking = true
+build_sign = true
+build_parking_marking = true
+building_color = Color(0.92, 0.93, 0.95, 1)
+
+[sub_resource type="Resource" id="fac_lodging_test_01"]
+script = ExtResource("2_facility")
+facility_id = "lodging_test_01"
+facility_type = "lodging"
+display_name_key = "FACILITY_NAME_LODGING_TEST_01"
+service_status = "not_implemented"
+world_position = Vector3(-27.0, 0.0, 64.0)
+building_size = Vector3(12.0, 7.0, 9.0)
+interaction_position = Vector3(-20.4, 0.0, 64.0)
+interaction_radius_m = 3.0
+player_spawn_position = Vector3(-19.5, 0.05, 64.0)
+player_spawn_yaw_deg = -90.0
+vehicle_park_position = Vector3(-14.0, 0.05, 64.0)
+vehicle_park_yaw_deg = 0.0
+has_vehicle_parking = true
+build_sign = true
+build_parking_marking = true
+building_color = Color(0.72, 0.62, 0.78, 1)
+
+[sub_resource type="Resource" id="fac_store_test_01"]
+script = ExtResource("2_facility")
+facility_id = "store_test_01"
+facility_type = "convenience_store"
+display_name_key = "FACILITY_NAME_STORE_TEST_01"
+service_status = "not_implemented"
+world_position = Vector3(-42.0, 0.0, 6.0)
+building_size = Vector3(0.0, 0.0, 0.0)
+interaction_position = Vector3(-36.4, 0.0, 6.0)
+interaction_radius_m = 3.0
+player_spawn_position = Vector3(-35.5, 0.05, 6.0)
+player_spawn_yaw_deg = -90.0
+vehicle_park_position = Vector3(-31.5, 0.05, 6.0)
+vehicle_park_yaw_deg = 90.0
+has_vehicle_parking = true
+build_sign = true
+build_parking_marking = false
+building_color = Color(0.8, 0.8, 0.8, 1)
+
+[sub_resource type="Resource" id="fac_repair_shop_test_01"]
+script = ExtResource("2_facility")
+facility_id = "repair_shop_test_01"
+facility_type = "repair_shop"
+display_name_key = "FACILITY_NAME_REPAIR_SHOP_TEST_01"
+service_status = "not_implemented"
+world_position = Vector3(23.0, 0.0, -8.0)
+building_size = Vector3(12.0, 5.5, 10.0)
+interaction_position = Vector3(16.4, 0.0, -8.0)
+interaction_radius_m = 3.0
+player_spawn_position = Vector3(15.5, 0.05, -8.0)
+player_spawn_yaw_deg = 90.0
+vehicle_park_position = Vector3(11.0, 0.05, -8.0)
+vehicle_park_yaw_deg = 0.0
+has_vehicle_parking = true
+build_sign = true
+build_parking_marking = true
+building_color = Color(0.62, 0.68, 0.74, 1)
+
+[sub_resource type="Resource" id="fac_delivery_depot_test_01"]
+script = ExtResource("2_facility")
+facility_id = "delivery_depot_test_01"
+facility_type = "delivery_depot"
+display_name_key = "FACILITY_NAME_DELIVERY_DEPOT_TEST_01"
+service_status = "not_implemented"
+world_position = Vector3(-52.0, 0.0, -24.0)
+building_size = Vector3(10.0, 5.0, 8.0)
+interaction_position = Vector3(-46.4, 0.0, -24.0)
+interaction_radius_m = 3.0
+player_spawn_position = Vector3(-45.5, 0.05, -24.0)
+player_spawn_yaw_deg = -90.0
+vehicle_park_position = Vector3(-41.0, 0.05, -24.0)
+vehicle_park_yaw_deg = 0.0
+has_vehicle_parking = true
+build_sign = true
+build_parking_marking = true
+building_color = Color(0.84, 0.66, 0.42, 1)
+
+[sub_resource type="Resource" id="fac_fuel_station_test_01"]
+script = ExtResource("2_facility")
+facility_id = "fuel_station_test_01"
+facility_type = "fuel_station"
+display_name_key = "FACILITY_NAME_FUEL_STATION_TEST_01"
+service_status = "vehicle_only"
+world_position = Vector3(22.0, 0.0, 58.0)
+building_size = Vector3(0.0, 0.0, 0.0)
+interaction_position = Vector3(30.2, 0.0, 62.9)
+interaction_radius_m = 3.0
+player_spawn_position = Vector3(30.2, 0.05, 63.8)
+player_spawn_yaw_deg = 180.0
+vehicle_park_position = Vector3(0.0, 0.0, 0.0)
+vehicle_park_yaw_deg = 0.0
+has_vehicle_parking = false
+build_sign = false
+build_parking_marking = false
+building_color = Color(0.9, 0.9, 0.9, 1)
+
+[resource]
+script = ExtResource("1_catalog")
+catalog_id = "main_test_world"
+initial_home_id = "home_test_01"
+facilities = Array[Resource]([SubResource("fac_home_test_01"), SubResource("fac_hospital_test_01"), SubResource("fac_lodging_test_01"), SubResource("fac_store_test_01"), SubResource("fac_repair_shop_test_01"), SubResource("fac_delivery_depot_test_01"), SubResource("fac_fuel_station_test_01")])
