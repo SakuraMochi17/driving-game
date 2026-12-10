@@ -12,14 +12,19 @@ const LAYER_AI_VEHICLE: int = 2
 const GRAVITY: float = 9.81
 const WHEELBASE_M: float = 2.4
 const WHEEL_RADIUS_M: float = 0.293
-## 衝突箱は自車と同じ外形だが下端を 0.40 m に上げ、路面の小さな段差（坂道の端など）で車体が引っかからないようにする
-const BODY_SIZE: Vector3 = Vector3(1.69, 0.78, 3.7)
-const BODY_CENTER: Vector3 = Vector3(0.0, 0.79, 0.0)
+## 衝突箱は自車（統合物理: 幅 1.69・長さ 3.7・上端 1.16 m）と同じ平面外形。下端は見た目のバンパー下端（0.26 m）と
+## 車体下部（0.34 m）の間の 0.30 m とし、自車（0.185 m）より少し高くして路面の継ぎ目・車止め（0.16 m）に掛からないようにする。
+## 当初（9-E 途中）は坂道下端の張り出し対策で 0.40 m にしていたが、張り出しは道路形状側で解消した（TRAFFIC_SYSTEM.md §4.2）。
+const BODY_SIZE: Vector3 = Vector3(1.69, 0.88, 3.7)
+const BODY_CENTER: Vector3 = Vector3(0.0, 0.74, 0.0)
 const RIDE_SPRING: float = 70.0
 const RIDE_DAMPER: float = 14.0
 const RIDE_RAY_UP_M: float = 1.0
 const RIDE_RAY_LEN_M: float = 1.6
-const RIDE_RAY_OFFSETS_Z: Array[float] = [0.0, 2.3, 3.6, -1.9]
+## 車高レイ: 中央・前軸・後軸。車体は前後に傾かない（X/Z 回転固定）ため、前後軸の平均と中央の高い方に合わせる。
+## （先読みレイで最高路面に合わせる方式は坂の手前・段差の前後で車体が浮くため廃止）
+const RIDE_RAY_OFFSETS_Z: Array[float] = [0.0, 1.2, -1.2]
+const RIDE_MAX_STEP_M: float = 0.5
 const MAX_DRIVE_ACCEL: float = 2.6
 const MAX_BRAKE_DECEL: float = 7.5
 const BASE_MU: float = 0.95
@@ -150,22 +155,26 @@ func is_grounded() -> bool:
 
 func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var dt: float = maxf(state.step, 0.0001)
+	var ground_y: float = -INF
 	var xf: Transform3D = state.transform
 	var origin: Vector3 = xf.origin
 	var v: Vector3 = state.linear_velocity
-	# 車高：中央・前輪前方・後輪の 3 本のレイで最も高い路面に合わせる（段差・坂の手前で持ち上がる）
+	# 車高：中央・前軸・後軸のレイ。前後軸の平均（車体中心の路面高さ）と中央の高い方に合わせる
 	var excl: Array[RID] = [get_rid()]
 	excl.append_array(ground_exclude)
 	var space: PhysicsDirectSpaceState3D = state.get_space_state()
-	var ground_y: float = -INF
+	var hits: Array[float] = []
 	for off_z in RIDE_RAY_OFFSETS_Z:
 		var from: Vector3 = origin + xf.basis.z * off_z + Vector3.UP * RIDE_RAY_UP_M
 		var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * RIDE_RAY_LEN_M, 1)
 		query.exclude = excl
 		var hit: Dictionary = space.intersect_ray(query)
 		# 車体より高い障害物（壁・柵の上面）は路面として扱わない
-		if not hit.is_empty() and (hit["position"] as Vector3).y < origin.y + 0.5:
-			ground_y = maxf(ground_y, (hit["position"] as Vector3).y)
+		if not hit.is_empty() and (hit["position"] as Vector3).y < origin.y + RIDE_MAX_STEP_M:
+			hits.append((hit["position"] as Vector3).y)
+		else:
+			hits.append(-INF)
+	ground_y = _ride_ground_height(hits[0], hits[1], hits[2])
 	_grounded = false
 	if ground_y == -INF:
 		return
@@ -227,6 +236,18 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	var torque: float = (omega_target - state.angular_velocity.y) * inertia_y / dt * 0.5
 	var t_max: float = f_max * 1.4
 	state.apply_torque(Vector3(0.0, clampf(torque, -t_max, t_max), 0.0))
+
+
+## 車体中心の路面高さ（-INF = 路面なし）。前後軸の平均を基本とし、片側しか当たらなければその値。中央の方が高ければ中央。
+static func _ride_ground_height(center: float, front: float, rear: float) -> float:
+	var axle: float = -INF
+	if front > -INF and rear > -INF:
+		axle = (front + rear) * 0.5
+	elif front > -INF:
+		axle = front
+	elif rear > -INF:
+		axle = rear
+	return maxf(center, axle)
 
 
 func _physics_process(delta: float) -> void:

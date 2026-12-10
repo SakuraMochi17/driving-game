@@ -124,7 +124,7 @@ func _physics_process(delta: float) -> void:
 			continue
 		var driver: AIDriver = v["driver"]
 		var neighbors: Array = _neighbors_of(body.global_position)
-		driver.update({"now": _now, "dt": delta * float(interval), "night": night, "paused": not settings.ai_enabled, "neighbors": neighbors})
+		driver.update({"now": _now, "dt": delta * float(interval), "night": night, "paused": not settings.ai_enabled, "neighbors": neighbors, "wide_query": _neighbors_of})
 		if driver.is_crashed() and float(v["crashed_at"]) < 0.0:
 			v["crashed_at"] = _now
 	_manage_population(delta, player_pos)
@@ -217,6 +217,9 @@ func _manage_population(delta: float, player_pos: Vector3) -> void:
 			continue
 		var driver: AIDriver = v["driver"]
 		var far_hidden: bool = body.global_position.distance_to(player_pos) > CRASH_CLEAR_MIN_DIST_M and not is_visible_to_player(body.global_position)
+		if driver.is_crashed() and float(v["crashed_at"]) < 0.0:
+			v["crashed_at"] = _now
+		# crashed_at は事故を確認した時刻（未記録の -1 のまま経過時間を計算しない）
 		if driver.is_crashed() and _now - float(v["crashed_at"]) > CRASH_CLEAR_MIN_SEC and far_hidden:
 			_remove_at(i, "crash_cleared")
 		elif driver.is_stuck() and not driver.is_crashed() and not is_visible_to_player(body.global_position) and body.global_position.distance_to(player_pos) > 40.0:

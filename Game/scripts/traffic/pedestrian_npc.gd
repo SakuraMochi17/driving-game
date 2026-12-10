@@ -19,6 +19,8 @@ const CROSS_CHECK_DIST_M: float = 32.0
 const CROSS_MIN_GAP_SEC: float = 6.0
 const VEHICLE_YIELD_TTC_SEC: float = 2.2
 const KNOCK_DECEL: float = 4.0
+## 歩こうとしているのに進めない（停車中の車などが歩道をふさぐ）状態がこの秒数続いたら引き返す
+const BLOCKED_REROUTE_SEC: float = 3.0
 
 var npc_id: String = ""
 var health := HumanHealth.new()
@@ -38,6 +40,9 @@ var _facing: float = 0.0
 var _knock_vel: Vector3 = Vector3.ZERO
 var _last_horiz: Vector3 = Vector3.ZERO
 var _last_state_name: String = ""
+var _blocked_time: float = 0.0
+var _progress_pos: Vector3 = Vector3.ZERO
+var blocked_reroutes: int = 0
 
 
 func configure(p_id: String, p_net: PedestrianNetwork, p_signals: TrafficSignalProvider, jacket: Color, pants: Color, seed_value: int) -> void:
@@ -100,10 +105,12 @@ func step(ctx: Dictionary) -> void:
 	var horiz := Vector3.ZERO
 	if stage == HumanHealth.InjuryStage.INCAPACITATED and state != State.KNOCKED:
 		state = State.DOWN
+	var move_dt: float = float(ctx.get("move_dt", dt))
 	if knock_timer > 0.0:
-		knock_timer -= dt
+		# はね飛ばしは物理量なので、判断の間引き間隔ではなく実フレーム時間で進める（coast と同じ）
+		knock_timer -= move_dt
 		var hv := Vector3(_knock_vel.x, 0.0, _knock_vel.z)
-		hv = hv.move_toward(Vector3.ZERO, KNOCK_DECEL * dt)
+		hv = hv.move_toward(Vector3.ZERO, KNOCK_DECEL * move_dt)
 		_knock_vel = Vector3(hv.x, _knock_vel.y, hv.z)
 		horiz = hv
 		if knock_timer <= 0.0 and state == State.KNOCKED:
@@ -117,14 +124,24 @@ func step(ctx: Dictionary) -> void:
 		if state == State.PAUSED:
 			state = State.WALK
 		horiz = _think(dt, ctx.get("neighbors", []) as Array, stage)
+		_check_blocked(dt, horiz)
 	_last_horiz = horiz
-	_move(float(ctx.get("move_dt", dt)))
+	_move(move_dt)
 
 
 ## 判断を間引いたフレームの移動（直前の判断の速度で歩き続ける）。move_and_slide は毎物理フレーム必要。
+## はね飛ばされ中・行動不能でも重力と減速は毎フレーム適用する（間引き間隔で飛距離や落下が変わらないように）。
 func coast(dt: float) -> void:
-	if knock_timer > 0.0 or state == State.DOWN:
-		return
+	if knock_timer > 0.0:
+		knock_timer -= dt
+		var hv := Vector3(_knock_vel.x, 0.0, _knock_vel.z).move_toward(Vector3.ZERO, KNOCK_DECEL * dt)
+		_knock_vel = Vector3(hv.x, _knock_vel.y, hv.z)
+		_last_horiz = hv
+		if knock_timer <= 0.0 and state == State.KNOCKED:
+			state = State.DOWN if health.is_incapacitated() else State.YIELD
+			wait_timer = 2.0
+	elif state == State.DOWN:
+		_last_horiz = Vector3.ZERO
 	_move(dt)
 
 
@@ -187,9 +204,13 @@ func _think(dt: float, neighbors: Array, stage: int) -> Vector3:
 		if net.is_crosswalk(ei):
 			state = State.WAIT_CROSS
 			wait_timer = 0.6
-		else:
-			state = State.WALK
-		return Vector3.ZERO
+			return Vector3.ZERO
+		# 経由点では止まらず次の点へ向かう（判断を間引いた歩行者が経由点ごとに数フレーム止まるカクつきを防ぐ）
+		state = State.WALK
+		target = net.nodes[nxt]
+		to_t = Vector3(target.x - global_position.x, 0.0, target.z - global_position.z)
+		if to_t.length() < 0.01:
+			return Vector3.ZERO
 	if state == State.WAIT_CROSS:
 		wait_timer -= dt
 		if wait_timer <= 0.0 and _crossing_is_safe(neighbors, net.nodes[current_node], target):
@@ -208,6 +229,25 @@ func _think(dt: float, neighbors: Array, stage: int) -> Vector3:
 	if desired.length() > speed * 1.5:
 		desired = desired.normalized() * speed * 1.5
 	return desired
+
+
+## 判断ごとに実際の前進量を見て、歩こうとしているのに進めない時間を数える。続いたら来た道を引き返す。
+func _check_blocked(dt: float, horiz: Vector3) -> void:
+	var p := Vector3(global_position.x, 0.0, global_position.z)
+	var wanted: float = Vector2(horiz.x, horiz.z).length()
+	var moved: float = p.distance_to(_progress_pos)
+	_progress_pos = p
+	if (state == State.WALK or state == State.CROSS) and wanted > 0.4 and moved < wanted * dt * 0.25:
+		_blocked_time += dt
+	else:
+		_blocked_time = 0.0
+	if _blocked_time >= BLOCKED_REROUTE_SEC and current_node >= 0 and not path.is_empty():
+		_blocked_time = 0.0
+		blocked_reroutes += 1
+		var back: int = current_node
+		current_node = path[0]
+		path = [back]
+		state = State.WALK
 
 
 func _pick_destination() -> void:

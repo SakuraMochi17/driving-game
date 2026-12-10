@@ -31,6 +31,13 @@ const OVERTAKE_WAIT_SEC: float = 5.0
 const OVERTAKE_OFFSET_M: float = 3.4
 const OVERTAKE_CLEAR_AHEAD_M: float = 45.0
 const OVERTAKE_SHIFT_RATE: float = 1.2
+## 動かない障害物の手前では追加の車間を空けて止まる（対向車線へ出る余地を残す）
+const OBSTACLE_EXTRA_GAP_M: float = 4.0
+## 対向車の確認: 接近速度 × この秒数 ＋ OVERTAKE_CLEAR_AHEAD_M 以内に対向車がいれば始めない
+const OVERTAKE_ONCOMING_TIME_SEC: float = 5.0
+const OVERTAKE_SCAN_RADIUS_M: float = 95.0
+## 追い越し中止: 障害物の横へ並ぶ前に、この距離以内へ対向車が近づいたら元の車線へ戻る
+const OVERTAKE_ABORT_DIST_M: float = 32.0
 const TURN_WEIGHTS: Dictionary = {"straight": 0.5, "left": 0.3, "right": 0.2, "uturn": 1.0}
 
 var vehicle: AIVehicle
@@ -58,6 +65,7 @@ var overtake_offset_m: float = 0.0
 var _overtake_target_m: float = 0.0
 var _overtake_obstacle: String = ""
 var _blocked_timer: float = 0.0
+var overtake_aborts: int = 0
 
 
 func setup(p_vehicle: AIVehicle, p_net: LaneNetwork, p_ic: IntersectionController, seed_value: int) -> void:
@@ -157,11 +165,12 @@ func update(ctx: Dictionary) -> void:
 	# 先行車・障害物（事故車・駐車車両・自車）
 	var neighbors_all: Array = ctx.get("neighbors", []) as Array
 	var lead: Dictionary = _find_leader(neighbors_all, v)
-	_update_overtake(dt, v, lead, neighbors_all)
-	if not lead.is_empty() and _overtake_target_m > 0.0 and String(lead["id"]) == _overtake_obstacle:
-		lead = {}
+	_update_overtake(dt, v, lead, neighbors_all, ctx.get("wide_query", Callable()))
+	# 追い越し中も、ずらした経路上に障害物が残っていれば先行車として扱う（経路が十分ずれれば _find_leader から外れる）
 	if not lead.is_empty():
 		gap = float(lead["gap"])
+		if bool(lead.get("obstacle", false)):
+			gap -= OBSTACLE_EXTRA_GAP_M
 		gap_speed = float(lead["speed"])
 		reason = "leader"
 		leader_id = String(lead["id"])
@@ -388,37 +397,62 @@ func _path_distance_to(p: Vector3, half_width: float, max_d: float = LOOKAHEAD_M
 
 # ------------------------------------------------------------------ 追い越し
 
-func _update_overtake(dt: float, v: float, lead: Dictionary, neighbors: Array) -> void:
+func _update_overtake(dt: float, v: float, lead: Dictionary, neighbors: Array, wide_query: Callable = Callable()) -> void:
+	var fwd: Vector3 = vehicle.get_forward()
 	if _overtake_target_m > 0.0:
 		# 障害物を十分に過ぎたら元の車線へ戻る
 		var obstacle_behind: bool = true
+		var obstacle_ahead_m: float = -INF
 		for n in neighbors:
 			var nd: Dictionary = n
 			if String(nd["id"]) == _overtake_obstacle:
-				obstacle_behind = ((nd["pos"] as Vector3) - vehicle.global_position).dot(vehicle.get_forward()) < -7.0
+				obstacle_ahead_m = ((nd["pos"] as Vector3) - vehicle.global_position).dot(fwd)
+				obstacle_behind = obstacle_ahead_m < -7.0
 		if obstacle_behind:
 			_overtake_target_m = 0.0
 			_overtake_obstacle = ""
+			return
+		# まだ障害物の横に並んでいない（車体半分以上手前）うちに対向車が近づいたら中止して戻る
+		if obstacle_ahead_m > CAR_LENGTH_M * 0.5:
+			for n in neighbors:
+				var nd: Dictionary = n
+				if String(nd["kind"]) != "ai" and String(nd["kind"]) != "player_car":
+					continue
+				if String(nd["id"]) == vehicle.vehicle_id or String(nd["id"]) == _overtake_obstacle:
+					continue
+				var rel: Vector3 = (nd["pos"] as Vector3) - vehicle.global_position
+				var ahead: float = rel.dot(fwd)
+				var oncoming_speed: float = -(nd["vel"] as Vector3).dot(fwd)
+				if ahead > 0.0 and ahead < OVERTAKE_ABORT_DIST_M and oncoming_speed > 1.0 and absf(rel.dot(fwd.cross(Vector3.UP)) - OVERTAKE_OFFSET_M) < 2.6:
+					_overtake_target_m = 0.0
+					_overtake_obstacle = ""
+					_blocked_timer = 0.0
+					overtake_aborts += 1
+					return
 		return
-	var blocked: bool = not lead.is_empty() and bool(lead.get("obstacle", false)) and float(lead["gap"]) < 9.0 and absf(v) < 0.6
+	var blocked: bool = not lead.is_empty() and bool(lead.get("obstacle", false)) and float(lead["gap"]) - OBSTACLE_EXTRA_GAP_M < 9.0 and absf(v) < 0.6
 	_blocked_timer = _blocked_timer + dt if blocked else 0.0
 	if _blocked_timer < OVERTAKE_WAIT_SEC:
 		return
 	var lane: Dictionary = net.get_lane(lane_id)
 	if bool(lane["is_connector"]) or float(lane["length"]) - s < float(lead["gap"]) + 22.0:
 		return
-	# 対向車線（右側へずらした経路）に車両・歩行者がいないことを確認
+	# 対向車線（右側へずらした経路）に車両・歩行者がいないことを確認。対向車は接近速度に応じて遠くまで見る
 	var probe_offset: float = OVERTAKE_OFFSET_M
-	for n in neighbors:
+	var scan: Array = neighbors
+	if wide_query.is_valid():
+		scan = wide_query.call(vehicle.global_position, OVERTAKE_SCAN_RADIUS_M) as Array
+	for n in scan:
 		var nd: Dictionary = n
 		if String(nd["id"]) == String(lead["id"]) or String(nd["id"]) == vehicle.vehicle_id:
 			continue
 		var p: Vector3 = nd["pos"]
 		var rel: Vector3 = p - vehicle.global_position
-		var ahead: float = rel.dot(vehicle.get_forward())
-		if ahead < -6.0 or ahead > OVERTAKE_CLEAR_AHEAD_M:
+		var ahead: float = rel.dot(fwd)
+		var oncoming_speed: float = maxf(-(nd["vel"] as Vector3).dot(fwd), 0.0)
+		if ahead < -6.0 or ahead > OVERTAKE_CLEAR_AHEAD_M + oncoming_speed * OVERTAKE_ONCOMING_TIME_SEC:
 			continue
-		var side: float = rel.dot(vehicle.get_forward().cross(Vector3.UP))
+		var side: float = rel.dot(fwd.cross(Vector3.UP))
 		if absf(side - probe_offset) < 2.6:
 			return
 	_overtake_target_m = OVERTAKE_OFFSET_M
@@ -499,5 +533,5 @@ func get_debug_state() -> Dictionary:
 		"state": get_state_name(), "lane": String(lane.get("name", "-")), "s": s, "route": route,
 		"target_kmh": target_speed_mps * 3.6 if target_speed_mps < INF else -1.0,
 		"leader_gap_m": leader_gap_m if leader_gap_m < INF else -1.0, "leader": leader_id, "reason": last_reason,
-		"granted": granted_conn, "lateral_error_m": lateral_error_m, "stuck_sec": stuck_timer, "overtake_offset_m": overtake_offset_m,
+		"granted": granted_conn, "lateral_error_m": lateral_error_m, "stuck_sec": stuck_timer, "overtake_offset_m": overtake_offset_m, "overtake_aborts": overtake_aborts,
 	}
