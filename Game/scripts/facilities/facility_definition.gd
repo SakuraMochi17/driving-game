@@ -56,6 +56,12 @@ const DEFAULT_WORLD_HALF_EXTENT_M := 250.0
 @export var vehicle_park_yaw_deg: float = 0.0
 @export var has_vehicle_parking: bool = true
 
+@export_group("Access")
+## 道路から駐車位置・入口前までの舗装進入路（中心線の始点＝既存道路の路肩、終点＝建物前）。幅 0 で進入路なし
+@export var access_road_from: Vector3 = Vector3.ZERO
+@export var access_road_to: Vector3 = Vector3.ZERO
+@export var access_road_width_m: float = 0.0
+
 @export_group("Geometry")
 @export var build_sign: bool = true
 @export var build_parking_marking: bool = true
@@ -87,6 +93,10 @@ func get_player_spawn_transform() -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, deg_to_rad(player_spawn_yaw_deg)), player_spawn_position)
 
 
+func has_access_road() -> bool:
+	return access_road_width_m > 0.0
+
+
 func get_vehicle_park_transform() -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, deg_to_rad(vehicle_park_yaw_deg)), vehicle_park_position)
 
@@ -109,6 +119,13 @@ func validate(world_half_extent_m: float = DEFAULT_WORLD_HALF_EXTENT_M) -> Array
 	}
 	if has_vehicle_parking:
 		points["vehicle_park_position"] = vehicle_park_position
+	if has_access_road():
+		points["access_road_from"] = access_road_from
+		points["access_road_to"] = access_road_to
+	if not is_finite(access_road_width_m) or access_road_width_m < 0.0 or (has_access_road() and (access_road_width_m < 4.0 or access_road_width_m > 16.0)):
+		problems.append("bad_access_road_width")
+	elif has_access_road() and Vector2(access_road_to.x - access_road_from.x, access_road_to.z - access_road_from.z).length() < 1.0:
+		problems.append("bad_access_road_length")
 	for key in points.keys():
 		var p: Vector3 = points[key]
 		if not (is_finite(p.x) and is_finite(p.y) and is_finite(p.z)):

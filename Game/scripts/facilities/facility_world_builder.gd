@@ -3,13 +3,14 @@ extends Node3D
 ## 施設定義からテストワールド上の簡易施設を生成する（Phase 9-D）
 ## - 建物（StaticBody3D・Layer 1）、入口、看板（Label3D・翻訳キー）、駐車枠（見た目のみ・衝突なし）、InteractableTarget。
 ## - 見た目の作り込みは対象外。既存建物を使う施設（building_size = ZERO）は看板・駐車枠・操作点だけを置く。
+## - 進入路（access_road_*）は道路網の持ち主（TestWorldBuilder.add_access_road）へ委譲し、路面判定・道路復帰と同じ道路データに載せる。
 
 var _targets: Dictionary = {}
 var _bodies: Dictionary = {}
 var _mat_cache: Dictionary = {}
 
 
-func build(registry: FacilityRegistry) -> void:
+func build(registry: FacilityRegistry, road_network: Object = null) -> void:
 	for child in get_children():
 		child.queue_free()
 	_targets.clear()
@@ -18,6 +19,8 @@ func build(registry: FacilityRegistry) -> void:
 		return
 	for def in registry.get_all():
 		_build_facility(def)
+		if def.has_access_road() and road_network != null and road_network.has_method("add_access_road"):
+			road_network.call("add_access_road", "Access_%s" % def.facility_id, def.access_road_from, def.access_road_to, def.access_road_width_m)
 
 
 func get_target(facility_id: String) -> InteractableTarget:

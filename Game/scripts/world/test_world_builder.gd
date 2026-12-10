@@ -28,6 +28,7 @@ var _fuel_station: FuelStation
 var _station_night_lights: Array[Node] = []
 var _road_segments: Array[Dictionary] = []
 var _road_debug_overlay_root: Node3D
+var _overlay_mats: Dictionary = {}
 var _road_debug_overlay_visible: bool = false
 
 
@@ -235,6 +236,43 @@ func find_nearest_safe_road(world_pos: Vector3, preferred_forward: Vector3 = Vec
 	}
 
 
+## Phase 9-D: 施設などの進入路を後から追加する（舗装の見た目＋路面判定用セグメント＋デバッグ表示）。
+## from は既存道路の路肩上の点、to は進入路の終点。判定セグメントは既存道路と途切れないよう 0.6 m 道路側へ延ばす。
+## 道路復帰（R）の復帰先には使わない（allow_recovery = false。進入路上は路面判定上「道路上」）。
+func add_access_road(seg_name: String, from_pos: Vector3, to_pos: Vector3, width: float) -> bool:
+	var dir := Vector3(to_pos.x - from_pos.x, 0.0, to_pos.z - from_pos.z)
+	var length: float = dir.length()
+	if length < 1.0 or width <= 0.0 or not is_finite(length):
+		return false
+	dir /= length
+	var yaw_deg: float = rad_to_deg(atan2(dir.x, dir.z))
+	var parent: Node3D = get_node_or_null("WorldChunk_0_0") as Node3D
+	if parent == null:
+		parent = self
+	var roads: Node3D = parent.get_node_or_null("AccessRoads") as Node3D
+	if roads == null:
+		roads = Node3D.new()
+		roads.name = "AccessRoads"
+		parent.add_child(roads)
+	var root := Node3D.new()
+	root.name = seg_name
+	root.position = Vector3((from_pos.x + to_pos.x) * 0.5, 0.0, (from_pos.z + to_pos.z) * 0.5)
+	root.rotation.y = deg_to_rad(yaw_deg)
+	roads.add_child(root)
+	if _mat_asphalt == null:
+		_init_materials()
+	_add_visual_box(root, "Surface", Vector3(width, 0.02, length), Vector3(0.0, 0.01, 0.0), _mat_asphalt)
+	var edge_x: float = width * 0.5 - 0.3
+	_add_visual_box(root, "EdgeL", Vector3(0.15, 0.01, length - 0.6), Vector3(edge_x, 0.022, 0.3), _mat_line_white)
+	_add_visual_box(root, "EdgeR", Vector3(0.15, 0.01, length - 0.6), Vector3(-edge_x, 0.022, 0.3), _mat_line_white)
+	var overlap: float = 0.6
+	var seg_center := Vector3(root.position.x - dir.x * overlap * 0.5, 0.0, root.position.z - dir.z * overlap * 0.5)
+	_register_road_segment(seg_name, seg_center, width, length + overlap, yaw_deg, 0.0, 0.0, "approach", "asphalt", 20, 1, false)
+	if _road_debug_overlay_root != null:
+		_add_debug_overlay_segment(_road_debug_overlay_root, _road_segments.size() - 1)
+	return true
+
+
 func get_road_segment_count() -> int:
 	return _road_segments.size()
 
@@ -324,36 +362,46 @@ func _build_road_debug_overlay(parent: Node3D) -> void:
 	mat_centerline.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat_centerline.albedo_color = Color(1.0, 0.90, 0.20, 0.85)
 
+	_overlay_mats = {"fill_main": mat_fill_main, "fill_approach": mat_fill_approach, "border": mat_border, "centerline": mat_centerline}
 	for i in range(_road_segments.size()):
-		var seg: Dictionary = _road_segments[i]
-		var seg_center: Vector3 = seg["center"]
-		var seg_w: float = float(seg["width"])
-		var seg_l: float = float(seg["length"])
-		var yaw_deg: float = float(seg.get("yaw_deg", 0.0))
-		var y_start: float = float(seg["y_start"])
-		var y_end: float = float(seg["y_end"])
-		var dy: float = y_end - y_start
-		var slope_len: float = sqrt(seg_l * seg_l + dy * dy)
-		var pitch_rad: float = -atan2(dy, maxf(seg_l, 0.001))
-		var road_type: String = str(seg.get("road_type", "arterial"))
+		_add_debug_overlay_segment(overlay, i)
 
-		var seg_node := Node3D.new()
-		seg_node.name = "DebugSeg_%d" % i
-		seg_node.position = Vector3(seg_center.x, seg_center.y + 0.06, seg_center.z)
-		seg_node.rotation = Vector3(pitch_rad, deg_to_rad(yaw_deg), 0.0)
-		overlay.add_child(seg_node)
 
-		var fill_mat: StandardMaterial3D = mat_fill_approach if road_type == "approach" else mat_fill_main
-		var fill_mesh := _add_visual_box(seg_node, "Fill", Vector3(seg_w, 0.02, slope_len), Vector3.ZERO, fill_mat)
-		fill_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-		var edge_x: float = seg_w * 0.5 - 0.06
-		var edge_l := _add_visual_box(seg_node, "BorderL", Vector3(0.12, 0.03, slope_len), Vector3(edge_x, 0.015, 0.0), mat_border)
-		var edge_r := _add_visual_box(seg_node, "BorderR", Vector3(0.12, 0.03, slope_len), Vector3(-edge_x, 0.015, 0.0), mat_border)
-		var center_strip := _add_visual_box(seg_node, "CenterLine", Vector3(0.12, 0.03, slope_len), Vector3(0.0, 0.02, 0.0), mat_centerline)
-		edge_l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		edge_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		center_strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+func _add_debug_overlay_segment(overlay: Node3D, i: int) -> void:
+	var seg: Dictionary = _road_segments[i]
+	var mat_fill_main: StandardMaterial3D = _overlay_mats["fill_main"]
+	var mat_fill_approach: StandardMaterial3D = _overlay_mats["fill_approach"]
+	var mat_border: StandardMaterial3D = _overlay_mats["border"]
+	var mat_centerline: StandardMaterial3D = _overlay_mats["centerline"]
+	var seg_center: Vector3 = seg["center"]
+	var seg_w: float = float(seg["width"])
+	var seg_l: float = float(seg["length"])
+	var yaw_deg: float = float(seg.get("yaw_deg", 0.0))
+	var y_start: float = float(seg["y_start"])
+	var y_end: float = float(seg["y_end"])
+	var dy: float = y_end - y_start
+	var slope_len: float = sqrt(seg_l * seg_l + dy * dy)
+	var pitch_rad: float = -atan2(dy, maxf(seg_l, 0.001))
+	var road_type: String = str(seg.get("road_type", "arterial"))
+
+	var seg_node := Node3D.new()
+	seg_node.name = "DebugSeg_%d" % i
+	seg_node.position = Vector3(seg_center.x, seg_center.y + 0.06, seg_center.z)
+	seg_node.rotation = Vector3(pitch_rad, deg_to_rad(yaw_deg), 0.0)
+	overlay.add_child(seg_node)
+
+	var fill_mat: StandardMaterial3D = mat_fill_approach if road_type == "approach" else mat_fill_main
+	var fill_mesh := _add_visual_box(seg_node, "Fill", Vector3(seg_w, 0.02, slope_len), Vector3.ZERO, fill_mat)
+	fill_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var edge_x: float = seg_w * 0.5 - 0.06
+	var edge_l := _add_visual_box(seg_node, "BorderL", Vector3(0.12, 0.03, slope_len), Vector3(edge_x, 0.015, 0.0), mat_border)
+	var edge_r := _add_visual_box(seg_node, "BorderR", Vector3(0.12, 0.03, slope_len), Vector3(-edge_x, 0.015, 0.0), mat_border)
+	var center_strip := _add_visual_box(seg_node, "CenterLine", Vector3(0.12, 0.03, slope_len), Vector3(0.0, 0.02, 0.0), mat_centerline)
+	edge_l.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	edge_r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	center_strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _init_materials() -> void:

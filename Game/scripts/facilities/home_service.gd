@@ -89,10 +89,15 @@ func get_vehicle_park() -> Dictionary:
 ## exclude_rids: 検査から除外する剛体（所有車両自身など）
 func validate_vehicle_park(space: PhysicsDirectSpaceState3D, exclude_rids: Array[RID] = []) -> Dictionary:
 	var park: Dictionary = get_vehicle_park()
-	var xform: Transform3D = park["transform"]
+	var result: Dictionary = validate_park_transform(space, park["transform"], exclude_rids)
+	result["source"] = park["source"]
+	return result
+
+
+## 任意の駐車姿勢（施設の駐車位置・将来の搬送先）を物理クエリだけで検査する。状態は変更しない
+static func validate_park_transform(space: PhysicsDirectSpaceState3D, xform: Transform3D, exclude_rids: Array[RID] = []) -> Dictionary:
 	var result: Dictionary = {
 		"ok": false,
-		"source": park["source"],
 		"ground_found": false,
 		"ground_y": 0.0,
 		"slope_ok": false,
