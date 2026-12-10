@@ -2,17 +2,22 @@ class_name PlayerVisuals
 extends Node3D
 ## 簡易人型 3D モデルと動作表現（Phase 9-B）
 ## - Godot プリミティブメッシュによる自作モデル（追加ライセンス不要）
-## - 頭部パーツは Layer 2、胴体・腕・脚は Layer 1 へ分離し、一人称カメラで頭部による視界遮蔽を防止
+## - 頭部パーツには「所有者の視点で隠す」印を付ける。既定はすべて RenderLayers.COMMON（歩行者 NPC は常に頭部を描画）。
+##   プレイヤー本人だけが set_self_view_hidden(true) で頭部を OWN_HEAD_HIDDEN（レイヤー 3）へ移し、
+##   徒歩一人称カメラで自分の頭部が視界を遮らないようにする（Phase 9-E 最終補修。旧仕様は頭部を常にレイヤー 2 に置いており、
+##   同じモデルを使う NPC の頭部が運転席カメラから消えていた）
 ## - 待機 / 歩行 / 走行 / ジャンプ / 落下 に応じた簡易モーションを表現する
 
-const LAYER_COMMON: int = 1
-const LAYER_THIRD_PERSON_ONLY: int = 2
+const LAYER_COMMON: int = RenderLayers.COMMON
+## 頭部は印付きで COMMON に作る（所有者のみ set_self_view_hidden で移す）
+const LAYER_HEAD: int = RenderLayers.COMMON
 
 ## Phase 9-E: 歩行者 NPC で同じモデルを色違いで使うための上着・ズボン色（既定値はプレイヤーと同じ）
 @export var jacket_color: Color = Color(0.18, 0.42, 0.68)
 @export var pants_color: Color = Color(0.18, 0.20, 0.25)
 
 var _is_built: bool = false
+var _self_view_hidden: bool = false
 var _body_pivot: Node3D
 var _head_pivot: Node3D
 var _left_arm_pivot: Node3D
@@ -66,13 +71,13 @@ func build_visuals() -> void:
 	_add_box(_body_pivot, "TorsoPelvis", Vector3(0.32, 0.16, 0.20), Vector3(0.0, 0.84, 0.0), pants_mat, LAYER_COMMON)
 	_add_box(_body_pivot, "InnerShirt", Vector3(0.16, 0.24, 0.23), Vector3(0.0, 1.24, 0.01), shirt_mat, LAYER_COMMON)
 
-	# 頭部（三人称専用 Layer 2：一人称カメラからは非表示にしてセルフクリッピング防止）
+	# 頭部（印付き。プレイヤー本人のときだけ一人称カメラから隠す）
 	_head_pivot = Node3D.new()
 	_head_pivot.name = "HeadPivot"
 	_head_pivot.position = Vector3(0.0, 1.40, 0.0)
 	_body_pivot.add_child(_head_pivot)
 
-	_add_cylinder(_head_pivot, "Neck", 0.055, 0.10, Vector3(0.0, 0.03, 0.0), skin_mat, LAYER_THIRD_PERSON_ONLY)
+	RenderLayers.mark_self_hidden(_add_cylinder(_head_pivot, "Neck", 0.055, 0.10, Vector3(0.0, 0.03, 0.0), skin_mat, LAYER_HEAD))
 	var head_mesh := MeshInstance3D.new()
 	head_mesh.name = "Head"
 	var sphere := SphereMesh.new()
@@ -83,12 +88,15 @@ func build_visuals() -> void:
 	head_mesh.mesh = sphere
 	head_mesh.position = Vector3(0.0, 0.16, 0.0)
 	head_mesh.material_override = skin_mat
-	head_mesh.layers = LAYER_THIRD_PERSON_ONLY
+	head_mesh.layers = LAYER_HEAD
+	RenderLayers.mark_self_hidden(head_mesh)
 	_head_pivot.add_child(head_mesh)
 
 	# 髪・目線向きガイド（-Z を正面として識別できるように配置）
-	_add_box(_head_pivot, "HairCap", Vector3(0.24, 0.11, 0.24), Vector3(0.0, 0.23, 0.01), hair_mat, LAYER_THIRD_PERSON_ONLY)
-	_add_box(_head_pivot, "FaceVisor", Vector3(0.16, 0.045, 0.04), Vector3(0.0, 0.17, -0.115), shoe_mat, LAYER_THIRD_PERSON_ONLY)
+	RenderLayers.mark_self_hidden(_add_box(_head_pivot, "HairCap", Vector3(0.24, 0.11, 0.24), Vector3(0.0, 0.23, 0.01), hair_mat, LAYER_HEAD))
+	RenderLayers.mark_self_hidden(_add_box(_head_pivot, "FaceVisor", Vector3(0.16, 0.045, 0.04), Vector3(0.0, 0.17, -0.115), shoe_mat, LAYER_HEAD))
+	if _self_view_hidden:
+		RenderLayers.apply_self_hidden(self, true, RenderLayers.OWN_HEAD_HIDDEN)
 
 	# 左右の腕（肩位置 y = 1.34）
 	_left_arm_pivot = Node3D.new()
@@ -193,7 +201,18 @@ func update_pose(
 
 
 func get_head_layer_mask() -> int:
-	return LAYER_THIRD_PERSON_ONLY
+	return RenderLayers.OWN_HEAD_HIDDEN if _self_view_hidden else RenderLayers.COMMON
+
+
+## プレイヤー本人のモデルだけが true にする（頭部を徒歩一人称カメラから隠す）。NPC は false のまま
+func set_self_view_hidden(enabled: bool) -> void:
+	_self_view_hidden = enabled
+	if _is_built:
+		RenderLayers.apply_self_hidden(self, enabled, RenderLayers.OWN_HEAD_HIDDEN)
+
+
+func is_self_view_hidden() -> bool:
+	return _self_view_hidden
 
 
 func get_body_forward_world() -> Vector3:

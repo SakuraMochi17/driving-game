@@ -75,6 +75,9 @@ func _ready() -> void:
 	# 車両を押さない・車両上面での意図しないプラットフォーム追従を防ぐ
 	collision_layer = 4
 	collision_mask = 3
+	# 自分の頭部だけを徒歩一人称カメラから隠す（NPC は同じモデルでも隠さない）
+	if _visuals != null:
+		_visuals.set_self_view_hidden(true)
 	platform_floor_layers = 0
 	up_direction = Vector3.UP
 	max_slides = 4
@@ -109,8 +112,7 @@ func _apply_specs_to_nodes() -> void:
 	if _fp_camera != null:
 		_fp_camera.fov = specs.first_person_fov
 		_fp_camera.near = 0.05
-		_fp_camera.set_cull_mask_value(1, true)
-		_fp_camera.set_cull_mask_value(2, false)
+		RenderLayers.configure_walk_first_person_camera(_fp_camera)
 
 	if _spring_arm != null:
 		_spring_arm.spring_length = specs.third_person_distance_m
@@ -122,8 +124,7 @@ func _apply_specs_to_nodes() -> void:
 	if _tp_camera != null:
 		_tp_camera.fov = specs.third_person_fov
 		_tp_camera.near = 0.10
-		_tp_camera.set_cull_mask_value(1, true)
-		_tp_camera.set_cull_mask_value(2, true)
+		RenderLayers.configure_full_camera(_tp_camera)
 
 
 func bind_input_mode_manager(manager: InputModeManager) -> void:
@@ -198,12 +199,8 @@ func get_visuals() -> PlayerVisuals:
 
 
 func _apply_camera_mode_settings() -> void:
-	if _fp_camera != null:
-		_fp_camera.set_cull_mask_value(1, true)
-		_fp_camera.set_cull_mask_value(2, false)
-	if _tp_camera != null:
-		_tp_camera.set_cull_mask_value(1, true)
-		_tp_camera.set_cull_mask_value(2, true)
+	RenderLayers.configure_walk_first_person_camera(_fp_camera)
+	RenderLayers.configure_full_camera(_tp_camera)
 
 	if _camera_mode == CameraViewMode.FIRST_PERSON:
 		if _tp_camera != null:

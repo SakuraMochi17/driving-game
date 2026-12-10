@@ -210,19 +210,20 @@ func run() -> void:
 	check(
 		player.get_camera_view_name() == "FirstPerson"
 		and fp_cam != null and fp_cam.current
-		and not fp_cam.get_cull_mask_value(2)
+		and not fp_cam.get_cull_mask_value(RenderLayers.LAYER_NUM_OWN_HEAD_HIDDEN)
+		and (player.get_visuals().get_head_layer_mask() & fp_cam.cull_mask) == 0
 		and is_equal_approx(player.get_look_yaw_rad(), yaw_before_cam)
 		and is_equal_approx(player.get_look_pitch_rad(), pitch_before_cam)
 		and player.global_position.distance_to(pos_before_cam) < 0.001,
-		"FirstPerson camera hides Layer 2 head and preserves look/position"
+		"FirstPerson camera hides own head (Layer 3) and preserves look/position"
 	)
 	player.toggle_camera_view_mode()
 	var tp_cam: Camera3D = player.get_active_camera()
 	check(
 		player.get_camera_view_name() == "ThirdPerson"
 		and tp_cam != null and tp_cam.current
-		and tp_cam.get_cull_mask_value(2),
-		"ThirdPerson camera shows Layer 2 head"
+		and (player.get_visuals().get_head_layer_mask() & tp_cam.cull_mask) != 0,
+		"ThirdPerson camera shows own head"
 	)
 
 	# マウス・右スティック視点と上下クランプ

@@ -100,8 +100,7 @@ func _bind_driver_camera() -> void:
 	_driver_camera = _target_vehicle.get_driver_camera() if _target_vehicle != null else null
 	_driver_camera_rig = _target_vehicle.get_driver_camera_rig() if _target_vehicle != null else null
 	if _driver_camera != null:
-		_driver_camera.set_cull_mask_value(1, true)
-		_driver_camera.set_cull_mask_value(2, false)
+		RenderLayers.configure_driver_camera(_driver_camera)
 		_driver_camera.fov = driver_fov
 		_driver_camera.near = driver_near
 	if _driver_camera_rig != null:
@@ -213,8 +212,7 @@ func get_active_camera() -> Camera3D:
 
 
 func _apply_mode_camera_settings() -> void:
-	set_cull_mask_value(1, true)
-	set_cull_mask_value(2, true)
+	RenderLayers.configure_full_camera(self)
 	fov = chase_fov
 	near = chase_near
 
@@ -225,8 +223,7 @@ func _apply_mode_camera_settings() -> void:
 		return
 
 	if _mode == CameraMode.DRIVER and _driver_camera != null:
-		_driver_camera.set_cull_mask_value(1, true)
-		_driver_camera.set_cull_mask_value(2, false)
+		RenderLayers.configure_driver_camera(_driver_camera)
 		_driver_camera.fov = driver_fov
 		_driver_camera.near = driver_near
 		current = false

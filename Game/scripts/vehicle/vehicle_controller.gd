@@ -151,6 +151,8 @@ func _ready() -> void:
 			chassis_specs.wheel_radius_m,
 			light_profile
 		)
+		# プレイヤーの車: 自車のガラスだけを運転席カメラから隠す（他車のガラスは常に描画）
+		_visuals.set_owner_view_hidden(true)
 	if _audio_controller != null:
 		_audio_controller.setup_audio(specs)
 

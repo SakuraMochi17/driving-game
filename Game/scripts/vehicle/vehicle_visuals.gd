@@ -5,10 +5,13 @@ extends Node3D
 ##
 ## 表示レイヤー運用:
 ##   Layer 1 (bit 1): 後方追従カメラ・運転席カメラ共通で描画（ボンネット、ピラー、屋根、簡易内装、車輪など）
-##   Layer 2 (bit 2): 後方追従カメラ専用（運転席カメラでは cull_mask で非表示にし前方視界を完全に確保）
+##   ガラスには「所有者の視点で隠す」印を付ける。既定は Layer 1（AI 車両のガラスは運転席からも見える）。
+##   プレイヤーの車だけが set_owner_view_hidden(true) で Layer 2（RenderLayers.OWN_CABIN_HIDDEN）へ移し、
+##   運転席カメラでは cull_mask で非表示にして前方視界を確保する（Phase 9-E 最終補修）
 
-const LAYER_COMMON: int = 1
-const LAYER_EXTERIOR_ONLY: int = 2
+const LAYER_COMMON: int = RenderLayers.COMMON
+## ガラスは印付きで COMMON に作る（所有者のみ set_owner_view_hidden で移す）
+const LAYER_GLASS: int = RenderLayers.COMMON
 
 # ダッシュボード・ステアリング配置定数（非貫通の幾何検証にも利用）
 const DASHBOARD_POS := Vector3(0.0, 0.90, 0.72)
@@ -34,6 +37,7 @@ var _headlight_spot_r: SpotLight3D
 var _steering_wheel_pivot: Node3D
 var _has_high_mount_stop_mesh: bool = false
 var _is_built: bool = false
+var _owner_view_hidden: bool = false
 var _raycast_wheel_entries: Array[Dictionary] = []
 ## Phase 9-E: 灯火ごとのマテリアル（故障灯火だけを消灯させる）とタイヤ外観
 var _lamp_mats: Dictionary = {}
@@ -272,10 +276,10 @@ func _build_body_meshes() -> void:
 	_add_box("RearHeader", Vector3(1.42, 0.14, 0.12), Vector3(0.0, 0.97, -1.16), body_paint, LAYER_COMMON)
 
 	# 半透明ガラス（後方追従視点で外観のガラス表現を維持しつつ、運転席視点では Layer 2 除外で完全クリア視界を保証）
-	_add_box("WindshieldFront", Vector3(1.34, 0.50, 0.03), Vector3(0.0, 1.21, 0.74), glass_mat, LAYER_EXTERIOR_ONLY)
-	_add_box("WindshieldRear", Vector3(1.30, 0.44, 0.03), Vector3(0.0, 1.24, -1.18), glass_mat, LAYER_EXTERIOR_ONLY)
-	_add_box("SideWindowL", Vector3(0.03, 0.46, 1.76), Vector3(0.72, 1.21, -0.20), glass_mat, LAYER_EXTERIOR_ONLY)
-	_add_box("SideWindowR", Vector3(0.03, 0.46, 1.76), Vector3(-0.72, 1.21, -0.20), glass_mat, LAYER_EXTERIOR_ONLY)
+	RenderLayers.mark_self_hidden(_add_box("WindshieldFront", Vector3(1.34, 0.50, 0.03), Vector3(0.0, 1.21, 0.74), glass_mat, LAYER_GLASS))
+	RenderLayers.mark_self_hidden(_add_box("WindshieldRear", Vector3(1.30, 0.44, 0.03), Vector3(0.0, 1.24, -1.18), glass_mat, LAYER_GLASS))
+	RenderLayers.mark_self_hidden(_add_box("SideWindowL", Vector3(0.03, 0.46, 1.76), Vector3(0.72, 1.21, -0.20), glass_mat, LAYER_GLASS))
+	RenderLayers.mark_self_hidden(_add_box("SideWindowR", Vector3(0.03, 0.46, 1.76), Vector3(-0.72, 1.21, -0.20), glass_mat, LAYER_GLASS))
 
 	# 前後バンパー
 	_add_box("FrontBumper", Vector3(1.70, 0.24, 0.18), Vector3(0.0, 0.38, 1.96), trim_mat, LAYER_COMMON)
@@ -489,11 +493,21 @@ func _add_headlight_spot(node_name: String, pos: Vector3) -> SpotLight3D:
 	return spot
 
 
-func _add_box(node_name: String, box_size: Vector3, pos: Vector3, mat: Material, layer_mask: int = LAYER_COMMON) -> void:
-	_add_box_to(self, node_name, box_size, pos, mat, layer_mask)
+## プレイヤーの車だけが true にする（自車のガラスを運転席カメラから隠す）。AI 車両は false のまま
+func set_owner_view_hidden(enabled: bool) -> void:
+	_owner_view_hidden = enabled
+	RenderLayers.apply_self_hidden(self, enabled, RenderLayers.OWN_CABIN_HIDDEN)
 
 
-func _add_box_to(parent_node: Node3D, node_name: String, box_size: Vector3, pos: Vector3, mat: Material, layer_mask: int = LAYER_COMMON) -> void:
+func is_owner_view_hidden() -> bool:
+	return _owner_view_hidden
+
+
+func _add_box(node_name: String, box_size: Vector3, pos: Vector3, mat: Material, layer_mask: int = LAYER_COMMON) -> MeshInstance3D:
+	return _add_box_to(self, node_name, box_size, pos, mat, layer_mask)
+
+
+func _add_box_to(parent_node: Node3D, node_name: String, box_size: Vector3, pos: Vector3, mat: Material, layer_mask: int = LAYER_COMMON) -> MeshInstance3D:
 	var mesh_inst := MeshInstance3D.new()
 	mesh_inst.name = node_name
 	var box := BoxMesh.new()
@@ -503,6 +517,7 @@ func _add_box_to(parent_node: Node3D, node_name: String, box_size: Vector3, pos:
 	mesh_inst.material_override = mat
 	mesh_inst.layers = layer_mask
 	parent_node.add_child(mesh_inst)
+	return mesh_inst
 
 
 # ---------------------------------------------------------------- Phase 9-E
