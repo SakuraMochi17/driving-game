@@ -1093,11 +1093,18 @@ func reset_vehicle() -> void:
 	var plan: Dictionary = RoadRecoveryPlanner.plan(
 		_world_builder, global_position, get_forward_direction(),
 		_has_safe_road_checkpoint, _last_safe_road_transform, _spawn_transform,
-		_build_lane_aligned_transform, _compute_safe_recovery_transform, _is_recovery_transform_clear)
+		_build_lane_aligned_transform, _compute_safe_recovery_transform, _is_recovery_transform_clear,
+		_recovery_traffic_reason)
 	var recovery_xform: Transform3D = plan["xform"]
 	var reason_key: String = str(plan["reason_key"])
 	var fallback_msg: String = str(plan["message"])
 	_last_reset_plan = plan
+	# 安全な復帰地点がなければテレポートしない（位置・シフト・PB・燃料・損傷などは一切変えず、理由だけ通知）
+	_last_reset_applied = bool(plan.get("ok", true))
+	if not _last_reset_applied:
+		_last_reset_reason_key = reason_key
+		_set_feedback_message(fallback_msg, 2.8, reason_key)
+		return
 	_last_reset_from_pos = global_position
 
 	engine_force = 0.0
@@ -1176,6 +1183,21 @@ func _verify_post_teleport_on_road(expected_origin: Vector3) -> bool:
 	return true
 
 
+var _last_reset_applied: bool = false
+
+
+func was_last_reset_applied() -> bool:
+	return _last_reset_applied
+
+
+## 交通の安全検査（RoadRecoveryPlanner 共通）。AI 車両・駐車車両・事故車・歩行者の占有と接近を見る
+func _recovery_traffic_reason(xform: Transform3D) -> String:
+	if not is_inside_tree() or get_world_3d() == null:
+		return ""
+	var ex: Array[RID] = [get_rid()]
+	return RoadRecoveryPlanner.traffic_block_reason(get_world_3d().direct_space_state, xform, ex, get_tree().get_nodes_in_group(RoadRecoveryPlanner.HAZARD_GROUP))
+
+
 func _is_recovery_transform_clear(xform: Transform3D) -> bool:
 	if not is_inside_tree() or get_world_3d() == null:
 		return true
@@ -1232,6 +1254,8 @@ func _compute_safe_recovery_transform(base_xform: Transform3D) -> Transform3D:
 					Vector3(sx, ray_bottom_y, sz)
 				)
 				query.exclude = [get_rid()]
+				# 接地は静的な地面（レイヤー 1）だけで測る。AI 車両・歩行者の屋根や頭を地面と誤認しない（Phase 9-E 最終補修）
+				query.collision_mask = 1
 				var hit: Dictionary = space_state.intersect_ray(query)
 				if not hit.is_empty():
 					var hy: float = (hit["position"] as Vector3).y

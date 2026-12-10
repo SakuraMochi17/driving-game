@@ -54,6 +54,7 @@ func configure(p_id: String, p_net: PedestrianNetwork, p_signals: TrafficSignalP
 	speed_factor = rng.randf_range(0.85, 1.15)
 	collision_layer = LAYER_PEDESTRIAN
 	collision_mask = 1 | 2 | 4 | LAYER_PEDESTRIAN
+	add_to_group(RoadRecoveryPlanner.HAZARD_GROUP)
 	floor_snap_length = 0.3
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()

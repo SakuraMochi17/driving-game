@@ -62,6 +62,8 @@ func configure(p_id: String, color: Color, profile: VehicleLightProfile, p_parke
 	mass = p_mass
 	collision_layer = LAYER_AI_VEHICLE
 	collision_mask = 1 | LAYER_AI_VEHICLE
+	# 道路復帰（R）の交通安全検査の対象（走行・駐車・事故車すべて）
+	add_to_group(RoadRecoveryPlanner.HAZARD_GROUP)
 	axis_lock_angular_x = true
 	axis_lock_angular_z = true
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM

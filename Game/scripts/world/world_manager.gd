@@ -635,11 +635,14 @@ func reset_player_vehicle() -> void:
 	if hud != null and hud.is_refuel_menu_visible():
 		hud.set_refuel_menu_visible(false)
 	# Phase 9-E: R は事故として判定しない。HP・車両損傷・パンク・灯火故障は変更しない
-	if _damage_traffic != null:
-		_damage_traffic.on_player_vehicle_reset()
+	# 最終補修: 安全な復帰地点がなくテレポートしなかった場合は事故判定も止めない（理由は車両側が通知）
+	var applied: bool = false
 	if vehicle != null:
 		vehicle.reset_vehicle()
-	if follow_camera != null:
+		applied = vehicle.was_last_reset_applied()
+	if applied and _damage_traffic != null:
+		_damage_traffic.on_player_vehicle_reset()
+	if applied and follow_camera != null:
 		follow_camera.snap_to_target()
 	_sync_vehicle_input_block()
 

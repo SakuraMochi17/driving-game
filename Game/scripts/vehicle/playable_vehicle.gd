@@ -218,6 +218,11 @@ func reset_vehicle() -> void:
 		_legacy.reset_vehicle()
 
 
+## 直前の道路復帰でテレポートしたか（安全な地点がなく拒否した場合 false）
+func was_last_reset_applied() -> bool:
+	return _integrated.was_last_reset_applied() if _integrated != null else _legacy.was_last_reset_applied()
+
+
 func set_external_input(throttle: float, foot_brake: float, steer: float, handbrake: Variant = null) -> void:
 	if _integrated != null:
 		_integrated.set_external_input(throttle, foot_brake, steer, handbrake)

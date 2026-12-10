@@ -339,3 +339,4 @@ SETTINGS_INPUT_PROMPT,操作案内,Button prompts
 SETTINGS_INPUT_AUTO,自動,Auto
 SETTINGS_INPUT_KEYBOARD,キーボード,Keyboard
 SETTINGS_INPUT_GAMEPAD,ゲームパッド,Gamepad
+FEEDBACK_ROAD_RECOVERY_NO_SAFE_SPOT,近くに安全な復帰地点がありません（車両・歩行者がいます）。少し待ってからもう一度復帰してください,"No safe recovery spot nearby (vehicles or pedestrians in the way). Wait a moment and try again."
