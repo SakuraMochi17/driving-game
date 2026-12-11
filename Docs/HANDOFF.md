@@ -1,19 +1,7 @@
-# Phase 9-F 実装記録・9-G 引き継ぎ（2026-12-11）
-
-Phase 9-F（生活・経済・施設・復旧・地図・配送、統一デバッグコンソール）を `feature/phase9-f-life-and-economy`（`fix/phase9-e-playtest-feedback` @ `38668fb` から分岐）に実装した。**ユーザー承認待ち・未 push・main/develop 未統合・タグなし。9-G は未開始。** 設計・暫定値は [LIFE_ECONOMY_SYSTEM.md](LIFE_ECONOMY_SYSTEM.md)、テスト結果と Windows チェックリストは PROTOTYPE_TEST.md 末尾「Phase 9-F」。
-
-## 9-G への引き継ぎ（9-F 分）
-- セーブ: 生活状態は v1 の `extensions.phase9f` に格納済み。schema v2 で正式化（室内位置・手持ち荷物・目的地）。
-- 室内・救急搬送処理中は手動セーブ不可（暫定）。開発用セーブ／ロードの制約を含め、9-G で整理する。
-- 配送の車両荷台は車両 ID 単位（現在は所有車 1 台）。
-
----
-（以下は 9-E 完了時点の記録。9-E の既知事項は引き続き有効）
-
 # Phase 9-F 実装完了記録・Phase 9-G 引き継ぎ（2026-12-11）
 
 Phase 9-F（生活・経済・施設・復旧・地図・配送・統一デバッグコンソール）の **実装・自動テスト・文書・ローカルコミットが完了**。Windows 実機確認は未実施（`PROTOTYPE_TEST.md` の 9-F 実機チェックリスト）。**ユーザー承認まで push・統合・9-G 開始はしない。**
-9-E までの記録は `38668fb` 以前の本ファイルと `PROTOTYPE_TEST.md` を参照。
+設計判断と暫定値の全体像は [LIFE_ECONOMY_SYSTEM.md](LIFE_ECONOMY_SYSTEM.md)。9-E までの記録は `38668fb` 以前の本ファイルと `PROTOTYPE_TEST.md` を参照。
 
 ## 1. ブランチ・状態
 - ブランチ: `feature/phase9-f-life-and-economy`（起点 `fix/phase9-e-playtest-feedback` @ `38668fb`、**未 push**、main / develop 未統合、タグなし）。
@@ -41,6 +29,7 @@ Phase 9-F（生活・経済・施設・復旧・地図・配送・統一デバ�
 - 経済は `balance_yen`（負可）と `pending_tx` を既存の `economy` セクションに保存。
 - **旧セーブ（`phase9f` なし）をロードすると生活状態・持ち物・積載・案件は初期状態へ戻る**（持ち物だけ残って所持金が戻る複製を防ぐため）。壊れた値は読み込み時に正規化する（未知の商品・負数・容量超過・NaN は破棄）。
 - 保存・ロード制約: **室内にいる間・救急搬送の実行中は手動セーブ不可**（`LifeCoordinator.can_save()`）。ロード時は室内状態を解除して運転席へ戻す（既存仕様）。
+- 配送の荷台は車両 ID 単位（現在は所有車 1 台）。複数台所有・車種追加は `life_balance.json` の `cargo.by_vehicle` と所有車両の登録で拡張する。
 - 9-G で未対応のまま残るもの: HP・車両損傷の保存（9-E からの持ち越し）、徒歩位置・車両位置の v2 化、`pending_tx` を使った中断復旧、v1→v2 移行。
 
 ## 4. 9-G 引き継ぎ（9-E からの継続 + 9-F で判明）
