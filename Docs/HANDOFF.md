@@ -1,47 +1,49 @@
-# Phase 9-E 完了記録・Phase 9-F 引き継ぎ（2026-12-11）
+# Phase 9-F 実装記録・9-G 引き継ぎ（2026-12-11）
 
-Phase 9-E（事故判定・人体／車両損傷・パンク・灯火損傷・交通 AI・歩行者・駐車車両）を **正式完了** とした。**Phase 9-F は未開始**。次の新規セッションで開始する（具体的な実装指示は別途）。
-これまでの詳細な引き継ぎ（9-D 完了記録・9-E 各段階）は `67a8fcc` 以前の本ファイルと `Docs/PROTOTYPE_TEST.md` を参照。
+Phase 9-F（生活・経済・施設・復旧・地図・配送、統一デバッグコンソール）を `feature/phase9-f-life-and-economy`（`fix/phase9-e-playtest-feedback` @ `38668fb` から分岐）に実装した。**ユーザー承認待ち・未 push・main/develop 未統合・タグなし。9-G は未開始。** 設計・暫定値は [LIFE_ECONOMY_SYSTEM.md](LIFE_ECONOMY_SYSTEM.md)、テスト結果と Windows チェックリストは PROTOTYPE_TEST.md 末尾「Phase 9-F」。
+
+## 9-G への引き継ぎ（9-F 分）
+- セーブ: 生活状態は v1 の `extensions.phase9f` に格納済み。schema v2 で正式化（室内位置・手持ち荷物・目的地）。
+- 室内・救急搬送処理中は手動セーブ不可（暫定）。開発用セーブ／ロードの制約を含め、9-G で整理する。
+- 配送の車両荷台は車両 ID 単位（現在は所有車 1 台）。
+
+---
+（以下は 9-E 完了時点の記録。9-E の既知事項は引き続き有効）
+
+# Phase 9-F 実装完了記録・Phase 9-G 引き継ぎ（2026-12-11）
+
+Phase 9-F（生活・経済・施設・復旧・地図・配送・統一デバッグコンソール）の **実装・自動テスト・文書・ローカルコミットが完了**。Windows 実機確認は未実施（`PROTOTYPE_TEST.md` の 9-F 実機チェックリスト）。**ユーザー承認まで push・統合・9-G 開始はしない。**
+9-E までの記録は `38668fb` 以前の本ファイルと `PROTOTYPE_TEST.md` を参照。
 
 ## 1. ブランチ・状態
-- 完了ブランチ: `fix/phase9-e-playtest-feedback`（origin へ push 済み）。系譜: `fix/phase9-d-playtest-feedback` @ `f4c0193` → `feature/phase9-e-damage-and-traffic` @ `f747f97` → 本ブランチ。
-- `main` / `develop` は未統合、タグなし。バージョン表記 `v0.0.9-dev`、セーブ `SAVE_SCHEMA_VERSION = 1`（変更なし）。
-- 9-F は本ブランチの先端から新しいブランチを作って開始する。
+- ブランチ: `feature/phase9-f-life-and-economy`（起点 `fix/phase9-e-playtest-feedback` @ `38668fb`、**未 push**、main / develop 未統合、タグなし）。
+- バージョン表記 `v0.0.9-dev`、`SAVE_SCHEMA_VERSION = 1`（変更なし）。
 
-## 2. 9-E の合格記録（PROTOTYPE_TEST.md 冒頭）
-| 段階 | コミット | Windows 実機 | 自動テスト（新旧物理） |
-| :--- | :--- | :--- | :--- |
-| 本体 | `f747f97` | 12/12 OK（FPS 標準 60 / 高交通量 59） | `p9e` 104/104 |
-| UI 補修 | `6605779` | 14/14 OK（昼夜 60 FPS） | `p9eui` 193/193 |
-| 最終補修 | `67a8fcc` | 6/6 OK | `p9efix` 52/52 |
-- 全回帰 `./Tools/run-headless-tests.sh all` はすべて PASS（最終コード時点）。
+## 2. 9-F で入ったもの（モジュール）
+| 領域 | 主なファイル（`Game/scripts/`） | 要点 |
+| :--- | :--- | :--- |
+| データ | `life/life_data.gd`, `resources/life/life_balance.json` | 商品・料金・消費量・案件・積載容量をすべて JSON（暫定値）。コードへ数値を直書きしない |
+| 生活状態 | `life/life_stats.gd`, `life/life_system.gd` | 満腹度・水分量・疲労度。時計の経過とスキップ理由別の活動（idle/walk/run/drive/rest/sleep）で変動。欠乏は HP 減少（**HP 30 を下回らない**）、疲労は歩行・走行・ジャンプ倍率のみ（居眠り・操舵介入なし） |
+| 持ち物・積載 | `life/item_inventory.gd`, `life/cargo_hold.gd` | 個人インベントリ（8 スロット / 10 kg）と車両積載（重量・容積、車両 ID 別）は完全に別。操作は原子的 |
+| 配送 | `life/delivery_job_system.gd` | 同時 1 案件・複数荷物・複数配送先。staged→cargo→carried→delivered。報酬は納品ごと 1 回（`delivery_<parcel_id>`） |
+| サービス | `life/facility_services.gd`, `life/service_quotes.gd` | 買い物・睡眠・治療・救急搬送・修理・レッカー・緊急給油・納品。見積り（純粋計算）と実行（決済・時間・回復）を分離 |
+| 室内 | `life/interior_manager.gd` | 施設ごとの簡易室内を世界の外（`x=3000` 起点、間隔 40 m）に生成。入口で入館、出口で退館。将来マップ拡張でも施設座標に依存しない |
+| 統合 | `life/life_coordinator.gd`, `life/life_actions.gd`, `life/life_view_models.gd`, `life/service_panel.gd` | WorldManager からは `setup()` と数個のフックのみ。UI は 1 つの共通パネル（カード・バー・リスト）をビューモデルで切替 |
+| 地図 | `map/map_service.gd`, `map/map_view.gd`, `map/map_panel.gd` | 既存の道路区間・施設・目的地・配送先から生成。ミニマップ（3 段ズーム・ノース／ヘディングアップ）と全体地図（ズーム・スクロール・目的地設定） |
+| 経済 | `systems/economy_system.gd` | `record_rescue_expense()`（許可種別のみ負債可）、`pending_tx`、負残高の保存・復元 |
+| 車両 | `vehicle/*controller*.gd`, `playable_vehicle.gd` | `service_relocate()`（搬送・レッカー用の安全な再配置。R とは別経路。損傷・燃料・走行距離は不変） |
+| 損傷 | `damage/vehicle_damage_state.gd` | `repair_part()`（部位別修理） |
+| デバッグ | `debug/debug_console*.gd` | 統一コンソール（F5）。F3/F4/F6〜F12 とアクション `hud_debug_toggle` は廃止 |
 
-## 3. 9-F の設計候補（実装指示は別途）
-- 病院での治療
-- HOME・宿泊施設での休息
-- HP0 時の救急搬送
-- 車両の搬送・修理
-- 緊急給油
-- 救済目的の負債
-- 配送バイト
-- ミニマップ・全体地図
-- 施設マーカー・目的地表示
+## 3. 9-G へ渡す永続化の準備（9-F では最低限）
+- セーブスキーマは v1 のまま。9-F の状態は **`extensions.phase9f`**（`LifeCoordinator.export_save_ext()` / `restore_save_ext()`）へ保存する暫定対応:
+  `life_stats` / `inventory` / `cargo` / `jobs`（案件・荷物状態・支払い済み ID・連番） / `services`（日次配給・取引連番） / `map`（目的地・向き・ズーム） / `interior`。
+- 経済は `balance_yen`（負可）と `pending_tx` を既存の `economy` セクションに保存。
+- **旧セーブ（`phase9f` なし）をロードすると生活状態・持ち物・積載・案件は初期状態へ戻る**（持ち物だけ残って所持金が戻る複製を防ぐため）。壊れた値は読み込み時に正規化する（未知の商品・負数・容量超過・NaN は破棄）。
+- 保存・ロード制約: **室内にいる間・救急搬送の実行中は手動セーブ不可**（`LifeCoordinator.can_save()`）。ロード時は室内状態を解除して運転席へ戻す（既存仕様）。
+- 9-G で未対応のまま残るもの: HP・車両損傷の保存（9-E からの持ち越し）、徒歩位置・車両位置の v2 化、`pending_tx` を使った中断復旧、v1→v2 移行。
 
-設計の下書きは `RECOVERY_SYSTEM.md`（治療・休息・搬送・修理・経済・配送）と `DEVELOPMENT_ROADMAP.md` の 9-F 行、地図は同 §12・`TRAFFIC_SYSTEM.md` §11 を参照する。
-
-## 4. 9-F の接続箇所
-- **人体**: `PlayerHealthSystem`（`DamageTrafficCoordinator.health`）。HP0 の情報は `DamageTrafficCoordinator.get_phase9f_snapshot()`。`dt.debug_heal_player()` は開発用で、本番の治療には使わない。
-- **車両損傷**: `VehicleDamageController`（`dt.owned_damage`）。修理の入口は `repair_all(reason)`。総合状態の表示は `VehicleConditionSummary`（DAMAGE_SYSTEM.md §6）。
-- **施設・HOME**: `FacilityRegistry.get_by_type("hospital" / "repair_shop" / ...)`、`HomeService.get_player_spawn()` / `get_vehicle_park()` / `validate_park_transform()`。施設の座標はコードに直接書かない。
-- **車両のテレポート（搬送）**: `RoadRecoveryPlanner` と既存の安全テレポートを使う。移動先は必ず `RoadRecoveryPlanner.traffic_block_reason()` で、交通（AI 車両・駐車車両・事故車・歩行者）の占有と接近を確認する。テレポートしたときだけ `AccidentManager.suppress_vehicle()` で短く抑止する（長時間の無効化はしない）。
-- **経済**: `EconomySystem`。負残高と `pending_tx`（二重適用の防止）は未実装（RECOVERY_SYSTEM.md §4）。
-- **UI・入力**
-  - 新しいパネルはモーダル UI として `InputModeManager` に登録する（F5 パネルと同じ方式）。
-  - 操作案内は `InputPromptRow` / `InputPromptDb` を使い、デバイスごとに出し分ける。
-  - 条件が足りないことは、プレイヤーが操作したときだけ通知する（PLAYER_SYSTEM.md §6.1）。
-- **描画レイヤー**: 用途は `RenderLayers` と TECHNICAL_DESIGN.md 末尾。新しいモデルで自分を隠したい部品には `mark_self_hidden()` で印を付ける。
-
-## 5. 9-G へ引き継ぐ既知事項
+## 4. 9-G 引き継ぎ（9-E からの継続 + 9-F で判明）
 - `AccidentDetector._emit_window()`: 衝突判定の途中で相手車両が解放されると「freed object」のスクリプトエラーが出る（動作は継続）。
 - HP・車両損傷のセーブ（永続化）。スキーマ v2 で対応する。
 - 高速操舵の改善（40〜100 km/h の比較）。
@@ -54,7 +56,7 @@ Phase 9-E（事故判定・人体／車両損傷・パンク・灯火損傷・�
   - Linux ヘッドレス終了時に `AudioStreamGeneratorPlayback` のリーク警告が 1 件出る（既知）。
 
 ## 6. テスト・運用メモ
-- スイート: `./Tools/run-headless-tests.sh all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d|p9e|p9eui|p9efix`。9-x 系のスイートは新旧物理の両方で実行する。
+- スイート: `./Tools/run-headless-tests.sh all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d|p9e|p9eui|p9efix|p9f`。9-x 系のスイートは新旧物理の両方で実行する。
 - 新しい `class_name` を追加したら、先に `--import` でクラスキャッシュを更新する（ランナーは自動で行う）。
 - ヘッドレスでは実描画を確認できない。表示は Control の実矩形や `layers` / `cull_mask` の整合で検証し、実描画は Windows 実機で確認する。
 - コミットメッセージは日本語で書く。
