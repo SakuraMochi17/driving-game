@@ -321,3 +321,11 @@ WorldManager (PROCESS_MODE_ALWAYS — 全体統括・モード遷移・セーブ
 - カメラの描画マスクは `RenderLayers.configure_driver_camera()` / `configure_walk_first_person_camera()` / `configure_full_camera()` だけで設定する（`FollowCamera` と `PlayerController`）。
 - 旧仕様（〜`6605779`）では、`PlayerVisuals` の頭部と全車両のガラスを常にレイヤー 2 に置いていた。そのため運転席カメラで NPC の頭部と他車のガラスが消えていた。
 - コリジョンレイヤー（物理）は別物で、変更していない。道路復帰の交通安全検査は、物理レイヤー 2（車両）・5（歩行者）を見る（R は運転中だけなので徒歩プレイヤーは対象外）（RECOVERY_SYSTEM.md 末尾）。
+
+
+## Phase 9-F 追加モジュールと責務分離（2026-12-11）
+- `LifeCoordinator`（`scripts/life/`）が生活・持ち物・積載・配送・施設サービス・室内・地図 UI を束ね、`WorldManager` は `setup()` と少数のフック（入退館・インタラクション・モーダル判定・セーブ）だけを持つ。決済・時間経過・状態変更は `FacilityServices`、見積りは `ServiceQuotes`（純粋計算）、画面の中身は `LifeViewModels`。
+- モーダル UI は `InputModeManager` の MODAL_UI に登録（買い物・持ち物・地図・デバッグ）。操作案内は `InputPromptRow`、通知は「操作したときだけ」の原則を踏襲。
+- データ駆動: 商品・料金・消費量・案件・積載・地図倍率は `resources/life/life_balance.json`。
+- デバッグ機能は `scripts/debug/` と各システムの `register_debug()` に限定し、`DebugConsole.is_enabled()` で一括無効化できる。
+- 描画レイヤー: 室内は世界の外に置いた別空間（`RenderLayers` の既存レイヤーを使用、追加なし）。
