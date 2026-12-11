@@ -74,7 +74,7 @@ HUD_DEVICE_GAMEPAD,ゲームパッド,Gamepad
 HUD_DEV_FUEL_RATE,[開発 燃料倍率 x%d],[DEV Fuel x%d]
 HUD_DEV_TIME_SCALE,[開発 時間倍率 x%d],[DEV Time x%d]
 HELP_TITLE,操作方法,Controls
-HELP_LINE_DEV,  開発: F6(5L) F7(燃料倍率) F8(0L) F9(+10L) F10(所持金) F11(時刻) F12(時間倍率),  Dev: F6(5L) F7(FuelRate) F8(0L) F9(+10L) F10(Money) F11(Time) F12(TimeScale)
+HELP_LINE_DEV,  開発: F5 デバッグコンソール,  Dev: F5 Debug console
 HELP_FOOT_TITLE,操作方法 [徒歩],Controls [On foot]
 STATION_NAME_CENTRAL,カゼ中央ガソリンスタンド,Kaze Central Gas Station
 FUEL_TYPE_GASOLINE,レギュラーガソリン,Gasoline
@@ -147,8 +147,8 @@ DEV_NOTICE_MONEY_LOW,[開発] 所持金を ¥500 に設定しました,[DEV] Bal
 DEV_NOTICE_TIME_HOURS,[開発] 時刻を +2時間 進めました (%s),[DEV] Advanced time +2h (%s)
 DEV_NOTICE_TIME_DAY,[開発] 日付を +1日 進めました (%d年 %d月%d日),[DEV] Advanced date +1 day (Y%d M%d D%d)
 DEV_NOTICE_TIME_SCALE,[開発] 時間倍率を x%d に設定しました,[DEV] Time scale set to x%d
-DEV_NOTICE_DEBUG_HUD_ON,[開発] 詳細 HUD を表示しました (F3),[DEV] Debug HUD shown (F3)
-DEV_NOTICE_DEBUG_HUD_OFF,[開発] 詳細 HUD を非表示にしました (F3),[DEV] Debug HUD hidden (F3)
+DEV_NOTICE_DEBUG_HUD_ON,[開発] 詳細 HUD を表示しました (F5 コンソール),[DEV] Debug HUD shown (F5 console)
+DEV_NOTICE_DEBUG_HUD_OFF,[開発] 詳細 HUD を非表示にしました (F5 コンソール),[DEV] Debug HUD hidden (F5 console)
 HUD_PARKING_BRAKE_ON,パーキングブレーキ: ON,PARKING BRAKE: ON
 HUD_PARKING_BRAKE_OFF,パーキングブレーキ: OFF,PARKING BRAKE: OFF
 HUD_BLINKER_OFF,ウインカー: OFF,Turn Signal: OFF
@@ -167,11 +167,11 @@ FEEDBACK_ROAD_RECOVERY_FAILED,道路への復帰を検証できませんでし�
 HUD_TRUE,TRUE,TRUE
 HUD_FALSE,FALSE,FALSE
 HUD_NONE,なし,None
-HUD_ROAD_DEBUG_LINE1,"道路判定: %s | 座標: (%.1f, %.1f, %.1f) | 可視化(F4): %s","OnRoad: %s | Pos: (%.1f, %.1f, %.1f) | Overlay(F4): %s"
+HUD_ROAD_DEBUG_LINE1,"道路判定: %s | 座標: (%.1f, %.1f, %.1f) | 可視化: %s","OnRoad: %s | Pos: (%.1f, %.1f, %.1f) | Overlay: %s"
 HUD_ROAD_DEBUG_LINE2,"安全地点: %s | 道路方向: (%.2f, %.2f)","SafePt: %s | RoadFwd: (%.2f, %.2f)"
 HUD_ROAD_DEBUG_LINE3,"前回復帰: %s [%s] (%s)","LastReset: %s [%s] (%s)"
-DEV_NOTICE_ROAD_OVERLAY_ON,[開発] 道路判定範囲の可視化を表示しました (F4),[DEV] Road debug overlay shown (F4)
-DEV_NOTICE_ROAD_OVERLAY_OFF,[開発] 道路判定範囲の可視化を非表示にしました (F4),[DEV] Road debug overlay hidden (F4)
+DEV_NOTICE_ROAD_OVERLAY_ON,[開発] 道路判定範囲の可視化を表示しました (F5 コンソール),[DEV] Road debug overlay shown (F5 console)
+DEV_NOTICE_ROAD_OVERLAY_OFF,[開発] 道路判定範囲の可視化を非表示にしました (F5 コンソール),[DEV] Road debug overlay hidden (F5 console)
 HUD_PROMPT_BOARD,乗車,Board
 HUD_PROMPT_EXIT_READY,降車（パーキングブレーキ自動作動）,Exit (auto parking brake)
 FEEDBACK_EXIT_OK_PB,降車しました（パーキングブレーキ作動）,Exited vehicle (Parking Brake engaged)
@@ -340,3 +340,43 @@ SETTINGS_INPUT_AUTO,自動,Auto
 SETTINGS_INPUT_KEYBOARD,キーボード,Keyboard
 SETTINGS_INPUT_GAMEPAD,ゲームパッド,Gamepad
 FEEDBACK_ROAD_RECOVERY_NO_SAFE_SPOT,近くに安全な復帰地点がありません（車両・歩行者がいます）。少し待ってからもう一度復帰してください,"No safe recovery spot nearby (vehicles or pedestrians in the way). Wait a moment and try again."
+DBG_CAT_VEHICLE,車両,Vehicle
+DBG_CAT_PLAYER,人体,Player
+DBG_CAT_LIFE,生活,Life
+DBG_CAT_TIME_ECON,時間・経済,Time / Money
+DBG_CAT_TRAFFIC,交通,Traffic
+DBG_CAT_VISUAL,可視化,Visual
+DBG_CAT_FACILITY,施設・配送,Facility / Delivery
+DBG_HINT_F5,F5：デバッグコンソール開閉,F5: toggle debug console
+DBG_DEV_ONLY,開発者専用,Developer only
+DBG_SEC_FUEL,燃料,Fuel
+DBG_FUEL_LEVEL,燃料残量,Fuel level
+DBG_FUEL_EMPTY,燃料切れ (0 L),Empty (0 L)
+DBG_FUEL_5L,残り 5 L,Set 5 L
+DBG_FUEL_PLUS10,+10 L,+10 L
+DBG_FUEL_FULL,満タン,Full tank
+DBG_FUEL_RATE,燃料消費 x%d,Fuel rate x%d
+DBG_SEC_VEHICLE_DAMAGE,車両損傷,Vehicle damage
+DBG_VEHICLE_CONDITION,車両総合状態,Vehicle condition
+DBG_VEHICLE_UNDRIVABLE,走行不能にする,Make undrivable
+DBG_SEC_HP,人体,Player body
+DBG_HP,HP,HP
+DBG_INJURY_STAGE,負傷段階,Injury stage
+DBG_SEC_TIME,時間,Time
+DBG_NOW,現在時刻,Now
+DBG_TIME_PLUS2H,+2 時間,+2 hours
+DBG_TIME_PLUS1D,+1 日,+1 day
+DBG_TIME_SCALE,時間倍率 x%d,Time scale x%d
+DBG_PAUSE_GAME,ゲーム一時停止,Pause game
+DBG_SEC_ECONOMY,経済,Economy
+DBG_BALANCE,所持金,Balance
+DBG_MONEY_PLUS,所持金 +10,000,Money +10,000
+DBG_MONEY_LOW,所持金 500 円,Money to 500
+DBG_MONEY_DEBT,負債 -5,000 円にする,Set debt -5,000
+DBG_TRAFFIC_VEHICLES,走行車両数,Moving vehicles
+DBG_TRAFFIC_PEDS,歩行者数,Pedestrians
+DBG_VIS_DETAIL_HUD,詳細デバッグ HUD,Detail debug HUD
+DBG_VIS_ROAD,道路判定範囲,Road surface overlay
+DBG_VIS_LANES,AI 走行レーン・NPC 歩行経路,AI lanes / NPC paths
+DBG_SEC_TELEPORT,施設へ移動（開発用）,Teleport to facility
+DBG_GOTO,→ %s,→ %s

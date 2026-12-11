@@ -1945,9 +1945,9 @@ func _run_all_tests() -> void:
 		and _has_joy_button_binding("game_pause", JOY_BUTTON_START)
 		and _has_key_binding("headlight_toggle", KEY_L)
 		and _has_joy_button_binding("headlight_toggle", JOY_BUTTON_DPAD_UP)
-		and _has_key_binding("hud_debug_toggle", KEY_F3)
+		and not InputMap.has_action("hud_debug_toggle")
 	)
-	_assert(bindings_ok, "All 16 Xbox-baseline gamepad & keyboard InputMap bindings (including L/D-Pad Up & F3) are configured", "all_16=%s" % str(bindings_ok))
+	_assert(bindings_ok, "All 16 Xbox-baseline gamepad & keyboard InputMap bindings (including L/D-Pad Up; F3 debug key removed) are configured", "all_16=%s" % str(bindings_ok))
 
 	var inp_handler: VehicleInputHandler = vehicle.get_input_handler()
 	var dz_trig_below: float = inp_handler.apply_trigger_deadzone(0.05)
@@ -2701,7 +2701,7 @@ func _run_all_tests() -> void:
 	await process_frame
 	await process_frame
 	var f3_road_text: String = hud.get_displayed_road_debug_text()
-	var f3_road_ok: bool = hud.is_debug_hud_visible() and f3_road_text != "" and f3_road_text.contains("F4")
+	var f3_road_ok: bool = hud.is_debug_hud_visible() and f3_road_text != "" and not f3_road_text.contains("F4")
 	world.toggle_debug_hud()
 	var f3_back_hidden: bool = not hud.is_debug_hud_visible()
 	_assert(

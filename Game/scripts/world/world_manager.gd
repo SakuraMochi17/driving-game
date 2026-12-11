@@ -42,6 +42,7 @@ var _interaction_scanner: InteractionScanner
 var _interact_requires_release: bool = false
 ## Phase 9-E: 事故・損傷・交通 AI の統合ノード
 var _damage_traffic: DamageTrafficCoordinator
+var _debug_console: DebugConsole
 
 var _dev_multiplier_index: int = 0
 var _dev_time_scale_index: int = 0
@@ -165,8 +166,41 @@ func _setup_damage_and_traffic() -> void:
 	_damage_traffic = DamageTrafficCoordinator.new()
 	add_child(_damage_traffic)
 	_damage_traffic.setup(self, vehicle, player, _game_clock, _day_night_controller, world_builder, _facility_registry, hud)
-	if _damage_traffic.hud_overlay != null:
-		_damage_traffic.hud_overlay.debug_panel_toggled.connect(_on_debug_panel_toggled)
+	_setup_debug_console()
+
+
+## 統一デバッグコンソール（F5）。正式配布ビルドでは DebugConsole.is_enabled() が false になり生成しない。
+func _setup_debug_console() -> void:
+	if not DebugConsole.is_enabled() or _damage_traffic == null or _damage_traffic.hud_overlay == null:
+		return
+	_debug_console = DebugConsole.new()
+	add_child(_debug_console)
+	_debug_console.setup(self, _damage_traffic.hud_overlay)
+	_damage_traffic.hud_overlay.console = _debug_console
+	DebugConsoleItems.register_core(_debug_console, self)
+	_debug_console.open_changed.connect(_on_debug_panel_toggled)
+	_debug_console.capture_changed.connect(func(_c: bool) -> void: _sync_vehicle_input_block())
+
+
+func get_debug_console() -> DebugConsole:
+	return _debug_console
+
+
+## デバッグ用: 徒歩ならプレイヤーを、運転中なら車両を施設の駐車枠へ移す（通常プレイの移動手段ではない）
+func debug_teleport_to_facility(facility_id: String) -> bool:
+	var def: FacilityDefinition = _facility_registry.get_by_id(facility_id) if _facility_registry != null else null
+	if def == null:
+		return false
+	if is_on_foot() and player != null:
+		player.global_position = def.player_spawn_position + Vector3(0.0, 0.1, 0.0)
+		player.velocity = Vector3.ZERO
+		return true
+	if vehicle != null and def.has_vehicle_parking:
+		var res: Dictionary = vehicle.service_relocate(def.get_vehicle_park_transform(), false)
+		if bool(res.get("ok", false)) and follow_camera != null:
+			follow_camera.snap_to_target()
+		return bool(res.get("ok", false))
+	return false
 
 
 ## F5 デバッグパネルはモーダル UI として扱う（カーソル表示・見回し / 運転 / 徒歩入力の停止）。
@@ -183,8 +217,9 @@ func _on_debug_panel_toggled(visible_state: bool) -> void:
 		_interact_requires_release = true
 
 
+## デバッグコンソールがゲーム入力を止めているか（独立ウィンドウではデバッグ側にフォーカスがある間だけ true）
 func is_debug_panel_open() -> bool:
-	return _damage_traffic != null and _damage_traffic.hud_overlay != null and _damage_traffic.hud_overlay.is_debug_panel_visible()
+	return _debug_console != null and _debug_console.is_input_capturing()
 
 
 ## 他のメニュー（ポーズ・設定・給油・施設情報）表示中は F5 パネルを開かない
@@ -477,11 +512,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		return
 
-	if event.is_action_pressed("hud_debug_toggle", false):
-		toggle_debug_hud()
-		get_viewport().set_input_as_handled()
-		return
-
 	var station_active: FuelStation = get_fuel_station()
 	if station_active != null and station_active.is_refueling() and (event.is_action_pressed("ui_cancel_action", false) or event.is_action_pressed("ui_cancel", false)):
 		handle_cancel_action()
@@ -520,39 +550,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
-	# 開発用テストキー（通常プレイで押さない限り影響しない）
-	if event is InputEventKey:
-		var key_ev := event as InputEventKey
-		if key_ev.pressed and not key_ev.echo:
-			var kc: Key = key_ev.keycode if key_ev.keycode != KEY_NONE else key_ev.physical_keycode
-			match kc:
-				KEY_F4:
-					toggle_road_debug_overlay()
-				KEY_F6:
-					dev_set_low_fuel()
-				KEY_F7:
-					dev_cycle_fuel_multiplier()
-				KEY_F8:
-					dev_set_fuel_empty()
-				KEY_F9:
-					dev_emergency_refill()
-				KEY_F10:
-					if key_ev.shift_pressed:
-						dev_set_low_money()
-					else:
-						dev_add_money()
-				KEY_F11:
-					if key_ev.shift_pressed:
-						dev_advance_time_day()
-					else:
-						dev_advance_time_hours()
-				KEY_F12:
-					dev_cycle_time_scale()
-
 
 func toggle_pause() -> void:
 	var next_paused: bool = not get_tree().paused
 	get_tree().paused = next_paused
+	if _debug_console != null:
+		_debug_console.notify_external_pause_changed()
 	if hud != null:
 		hud.set_pause_visible(next_paused)
 	_sync_vehicle_input_block()
@@ -778,7 +781,7 @@ func _on_settings_updated(settings: Dictionary) -> void:
 
 
 ## -----------------------------------------------------------------------------
-## 開発用テスト操作（F6〜F12）
+## 開発用テスト操作（デバッグコンソール F5 から呼ぶ。専用ファンクションキーは廃止）
 ## -----------------------------------------------------------------------------
 
 func dev_set_low_fuel() -> void:

@@ -23,6 +23,8 @@ var vitals_panel: PanelContainer
 var hp_bar: ProgressBar
 var hp_value_label: Label
 var hp_title_label: Label
+## 生活ゲージ（[title, value, bar] × 3: 満腹・水分・疲労）
+var life_rows: Array = []
 var vehicle_box: VBoxContainer
 var vehicle_bar: ProgressBar
 var vehicle_value_label: Label
@@ -74,6 +76,12 @@ func _build_vitals_panel() -> void:
 	hp_title_label = hp_row[0]
 	hp_value_label = hp_row[1]
 	hp_bar = hp_row[2]
+	# Phase 9-F: 生活ステータス（満腹・水分・疲労）。HP ゲージの直下。
+	var life_keys: Array[String] = ["HUD_LIFE_SATIETY", "HUD_LIFE_HYDRATION", "HUD_LIFE_FATIGUE"]
+	for k in life_keys:
+		var lr: Array = _gauge_rows(vb, k)
+		(lr[2] as ProgressBar).custom_minimum_size = Vector2(0, 7)
+		life_rows.append(lr)
 	vehicle_box = VBoxContainer.new()
 	vehicle_box.add_theme_constant_override("separation", 2)
 	vb.add_child(vehicle_box)
@@ -96,6 +104,20 @@ func _build_vitals_panel() -> void:
 	else:
 		add_child(vitals_panel)
 	refresh_vitals()
+
+
+## 生活ステータスの表示更新。満腹・水分は低いほど警告色、疲労は高いほど警告色
+func set_life_values(satiety: float, hydration: float, fatigue: float) -> void:
+	if life_rows.size() < 3:
+		return
+	var vals: Array[float] = [satiety, hydration, fatigue]
+	for i in range(3):
+		var row: Array = life_rows[i]
+		var v: float = vals[i]
+		(row[2] as ProgressBar).value = v
+		(row[1] as Label).text = "%d%%" % int(round(v))
+		var lvl: int = LifeStats.level_for(v if i < 2 else 100.0 - v)
+		_set_bar_color(row[2] as ProgressBar, [Color(0.4, 0.78, 0.52), Color(0.93, 0.72, 0.25), Color(0.9, 0.3, 0.27)][lvl])
 
 
 func _gauge_rows(parent: Container, title_key: String) -> Array:
@@ -186,10 +208,15 @@ func get_vitals_snapshot() -> Dictionary:
 	}
 
 
+## F5 デバッグパネルの「ゲーム内ホスト」。中身（DebugConsoleView）と開閉は DebugConsole が持つ。
+## 独立ウィンドウが使えない環境（ヘッドレス等）ではここへ表示される。
+var console: DebugConsole
+
+
 func _build_debug_panel() -> void:
 	debug_panel = PanelContainer.new()
 	debug_panel.name = "DamageTrafficDebugPanel"
-	# 画面中央（状態ゲージ・操作案内・メーターと重ならない）
+	# 画面中央（状態ゲージ・操作案内・メーターと重ならない）。中身の見た目は DebugConsoleView が持つ
 	debug_panel.anchor_left = 0.5
 	debug_panel.anchor_right = 0.5
 	debug_panel.anchor_top = 0.5
@@ -198,111 +225,24 @@ func _build_debug_panel() -> void:
 	debug_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
 	debug_panel.visible = false
 	debug_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	var empty := StyleBoxEmpty.new()
+	debug_panel.add_theme_stylebox_override("panel", empty)
 	add_child(debug_panel)
-	_debug_buttons = VBoxContainer.new()
-	debug_panel.add_child(_debug_buttons)
-	var title := Label.new()
-	title.text = tr("DEBUG_DT_TITLE")
-	_debug_buttons.add_child(title)
-	var close_hint := InputPromptRow.new(["ui_cancel_action"] as Array[String], "PROMPT_CLOSE", 18.0, 12)
-	close_hint.name = "CloseHint"
-	_debug_buttons.add_child(close_hint)
-	_add_button("DEBUG_DT_AI_TOGGLE", func(): coordinator.debug_toggle_ai())
-	_add_button("DEBUG_DT_TRAFFIC_CYCLE", _cycle_traffic)
-	_add_button("DEBUG_DT_HP_MINUS", func(): coordinator.debug_damage_player(20))
-	_add_button("DEBUG_DT_HP_SEVERE", func(): coordinator.health.debug_set_hp(20))
-	_add_button("DEBUG_DT_HP_ZERO", func(): coordinator.health.debug_set_hp(0))
-	_add_button("DEBUG_DT_HEAL", func(): coordinator.debug_heal_player())
-	_add_button("DEBUG_DT_PART_DAMAGE", _damage_next_part)
-	_add_button("DEBUG_DT_PUNCTURE", _puncture_next)
-	_add_button("DEBUG_DT_BREAK_LAMP", _break_next_lamp)
-	_add_button("DEBUG_DT_REPAIR", func(): coordinator.debug_repair_owned())
-	_add_button("DEBUG_DT_LANES", func(): coordinator.toggle_lane_overlay())
-	_add_button("DEBUG_DT_CLOSE", func(): set_debug_panel_visible(false))
 
 
-func _add_button(key: String, cb: Callable) -> void:
-	var b := Button.new()
-	b.text = tr(key)
-	b.focus_mode = Control.FOCUS_ALL
-	b.mouse_filter = Control.MOUSE_FILTER_STOP
-	b.pressed.connect(cb)
-	_debug_buttons.add_child(b)
-
-
-## 開閉は world 側へ通知し、InputModeManager のモーダル UI（カーソル表示・入力遮断）に入れる
+## 開閉は DebugConsole へ委譲（world 側へはコンソールの open_changed 経由でモーダル UI に入る）
 func set_debug_panel_visible(v: bool) -> void:
-	if debug_panel.visible == v:
-		return
-	debug_panel.visible = v
-	if v:
-		for c in _debug_buttons.get_children():
-			if c is Button:
-				(c as Button).grab_focus()
-				break
-	else:
-		var f: Control = get_viewport().gui_get_focus_owner() if get_viewport() != null else null
-		if f != null and debug_panel.is_ancestor_of(f):
-			f.release_focus()
-	debug_panel_toggled.emit(v)
+	if console != null:
+		console.set_open(v)
 
 
 func is_debug_panel_visible() -> bool:
-	return debug_panel != null and debug_panel.visible
-
-
-func _cycle_traffic() -> void:
-	_preset_index = (_preset_index + 1) % TRAFFIC_PRESETS.size()
-	var p: Vector2i = TRAFFIC_PRESETS[_preset_index]
-	coordinator.debug_set_traffic_counts(p.x, p.y)
-	_notice(tr("DEBUG_DT_TRAFFIC_SET") % [p.x, p.y])
-
-
-func _damage_next_part() -> void:
-	var part: String = DAMAGE_PARTS[_part_index % DAMAGE_PARTS.size()]
-	_part_index += 1
-	coordinator.debug_damage_owned(part, 40.0)
-	_notice("%s -40" % part)
-
-
-func _puncture_next() -> void:
-	coordinator.debug_puncture_owned(_tire_index % 4)
-	_tire_index += 1
-
-
-func _break_next_lamp() -> void:
-	var keys: Array[String] = coordinator.owned_damage.state.get_lamp_keys() if coordinator.owned_damage != null else []
-	if keys.is_empty():
-		return
-	coordinator.debug_break_owned_lamp(keys[_lamp_index % keys.size()])
-	_lamp_index += 1
+	return console != null and console.is_open()
 
 
 func _notice(text: String) -> void:
 	if driving_hud != null and driving_hud.has_method("show_notice"):
 		driving_hud.call("show_notice", text, false)
-
-
-## パネル表示中は Esc / B（ui_cancel 系）とポーズキーで閉じる（ポーズメニューを開かない）。
-## GUI より先に受けるため _input で処理する（ボタン決定の A / Enter は GUI へ通す）
-func _input(event: InputEvent) -> void:
-	if debug_panel == null or not debug_panel.visible:
-		return
-	if event.is_action_pressed("ui_cancel", false) or event.is_action_pressed("ui_cancel_action", false) or event.is_action_pressed("game_pause", false):
-		set_debug_panel_visible(false)
-		get_viewport().set_input_as_handled()
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey:
-		var k := event as InputEventKey
-		if k.pressed and not k.echo:
-			var kc: Key = k.keycode if k.keycode != KEY_NONE else k.physical_keycode
-			if kc == KEY_F5 and not get_tree().paused:
-				if not debug_panel.visible and coordinator != null and coordinator.world != null and coordinator.world.has_method("can_open_debug_panel") and not bool(coordinator.world.call("can_open_debug_panel")):
-					return
-				set_debug_panel_visible(not debug_panel.visible)
-				get_viewport().set_input_as_handled()
 
 
 func _process(delta: float) -> void:

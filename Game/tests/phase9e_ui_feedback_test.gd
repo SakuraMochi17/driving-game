@@ -536,6 +536,8 @@ func test_f5_panel_driving() -> void:
 	check(not imm.should_capture_mouse(), "F5 open: mouse cursor shown (not captured)")
 	check(not imm.is_driving_look_allowed() and not bool(world.follow_camera.call("_is_driving_camera_controllable")), "F5 open: camera look (mouse / right stick) stopped")
 	check(vehicle.is_input_blocked(), "F5 open: driving input blocked")
+	dhud.console.view.select_category("player") # Phase 9-F: 人体系ボタンは「人体」タブ
+	await frames(2)
 	var r: Rect2 = dhud.debug_panel.get_global_rect()
 	check(root.get_visible_rect().encloses(r), "F5 panel fully on screen", str(r))
 	# ゲーム操作が漏れない
