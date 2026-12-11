@@ -65,6 +65,7 @@ func bind(p_coordinator: DamageTrafficCoordinator, p_hud: Node) -> void:
 ## 状態ゲージ。DrivingHud の RootControl に置き、ポーズ・設定画面より下に描く（FacilityHud と同じ方式）
 func _build_vitals_panel() -> void:
 	vitals_panel = PanelContainer.new()
+	vitals_panel.add_theme_stylebox_override("panel", ServicePanel.make_hud_style())
 	vitals_panel.name = "VitalsPanel"
 	vitals_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vitals_panel.position = Vector2(16, VITALS_TOP_PX)
@@ -215,6 +216,7 @@ var console: DebugConsole
 
 func _build_debug_panel() -> void:
 	debug_panel = PanelContainer.new()
+	debug_panel.add_theme_stylebox_override("panel", ServicePanel.make_hud_style())
 	debug_panel.name = "DamageTrafficDebugPanel"
 	# 画面中央（状態ゲージ・操作案内・メーターと重ならない）。中身の見た目は DebugConsoleView が持つ
 	debug_panel.anchor_left = 0.5

@@ -516,11 +516,17 @@ func _add_box_to(parent_node: Node3D, node_name: String, box_size: Vector3, pos:
 	mesh_inst.position = pos
 	mesh_inst.material_override = mat
 	mesh_inst.layers = layer_mask
+	# ランプ・ミラー・ナンバー等の小さな部品は影を落とさない（影は見分けがつかず、影パスの描画数だけが増える）
+	if box_size.x * box_size.y * box_size.z < SHADOW_MIN_VOLUME_M3:
+		mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent_node.add_child(mesh_inst)
 	return mesh_inst
 
 
 # ---------------------------------------------------------------- Phase 9-E
+
+## これより小さい箱は影を落とさない
+const SHADOW_MIN_VOLUME_M3: float = 0.05
 
 const LAMP_CATEGORY: Dictionary = {
 	"headlight_l": "head", "headlight_r": "head", "tail_l": "tail", "tail_r": "tail",

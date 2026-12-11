@@ -83,6 +83,10 @@ func _draw_road(r: Dictionary) -> void:
 	var a: Vector2 = world_to_screen(c - d * half_len)
 	var b: Vector2 = world_to_screen(c + d * half_len)
 	var w: float = maxf(float(r["width"]) * scale_px_per_m, 2.0)
+	# 画面外の道路区間は描かない（ミニマップは範囲が狭く、ほとんどの区間が範囲外）
+	var pad: float = w + 4.0
+	if maxf(a.x, b.x) < -pad or minf(a.x, b.x) > size.x + pad or maxf(a.y, b.y) < -pad or minf(a.y, b.y) > size.y + pad:
+		return
 	draw_line(a, b, COL_ROAD_EDGE, w + 2.0, false)
 	draw_line(a, b, COL_APPROACH if bool(r["approach"]) else COL_ROAD, w, false)
 

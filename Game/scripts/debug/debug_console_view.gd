@@ -6,7 +6,7 @@ extends PanelContainer
 const REFRESH_SEC: float = 0.25
 const TAB_NAMES: Dictionary = {
 	"vehicle": "DBG_CAT_VEHICLE", "player": "DBG_CAT_PLAYER", "life": "DBG_CAT_LIFE",
-	"time_economy": "DBG_CAT_TIME_ECON", "traffic": "DBG_CAT_TRAFFIC", "visual": "DBG_CAT_VISUAL", "facility": "DBG_CAT_FACILITY",
+	"time_economy": "DBG_CAT_TIME_ECON", "traffic": "DBG_CAT_TRAFFIC", "visual": "DBG_CAT_VISUAL", "perf": "DBG_CAT_PERF", "facility": "DBG_CAT_FACILITY",
 }
 
 var console: DebugConsole

@@ -14,6 +14,7 @@ static func register_core(console: DebugConsole, world: Node) -> void:
 	_time_economy(console, world)
 	_traffic(console, world, dt)
 	_visual(console, world, dt)
+	_perf(console, world, dt)
 	_facility(console, world)
 
 
@@ -146,6 +147,97 @@ static func _visual(console: DebugConsole, world: Node, dt: DamageTrafficCoordin
 			"set": func(v: bool) -> void:
 				var on: bool = dt.lane_overlay != null and dt.lane_overlay.visible
 				if on != v: dt.toggle_lane_overlay()},
+	])
+
+
+## 描画性能の切り分け用。表示の ON/OFF だけを切り替える（物理・AI・交通量のシミュレーションは止めない）。
+## 使い方: 屋外で FPS 表示（詳細）を出し、項目を 1 つずつ隠して FPS・ドローコールの変化を見る（Docs/PROTOTYPE_TEST.md 参照）
+static func _perf(console: DebugConsole, world: Node, dt: DamageTrafficCoordinator) -> void:
+	var sm: SettingsManager = world.call("get_settings_manager") as SettingsManager
+	var apply_g: Callable = func(key: String, value: Variant) -> void:
+		if sm != null:
+			sm.set_graphics(key, value)
+			world.call("apply_graphics_settings", sm.get_all())
+	var next_of: Callable = func(arr: Array, cur: Variant) -> Variant:
+		return arr[(arr.find(cur) + 1) % arr.size()]
+	# TrafficManager 等は Node（visible を持たない）なので、子の Node3D の表示を切り替える。
+	# 隠している間に新しく出現した車両は表示される（もう一度切り替えると反映）
+	var node_vis := func(n: Node) -> bool:
+		if n == null:
+			return false
+		if n is Node3D or n is CanvasItem:
+			return bool(n.get("visible"))
+		for c in n.get_children():
+			if c is Node3D and not (c as Node3D).visible:
+				return false
+		return true
+	var set_vis := func(n: Node, vis: bool) -> void:
+		if n == null:
+			return
+		if n is Node3D or n is CanvasItem:
+			n.set("visible", vis)
+			return
+		for c in n.get_children():
+			if c is Node3D:
+				(c as Node3D).visible = vis
+	console.add_items("perf", [
+		{"type": "section", "label": "DBG_SEC_PERF_STATS"},
+		{"type": "toggle", "label": "DBG_PERF_OVERLAY",
+			"get": func() -> bool:
+				var o: PerfOverlay = world.get("perf_overlay") as PerfOverlay
+				return o != null and o.visible and o.detailed,
+			"set": func(v: bool) -> void:
+				var o: PerfOverlay = world.get("perf_overlay") as PerfOverlay
+				if o != null:
+					o.detailed = v
+					o.set_overlay_visible(v or (sm != null and bool(sm.get_all().get("show_fps", false))))},
+		{"type": "section", "label": "DBG_SEC_PERF_QUALITY"},
+		{"type": "button", "label": func() -> String: return TranslationServer.translate("DBG_PERF_PRESET") % str(sm.get_all().get("graphics_preset", "-") if sm != null else "-"),
+			"call": func() -> void: apply_g.call("graphics_preset", next_of.call(GraphicsSettings.PRESET_NAMES, str(sm.get_all().get("graphics_preset", "standard"))))},
+		{"type": "button", "label": func() -> String: return TranslationServer.translate("DBG_PERF_SHADOW") % GraphicsSettings.current_shadow,
+			"call": func() -> void: apply_g.call("shadow_quality", next_of.call(GraphicsSettings.SHADOW_LEVELS, GraphicsSettings.current_shadow))},
+		{"type": "button", "label": func() -> String: return TranslationServer.translate("DBG_PERF_VIEW") % str(sm.get_all().get("view_distance", "-") if sm != null else "-"),
+			"call": func() -> void: apply_g.call("view_distance", next_of.call(GraphicsSettings.VIEW_DISTANCE_ORDER, str(sm.get_all().get("view_distance", "normal"))))},
+		{"type": "button", "label": func() -> String: return TranslationServer.translate("DBG_PERF_SCALE") % int(round(world.get_viewport().scaling_3d_scale * 100.0)),
+			"call": func() -> void: apply_g.call("render_scale", next_of.call(GraphicsSettings.RENDER_SCALES, int(round(world.get_viewport().scaling_3d_scale * 100.0))))},
+		{"type": "button", "label": func() -> String: return TranslationServer.translate("DBG_PERF_MSAA") % str(sm.get_all().get("msaa", "-") if sm != null else "-"),
+			"call": func() -> void: apply_g.call("msaa", next_of.call(GraphicsSettings.MSAA_MODES, str(sm.get_all().get("msaa", "off"))))},
+		{"type": "button", "label": func() -> String: return TranslationServer.translate("DBG_PERF_VSYNC") % str(sm.get_all().get("vsync", "on") if sm != null else "-"),
+			"call": func() -> void: apply_g.call("vsync", next_of.call(GraphicsSettings.VSYNC_MODES, str(sm.get_all().get("vsync", "on"))))},
+		{"type": "button", "label": func() -> String: return TranslationServer.translate("DBG_PERF_MAXFPS") % str(sm.get_all().get("max_fps", 0) if sm != null else "-"),
+			"call": func() -> void: apply_g.call("max_fps", next_of.call(GraphicsSettings.MAX_FPS_VALUES, int(sm.get_all().get("max_fps", 0))))},
+		{"type": "section", "label": "DBG_SEC_PERF_HIDE"},
+		{"type": "toggle", "label": "DBG_PERF_HIDE_WORLD",
+			"get": func() -> bool: return not node_vis.call(world.get_node_or_null("TestWorldGeometry")),
+			"set": func(v: bool) -> void:
+				var n: Node = world.get_node_or_null("TestWorldGeometry")
+				if n != null: n.set("visible", not v)},
+		{"type": "toggle", "label": "DBG_PERF_HIDE_TRAFFIC",
+			"get": func() -> bool: return dt != null and not node_vis.call(dt.traffic),
+			"set": func(v: bool) -> void:
+				if dt != null: set_vis.call(dt.traffic, not v)},
+		{"type": "toggle", "label": "DBG_PERF_HIDE_PARKED",
+			"get": func() -> bool: return dt != null and not node_vis.call(dt.parked),
+			"set": func(v: bool) -> void:
+				if dt != null: set_vis.call(dt.parked, not v)},
+		{"type": "toggle", "label": "DBG_PERF_HIDE_PEDS",
+			"get": func() -> bool: return dt != null and not node_vis.call(dt.pedestrians),
+			"set": func(v: bool) -> void:
+				if dt != null: set_vis.call(dt.pedestrians, not v)},
+		{"type": "toggle", "label": "DBG_PERF_HIDE_MINIMAP",
+			"get": func() -> bool:
+				var l: LifeCoordinator = world.call("get_life") as LifeCoordinator
+				return l != null and l.minimap != null and not l.minimap.visible,
+			"set": func(v: bool) -> void:
+				var l: LifeCoordinator = world.call("get_life") as LifeCoordinator
+				if l != null and l.minimap != null: l.minimap.visible = not v},
+		{"type": "toggle", "label": "DBG_PERF_HIDE_HUD",
+			"get": func() -> bool:
+				var h: DrivingHud = world.get("hud") as DrivingHud
+				return h != null and not h.visible,
+			"set": func(v: bool) -> void:
+				var h: DrivingHud = world.get("hud") as DrivingHud
+				if h != null: h.visible = not v},
 	])
 
 

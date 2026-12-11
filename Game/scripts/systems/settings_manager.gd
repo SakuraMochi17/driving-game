@@ -36,6 +36,14 @@ var _settings: Dictionary = {
 	"road_volume": DEFAULT_VOLUME_PERCENT,
 	"wind_volume": DEFAULT_VOLUME_PERCENT,
 	"input_prompt_mode": DEFAULT_INPUT_PROMPT_MODE,
+	"graphics_preset": GraphicsSettings.DEFAULT_PRESET,
+	"shadow_quality": GraphicsSettings.DEFAULT_SHADOW,
+	"view_distance": GraphicsSettings.DEFAULT_VIEW_DISTANCE,
+	"render_scale": GraphicsSettings.DEFAULT_SCALE,
+	"msaa": GraphicsSettings.DEFAULT_MSAA,
+	"vsync": GraphicsSettings.DEFAULT_VSYNC,
+	"max_fps": GraphicsSettings.DEFAULT_MAX_FPS,
+	"show_fps": false,
 }
 
 
@@ -61,6 +69,14 @@ func get_defaults() -> Dictionary:
 		"road_volume": DEFAULT_VOLUME_PERCENT,
 		"wind_volume": DEFAULT_VOLUME_PERCENT,
 		"input_prompt_mode": DEFAULT_INPUT_PROMPT_MODE,
+		"graphics_preset": GraphicsSettings.DEFAULT_PRESET,
+		"shadow_quality": GraphicsSettings.DEFAULT_SHADOW,
+		"view_distance": GraphicsSettings.DEFAULT_VIEW_DISTANCE,
+		"render_scale": GraphicsSettings.DEFAULT_SCALE,
+		"msaa": GraphicsSettings.DEFAULT_MSAA,
+		"vsync": GraphicsSettings.DEFAULT_VSYNC,
+		"max_fps": GraphicsSettings.DEFAULT_MAX_FPS,
+		"show_fps": false,
 	}
 
 
@@ -85,6 +101,35 @@ func set_input_prompt_mode(mode: String) -> String:
 static func _normalize_input_prompt_mode(mode: String) -> String:
 	var m: String = mode.strip_edges().to_lower()
 	return m if m in INPUT_PROMPT_MODES else DEFAULT_INPUT_PROMPT_MODE
+
+
+## 画質設定（Phase 9-F）。key: graphics_preset（light / standard / high をまとめて適用）/ shadow_quality / view_distance /
+## render_scale / msaa / vsync / max_fps / show_fps。不正な値は既定値へ正規化する。
+## 個別項目を変えると、4 項目がどのプリセットとも一致しなければ graphics_preset は "custom" になる
+func set_graphics(key: String, value: Variant) -> void:
+	match key:
+		"graphics_preset":
+			var name: String = str(value)
+			if GraphicsSettings.PRESETS.has(name):
+				for k in GraphicsSettings.PRESET_KEYS:
+					_settings[k] = (GraphicsSettings.PRESETS[name] as Dictionary)[k]
+		"shadow_quality":
+			_settings[key] = GraphicsSettings.normalize_shadow(str(value))
+		"view_distance":
+			_settings[key] = GraphicsSettings.normalize_view_distance(str(value))
+		"render_scale":
+			_settings[key] = GraphicsSettings.normalize_scale(int(value))
+		"msaa":
+			_settings[key] = GraphicsSettings.normalize_msaa(str(value))
+		"vsync":
+			_settings[key] = GraphicsSettings.normalize_vsync(str(value))
+		"max_fps":
+			_settings[key] = GraphicsSettings.normalize_max_fps(int(value))
+		"show_fps":
+			_settings[key] = bool(value)
+		_:
+			return
+	_settings["graphics_preset"] = GraphicsSettings.detect_preset(_settings)
 
 
 func get_volume(channel: String) -> int:
@@ -145,6 +190,8 @@ func load_settings() -> Dictionary:
 			_settings["road_volume"] = _parse_volume(cfg.get_value("audio", "road_volume", DEFAULT_VOLUME_PERCENT), DEFAULT_VOLUME_PERCENT)
 			_settings["wind_volume"] = _parse_volume(cfg.get_value("audio", "wind_volume", DEFAULT_VOLUME_PERCENT), DEFAULT_VOLUME_PERCENT)
 			_settings["input_prompt_mode"] = _normalize_input_prompt_mode(str(cfg.get_value("general", "input_prompt_mode", DEFAULT_INPUT_PROMPT_MODE)))
+			for gk in ["shadow_quality", "view_distance", "render_scale", "msaa", "vsync", "max_fps", "show_fps"]:
+				set_graphics(gk, cfg.get_value("graphics", gk, _settings[gk]))
 
 	apply_language()
 	settings_changed.emit(get_all())
@@ -163,6 +210,8 @@ func save_settings() -> bool:
 	var cfg := ConfigFile.new()
 	cfg.set_value("general", "language", _normalize_language(str(_settings.get("language", DEFAULT_LANGUAGE))))
 	cfg.set_value("general", "input_prompt_mode", get_input_prompt_mode())
+	for gk in ["shadow_quality", "view_distance", "render_scale", "msaa", "vsync", "max_fps", "show_fps"]:
+		cfg.set_value("graphics", gk, _settings.get(gk))
 	cfg.set_value("audio", "master_volume", clampi(int(_settings.get("master_volume", DEFAULT_VOLUME_PERCENT)), 0, 100))
 	cfg.set_value("audio", "engine_volume", clampi(int(_settings.get("engine_volume", DEFAULT_VOLUME_PERCENT)), 0, 100))
 	cfg.set_value("audio", "road_volume", clampi(int(_settings.get("road_volume", DEFAULT_VOLUME_PERCENT)), 0, 100))

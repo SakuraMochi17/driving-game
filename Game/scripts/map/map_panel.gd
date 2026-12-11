@@ -28,6 +28,7 @@ func build(p_service: MapService) -> void:
 	service = p_service
 	name = "MapPanel"
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_theme_stylebox_override("panel", ServicePanel.make_panel_style(0.94))
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	anchor_left = 0.5
@@ -51,7 +52,7 @@ func build(p_service: MapService) -> void:
 	view = MapView.new()
 	view.service = service
 	view.name = "WorldMapView"
-	view.custom_minimum_size = Vector2(560, 340)
+	view.custom_minimum_size = Vector2(560, 300)
 	view.show_labels = true
 	view.show_scale_bar = true
 	view.show_crosshair = true
@@ -113,6 +114,9 @@ func is_open() -> bool:
 
 
 func open_at(player_pos: Vector2, yaw_rad: float, heading_up: bool) -> void:
+	# 小さい画面でもボタン列・凡例が画面内に収まるよう、地図の高さを画面に合わせる
+	var vp_h: float = get_viewport_rect().size.y if is_inside_tree() else 648.0
+	view.custom_minimum_size = Vector2(minf(560.0, maxf(get_viewport_rect().size.x - 60.0, 280.0)) if is_inside_tree() else 560.0, clampf(vp_h - 330.0, 160.0, 340.0))
 	view.player_pos = player_pos
 	view.player_yaw_rad = yaw_rad
 	view.heading_up = heading_up

@@ -73,6 +73,8 @@ func run() -> void:
 	await test_interiors_and_ui()
 	await test_map()
 	await test_input_contexts_and_pause_menu()
+	await test_ui_layout()
+	await test_graphics_settings()
 	await test_debug_console()
 	await test_save_roundtrip()
 	print("Phase 9-F life/economy: PASS=%d FAIL=%d" % [passed, failed])
@@ -716,6 +718,235 @@ func test_input_contexts_and_pause_menu() -> void:
 			if e is InputEventKey:
 				ev = e
 		check(ev != null, "Keyboard shortcut kept: " + str(pair2[0]))
+
+func _all_controls(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		if c is Control and (c as Control).is_visible_in_tree():
+			out.append(c)
+		_all_controls(c, out)
+
+
+## 実機で見つかった崩れ（価格が縦に折り返す・数量ボタンが巨大化・合計や購入ボタンが画面外へ切れる）の再発防止。
+## 画面サイズを 2 通りに変え、全パネル種別で「パネルが画面内」「固定フッターのボタンが画面内」「値ラベルが折り返していない」を確認する
+func test_ui_layout() -> void:
+	var win: Window = get_root()
+	var orig: Vector2i = win.size
+	var kinds: Array = [["shop", "store_test_01"], ["inventory", ""], ["roadside", ""], ["cargo", ""], ["hospital", "hospital_test_01"], ["lodging", "lodging_test_01"],
+		["repair", "repair_shop_test_01"], ["depot", "delivery_depot_test_01"], ["home", "home_test_01"], ["bed_home", "home_test_01"], ["bed_lodging", "lodging_test_01"]]
+	var ids: Array = LifeData.item_ids()
+	for size_px in [Vector2i(1280, 720), Vector2i(960, 540)]:
+		win.size = size_px
+		await process_frame
+		await process_frame
+		var vp: Rect2 = Rect2(Vector2.ZERO, Vector2(win.get_visible_rect().size))
+		for kd in kinds:
+			life.close_all_panels()
+			reset_world_state()
+			# 長いカート（全商品 × 数量）で最悪ケースにする
+			life.cart.clear()
+			for id in ids:
+				life.cart[id] = 3
+			life.inventory.clear()
+			for id in ids:
+				life.inventory.add(str(id), 2)
+			life.at_register = true
+			life._open_panel(str(kd[0]), str(kd[1]))
+			await process_frame
+			await process_frame
+			var tag: String = "%s @%dx%d" % [kd[0], size_px.x, size_px.y]
+			var r: Rect2 = life.panel.get_global_rect()
+			check(vp.grow(1.0).encloses(r), "Panel fits on screen: " + tag, "%s in %s" % [r, vp])
+			var ctrls: Array = []
+			_all_controls(life.panel, ctrls)
+			var bad_wrap: int = 0
+			var bad_btn: int = 0
+			var off_btn: int = 0
+			for c in ctrls:
+				if c is Label and (c as Label).text.begins_with("¥"):
+					# 値ラベルは文字列そのままの幅を確保できていること（折り返しで 1px 幅に潰れると実機のように縦に伸びる）
+					var lb := c as Label
+					var font: Font = lb.get_theme_default_font()
+					var need: float = font.get_string_size(lb.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lb.get_theme_font_size("font_size")).x
+					if lb.size.x + 1.0 < need or lb.get_line_count() > 1:
+						bad_wrap += 1
+				if c is Button:
+					var b := c as Button
+					if b.size_flags_vertical == Control.SIZE_SHRINK_CENTER and b.size.y > 48.0:
+						bad_btn += 1
+			# 固定フッター内のボタン（購入・実行など）は、スクロールせずに画面内で押せる
+			var footer: Node = life.panel.get("_footer")
+			if footer != null:
+				for c in footer.get_children():
+					for b in c.get_children():
+						if b is Button and not vp.grow(1.0).encloses((b as Button).get_global_rect()):
+							off_btn += 1
+			check(bad_wrap == 0, "Price/value labels never wrap vertically: " + tag, str(bad_wrap))
+			check(bad_btn == 0, "Short (quantity) buttons are not oversized: " + tag, str(bad_btn))
+			check(off_btn == 0, "Pinned footer buttons are on screen: " + tag, str(off_btn))
+		life.close_all_panels()
+	# 固定フッターの振り分け（買い物は合計・購入ボタンを固定、本文のグリッド・リストはスクロール内）
+	win.size = Vector2i(1280, 720)
+	await process_frame
+	life.cart.clear()
+	life._open_panel("shop", "store_test_01")
+	await process_frame
+	var footer_buttons: int = 0
+	for c in (life.panel.get("_footer") as Node).get_children():
+		for b in c.get_children():
+			if b is Button:
+				footer_buttons += 1
+	check(footer_buttons >= 2, "Shop checkout/clear buttons are pinned outside the scroll area", str(footer_buttons))
+	check(life.panel.find_button("cart_add", ids[0]) != null and life.panel.find_button("checkout") != null, "Shop item cards and checkout still reachable by focus order")
+	life.close_all_panels()
+	# 背景は十分に不透明（3D の明るい背景の上でも読める）
+	var sb: StyleBoxFlat = life.panel.get_theme_stylebox("panel") as StyleBoxFlat
+	check(sb != null and sb.bg_color.a >= 0.9, "Modal panel background is nearly opaque", str(sb.bg_color.a if sb != null else -1.0))
+	var hud_sb: StyleBoxFlat = world.hud.get_node("RootControl/TopInfoPanel").get_theme_stylebox("panel") as StyleBoxFlat
+	check(hud_sb != null and hud_sb.bg_color.a >= 0.8, "HUD panels are more opaque than the default", str(hud_sb.bg_color.a if hud_sb != null else -1.0))
+	win.size = orig
+
+
+func test_graphics_settings() -> void:
+	check(GraphicsSettings.normalize_shadow("bogus") == GraphicsSettings.DEFAULT_SHADOW and GraphicsSettings.normalize_scale(33) == 100 and GraphicsSettings.normalize_vsync("x") == "on"
+		and GraphicsSettings.normalize_view_distance("x") == "normal" and GraphicsSettings.normalize_msaa("8x") == "off" and GraphicsSettings.normalize_max_fps(45) == 0, "Invalid graphics values fall back to defaults")
+	var path: String = "user://p9f_gfx_test.cfg"
+	var sm := SettingsManager.new()
+	sm.set_settings_path_override(path)
+	sm.load_settings()
+	var d: Dictionary = sm.get_all()
+	check(str(d["graphics_preset"]) == "standard" and str(d["shadow_quality"]) == "medium" and str(d["view_distance"]) == "normal" and int(d["render_scale"]) == 100 and str(d["msaa"]) == "off"
+		and str(d["vsync"]) == "on" and int(d["max_fps"]) == 0 and not bool(d["show_fps"]), "Graphics defaults = Standard preset, vsync on, unlimited FPS, FPS hidden")
+	# プリセットは 4 項目をまとめて設定し、VSync / 最大 FPS / FPS 表示は変えない
+	sm.set_graphics("vsync", "off")
+	sm.set_graphics("max_fps", 60)
+	sm.set_graphics("graphics_preset", "light")
+	d = sm.get_all()
+	check(str(d["shadow_quality"]) == "low" and str(d["view_distance"]) == "near" and int(d["render_scale"]) == 85 and str(d["msaa"]) == "off" and str(d["graphics_preset"]) == "light", "Light preset sets shadow/view/scale/MSAA")
+	check(str(d["vsync"]) == "off" and int(d["max_fps"]) == 60, "Presets leave VSync and max FPS alone")
+	sm.set_graphics("graphics_preset", "high")
+	d = sm.get_all()
+	check(str(d["shadow_quality"]) == "high" and str(d["view_distance"]) == "far" and str(d["msaa"]) == "2x" and str(d["graphics_preset"]) == "high", "High preset = previous look + 2x MSAA")
+	sm.set_graphics("shadow_quality", "low")
+	check(str(sm.get_all()["graphics_preset"]) == "custom", "Changing one item leaves the preset (custom)")
+	sm.set_graphics("shadow_quality", "high")
+	check(str(sm.get_all()["graphics_preset"]) == "high", "Restoring the items re-detects the preset")
+	sm.set_graphics("view_distance", "near")
+	sm.set_graphics("msaa", "4x")
+	sm.set_graphics("show_fps", true)
+	sm.save_settings()
+	var sm2 := SettingsManager.new()
+	sm2.set_settings_path_override(path)
+	sm2.load_settings()
+	d = sm2.get_all()
+	check(str(d["view_distance"]) == "near" and str(d["msaa"]) == "4x" and str(d["vsync"]) == "off" and int(d["max_fps"]) == 60 and bool(d["show_fps"]) and str(d["graphics_preset"]) == "custom" and str(d["shadow_quality"]) == "high", "Graphics settings persist across restart")
+	sm2.set_graphics("shadow_quality", "ultra")
+	check(str(sm2.get_all()["shadow_quality"]) == "medium", "Unknown shadow level is normalized")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var sun: DirectionalLight3D = world.get_node("SunLight") as DirectionalLight3D
+	GraphicsSettings.apply_shadow("high", world)
+	check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS and is_equal_approx(sun.directional_shadow_max_distance, 100.0), "High = previous 4-split / 100 m shadows")
+	GraphicsSettings.apply_shadow("medium", world)
+	check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS and is_equal_approx(sun.directional_shadow_max_distance, 80.0), "Medium = 2 splits / 80 m")
+	GraphicsSettings.apply_shadow("off", world)
+	check(not GraphicsSettings.shadows_allowed() and not sun.shadow_enabled, "Shadow off disables the sun shadow")
+	GraphicsSettings.apply_shadow("medium", world)
+	# 実際の反映（描画距離 = カメラの far、MSAA、解像度、最大 FPS、VSync）と、物理・交通量に触れないこと
+	var dt: DamageTrafficCoordinator = world.get_damage_traffic()
+	var n_veh: int = dt.traffic.vehicles.size()
+	var phys_hz: int = Engine.physics_ticks_per_second
+	var tscale: float = Engine.time_scale
+	var bal: int = econ.get_balance_yen()
+	var orig_max_fps: int = Engine.max_fps
+	world.apply_graphics_settings({"shadow_quality": "low", "view_distance": "near", "render_scale": 85, "msaa": "4x", "vsync": "adaptive", "max_fps": 60, "show_fps": true})
+	var cams: Array = world.find_children("*", "Camera3D", true, false)
+	var far_ok: bool = not cams.is_empty()
+	for c in cams:
+		far_ok = far_ok and is_equal_approx((c as Camera3D).far, 200.0)
+	check(far_ok, "View distance sets every camera's far plane", str(cams.size()))
+	check(get_root().msaa_3d == Viewport.MSAA_4X and is_equal_approx(get_root().scaling_3d_scale, 0.85) and Engine.max_fps == 60, "MSAA, render scale and max FPS are applied")
+	check(dt.traffic.vehicles.size() == n_veh and Engine.physics_ticks_per_second == phys_hz and is_equal_approx(Engine.time_scale, tscale) and econ.get_balance_yen() == bal, "Graphics changes leave traffic, physics, time and economy untouched")
+	check(world.perf_overlay.visible, "FPS overlay follows the setting")
+	world.apply_graphics_settings({"shadow_quality": "medium", "view_distance": "far", "render_scale": 100, "msaa": "off", "vsync": "on", "max_fps": 0, "show_fps": false})
+	far_ok = true
+	for c in cams:
+		far_ok = far_ok and is_equal_approx((c as Camera3D).far, 1000.0)
+	check(far_ok and not world.perf_overlay.visible and is_equal_approx(get_root().scaling_3d_scale, 1.0) and get_root().msaa_3d == Viewport.MSAA_DISABLED and Engine.max_fps == 0, "Settings revert cleanly (far 1000 m / no MSAA / 100% / unlimited)")
+	Engine.max_fps = orig_max_fps
+	# 画質設定画面（設定画面のサブ画面）。日英・720p・540p で画面内に収まり、操作で設定が変わる
+	var sp: SettingsPanel = world.hud.get_node("RootControl/SettingsPanel") as SettingsPanel
+	check(sp != null and sp.get_graphics_panel() != null and sp.find_child("BtnGraphics", true, false) != null, "Settings screen has a Graphics entry")
+	if sp != null and sp.get_graphics_panel() != null:
+		var win: Window = get_root()
+		var orig: Vector2i = win.size
+		sp.visible = true
+		var gp: GraphicsPanel = sp.get_graphics_panel()
+		for loc in ["ja", "en"]:
+			TranslationServer.set_locale(loc)
+			for sz in [Vector2i(1280, 720), Vector2i(960, 540)]:
+				win.size = sz
+				await process_frame
+				sp.open_graphics()
+				await process_frame
+				await process_frame
+				var vp := Rect2(Vector2.ZERO, Vector2(win.get_visible_rect().size))
+				check(vp.grow(1.0).encloses(gp.get_global_rect()), "Graphics screen fits on screen (%s %dx%d)" % [loc, sz.x, sz.y], "%s in %s" % [gp.get_global_rect(), vp])
+				var clipped: int = 0
+				var ctrls: Array = []
+				_all_controls(gp, ctrls)
+				for c in ctrls:
+					if c is Button and (c as Button).get_global_rect().size.x < 40.0:
+						clipped += 1
+				check(clipped == 0, "Graphics buttons are not squeezed (%s %dx%d)" % [loc, sz.x, sz.y], str(clipped))
+				gp.close_panel()
+		TranslationServer.set_locale("ja")
+		win.size = orig
+		var m: SettingsManager = sp.get_settings_manager()
+		m.set_settings_path_override("user://p9f_gfx_world.cfg")   # 実機の設定ファイルを汚さない
+		sp.open_graphics()
+		gp.get_button("graphics_preset", "light").pressed.emit()
+		gp.get_button("max_fps", 60).pressed.emit()
+		check(str(m.get_all()["graphics_preset"]) == "light" and int(m.get_all()["max_fps"]) == 60, "Graphics screen buttons change and store the settings")
+		check(gp.get_button("graphics_preset", "light").button_pressed and not gp.get_button("graphics_preset", "high").button_pressed, "Preset buttons reflect the current preset")
+		gp.get_button("msaa", "2x").pressed.emit()
+		check(not gp.get_button("graphics_preset", "light").button_pressed and not gp.get_button("graphics_preset", "standard").button_pressed and not gp.get_button("graphics_preset", "high").button_pressed, "Custom state shows no preset selected")
+		# 後始末（実機の設定ファイルを汚さないよう、既定へ戻して反映）
+		m.reset_to_defaults()
+		m.save_settings()
+		world.apply_graphics_settings(m.get_all())
+		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://p9f_gfx_world.cfg"))
+		m.clear_settings_path_override()
+		gp.close_panel()
+		sp.visible = false
+	# 小さな部品は影を落とさない（影パスの描画数を減らす）
+	var vv: VehicleVisuals = world.vehicle.get_node_or_null("Visuals") as VehicleVisuals
+	if vv != null:
+		var small_cast: int = 0
+		var big_cast: int = 0
+		for m in vv.find_children("*", "MeshInstance3D", true, false):
+			var mi := m as MeshInstance3D
+			if mi.mesh is BoxMesh:
+				var sz: Vector3 = (mi.mesh as BoxMesh).size
+				if sz.x * sz.y * sz.z < VehicleVisuals.SHADOW_MIN_VOLUME_M3 and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					small_cast += 1
+				if sz.x * sz.y * sz.z >= VehicleVisuals.SHADOW_MIN_VOLUME_M3 and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					big_cast += 1
+		check(small_cast == 0 and big_cast > 0, "Only large vehicle parts cast shadows", "small=%d big=%d" % [small_cast, big_cast])
+	# 室内灯は今いる部屋だけ
+	var lit: int = 0
+	for l in life.interiors.find_children("RoomLight", "OmniLight3D", true, false):
+		if (l as Light3D).visible:
+			lit += 1
+	check(lit == 0, "Interior lamps are off while outside", str(lit))
+	life.interiors.current_facility_id = "store_test_01"
+	lit = 0
+	for l in life.interiors.find_children("RoomLight", "OmniLight3D", true, false):
+		if (l as Light3D).visible:
+			lit += 1
+	life.interiors.current_facility_id = ""
+	check(lit == 1, "Only the current room's lamp is on", str(lit))
+	# デバッグコンソールの「描画性能」カテゴリ（切り分け用トグル）
+	var dc: DebugConsole = world.get_debug_console()
+	check(DebugConsole.CATEGORIES.has("perf") and dc.get_items("perf").size() >= 10, "Debug console has the performance category")
 
 
 func test_debug_console() -> void:

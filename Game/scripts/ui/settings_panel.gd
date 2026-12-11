@@ -38,6 +38,9 @@ var _syncing_ui: bool = false
 ## 操作案内（自動 / キーボード固定 / ゲームパッド固定）。Phase 9-E 実機フィードバックで追加（シーンは変えずコードで追加）
 var _prompt_label: Label
 var _prompt_buttons: Dictionary = {}
+## 画質設定（サブ画面）。開くボタンは「操作案内」の次の行（コードで追加）
+var _gfx_panel: GraphicsPanel
+var _btn_graphics: Button
 
 
 func _ready() -> void:
@@ -47,6 +50,7 @@ func _ready() -> void:
 		_settings_manager.load_settings()
 
 	_build_input_prompt_row()
+	_build_graphics_entry()
 	_connect_signals()
 	_sync_from_manager()
 	refresh_texts()
@@ -81,6 +85,36 @@ func _build_input_prompt_row() -> void:
 		b.pressed.connect(_on_input_prompt_mode_selected.bind(mode))
 		row.add_child(b)
 		_prompt_buttons[mode] = b
+
+
+func _build_graphics_entry() -> void:
+	var anchor: Node = get_node_or_null("Panel/Margin/VBox/InputPromptRow")
+	if anchor == null:
+		return
+	_btn_graphics = Button.new()
+	_btn_graphics.name = "BtnGraphics"
+	_btn_graphics.focus_mode = Control.FOCUS_ALL
+	_btn_graphics.custom_minimum_size = Vector2(0, 34)
+	_btn_graphics.pressed.connect(open_graphics)
+	var vbox: Node = anchor.get_parent()
+	vbox.add_child(_btn_graphics)
+	vbox.move_child(_btn_graphics, anchor.get_index() + 1)
+	_gfx_panel = GraphicsPanel.new()
+	add_child(_gfx_panel)
+	_gfx_panel.changed.connect(func(s: Dictionary) -> void: settings_changed.emit(s))
+	_gfx_panel.closed.connect(func() -> void:
+		if _btn_graphics != null:
+			_btn_graphics.grab_focus())
+
+
+func open_graphics() -> void:
+	if _gfx_panel != null and _settings_manager != null:
+		_gfx_panel.bind(_settings_manager)
+		_gfx_panel.open_panel()
+
+
+func get_graphics_panel() -> GraphicsPanel:
+	return _gfx_panel
 
 
 func get_input_prompt_button(mode: String) -> Button:
@@ -133,6 +167,8 @@ func is_open() -> bool:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
+	if _gfx_panel != null and _gfx_panel.is_open():
+		return   # 画質のサブ画面が自分で閉じる
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_cancel_action") or event.is_action_pressed("game_pause"):
 		get_viewport().set_input_as_handled()
 		close_panel()
@@ -212,6 +248,8 @@ func refresh_texts() -> void:
 		_btn_lang_ja.text = tr("SETTINGS_LANG_JA")
 	if _btn_lang_en != null:
 		_btn_lang_en.text = tr("SETTINGS_LANG_EN")
+	if _btn_graphics != null:
+		_btn_graphics.text = tr("SETTINGS_GRAPHICS")
 	if _prompt_label != null:
 		_prompt_label.text = tr("SETTINGS_INPUT_PROMPT")
 	for k in _prompt_buttons.keys():

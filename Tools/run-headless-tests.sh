@@ -120,8 +120,8 @@ if selected p9eui; then
 fi
 
 if selected p9f; then
-  run integrated-9F "$limit" 'Phase 9-F life/economy: PASS=206 FAIL=0' --fixed-fps 60 --script res://tests/phase9f_life_economy_test.gd
-  run legacy-9F "$limit" 'Phase 9-F life/economy: PASS=206 FAIL=0' --fixed-fps 60 --script res://tests/phase9f_life_economy_test.gd -- --legacy-physics
+  run integrated-9F "$limit" 'Phase 9-F life/economy: PASS=330 FAIL=0' --fixed-fps 60 --script res://tests/phase9f_life_economy_test.gd
+  run legacy-9F "$limit" 'Phase 9-F life/economy: PASS=330 FAIL=0' --fixed-fps 60 --script res://tests/phase9f_life_economy_test.gd -- --legacy-physics
 fi
 
 if selected p9efix; then

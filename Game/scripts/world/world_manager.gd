@@ -28,6 +28,7 @@ var _day_night_controller: DayNightController
 var _economy_system: EconomySystem
 var _save_manager: SaveManager
 var _settings_manager: SettingsManager
+var perf_overlay: PerfOverlay
 var _input_mode_manager: InputModeManager
 var _boarding_service: BoardingService
 var _owned_vehicle_id: String = "compact_car_main"
@@ -91,6 +92,9 @@ func _ready() -> void:
 	_settings_manager = SettingsManager.new()
 	_settings_manager.load_settings()
 	_settings_manager.apply_language()
+	perf_overlay = PerfOverlay.new()
+	add_child(perf_overlay)
+	apply_graphics_settings(_settings_manager.get_all())
 
 	# 2. ゲーム内時計（4倍速・ポーズ時自動停止）
 	_game_clock = GameClock.new()
@@ -863,6 +867,14 @@ func _on_pause_quit_requested() -> void:
 
 func _on_settings_updated(settings: Dictionary) -> void:
 	_apply_audio_settings_to_vehicle(settings)
+	apply_graphics_settings(settings)
+
+
+## 画質設定（影・3D 解像度・VSync・FPS 表示）を反映する。物理・交通量・車両の見た目には触れない
+func apply_graphics_settings(settings: Dictionary) -> void:
+	GraphicsSettings.apply_all(settings, self)
+	if perf_overlay != null:
+		perf_overlay.set_overlay_visible(bool(settings.get("show_fps", false)))
 
 
 ## -----------------------------------------------------------------------------

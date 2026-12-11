@@ -133,6 +133,14 @@ const HELP_ON_FOOT: Array = [
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	var root_ctl: Node = get_node_or_null("RootControl")
+	if root_ctl != null:
+		for c in root_ctl.get_children():
+			if c is PanelContainer:
+				(c as PanelContainer).add_theme_stylebox_override("panel", ServicePanel.make_hud_style())
+	var pause_panel: Node = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel")
+	if pause_panel is PanelContainer:
+		(pause_panel as PanelContainer).add_theme_stylebox_override("panel", ServicePanel.make_panel_style(0.95))
 	set_pause_visible(false)
 	set_refuel_menu_visible(false)
 	set_debug_hud_visible(false)

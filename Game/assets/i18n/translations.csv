@@ -340,6 +340,36 @@ PROMPT_BACK,戻る,Back
 INPUT_MOUSE,マウス,Mouse
 INPUT_DPAD,十字,D-Pad
 SETTINGS_INPUT_PROMPT,操作案内,Button prompts
+SETTINGS_GRAPHICS,画質設定…,Graphics settings...
+GFX_TITLE,画質設定,Graphics settings
+GFX_PRESET,プリセット,Preset
+GFX_PRESET_LIGHT,軽量,Light
+GFX_PRESET_STANDARD,標準,Standard
+GFX_PRESET_HIGH,高品質,High
+GFX_SHADOW,影の品質,Shadow quality
+GFX_SHADOW_HIGH,高,High
+GFX_SHADOW_MEDIUM,標準,Medium
+GFX_SHADOW_LOW,低,Low
+GFX_SHADOW_OFF,なし,Off
+GFX_VIEW_DISTANCE,描画距離,View distance
+GFX_VIEW_FAR,遠い,Far
+GFX_VIEW_NORMAL,標準,Normal
+GFX_VIEW_NEAR,近い,Near
+GFX_SCALE,3D 描画解像度,3D render scale
+GFX_MSAA,アンチエイリアス (MSAA),Anti-aliasing (MSAA)
+GFX_MSAA_OFF,オフ,Off
+GFX_MSAA_2X,2x,2x
+GFX_MSAA_4X,4x,4x
+GFX_VSYNC,垂直同期,VSync
+GFX_VSYNC_ON,オン,On
+GFX_VSYNC_ADAPTIVE,適応,Adaptive
+GFX_VSYNC_OFF,オフ,Off
+GFX_MAX_FPS,最大 FPS,Max FPS
+GFX_FPS_UNLIMITED,無制限,Unlimited
+GFX_FPS,FPS 表示,Show FPS
+GFX_FPS_ON,表示,On
+GFX_FPS_OFF,非表示,Off
+GFX_NOTE,画質は描画だけを変えます（車両物理・交通・時間・経済・事故判定は変わりません）。個別に変えるとプリセットは外れます。VSync・最大 FPS・FPS 表示はプリセットに含まれません。,Quality only changes rendering (vehicle physics / traffic / time / economy / accidents are unaffected). Changing an item individually leaves the preset. VSync / max FPS / FPS counter are not part of presets.
 SETTINGS_INPUT_AUTO,自動,Auto
 SETTINGS_INPUT_KEYBOARD,キーボード,Keyboard
 SETTINGS_INPUT_GAMEPAD,ゲームパッド,Gamepad
@@ -350,6 +380,24 @@ DBG_CAT_LIFE,生活,Life
 DBG_CAT_TIME_ECON,時間・経済,Time / Money
 DBG_CAT_TRAFFIC,交通,Traffic
 DBG_CAT_VISUAL,可視化,Visual
+DBG_CAT_PERF,描画性能,Performance
+DBG_SEC_PERF_STATS,FPS・描画統計,FPS / render stats
+DBG_SEC_PERF_QUALITY,画質（設定画面と同じ。保存はされません）,Quality (same as Settings; not saved)
+DBG_SEC_PERF_HIDE,表示だけ隠して負荷を切り分け（シミュレーションは止まりません）,Hide visuals to isolate cost (simulation keeps running)
+DBG_PERF_OVERLAY,FPS・ドローコールを画面に表示,Show FPS / draw calls
+DBG_PERF_PRESET,プリセット: %s（押して切替）,Preset: %s (press to cycle)
+DBG_PERF_VIEW,描画距離: %s（押して切替）,View distance: %s (press to cycle)
+DBG_PERF_MSAA,アンチエイリアス: %s（押して切替）,MSAA: %s (press to cycle)
+DBG_PERF_MAXFPS,最大 FPS: %s（0=無制限。押して切替）,Max FPS: %s (0 = unlimited; press to cycle)
+DBG_PERF_SHADOW,影の品質: %s（押して切替）,Shadow quality: %s (press to cycle)
+DBG_PERF_SCALE,3D 描画解像度: %d%%（押して切替）,3D render scale: %d%% (press to cycle)
+DBG_PERF_VSYNC,垂直同期: %s（押して切替）,VSync: %s (press to cycle)
+DBG_PERF_HIDE_WORLD,街（建物・道路）を隠す,Hide world geometry
+DBG_PERF_HIDE_TRAFFIC,走行 NPC 車両を隠す,Hide traffic vehicles
+DBG_PERF_HIDE_PARKED,駐車車両を隠す,Hide parked vehicles
+DBG_PERF_HIDE_PEDS,歩行者を隠す,Hide pedestrians
+DBG_PERF_HIDE_MINIMAP,ミニマップを隠す,Hide minimap
+DBG_PERF_HIDE_HUD,HUD 全体を隠す,Hide HUD
 DBG_CAT_FACILITY,施設・配送,Facility / Delivery
 DBG_HINT_F5,F5：デバッグコンソール開閉,F5: toggle debug console
 DBG_DEV_ONLY,開発者専用,Developer only

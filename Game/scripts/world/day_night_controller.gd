@@ -341,7 +341,7 @@ func _apply_time_of_day(raw_hours: float) -> void:
 		_sun_light.transform = Transform3D(light_basis, Vector3(0.0, 40.0, 0.0))
 		_sun_light.light_color = sun_color
 		_sun_light.light_energy = sun_energy
-		_sun_light.shadow_enabled = sun_energy > 0.05
+		_sun_light.shadow_enabled = sun_energy > 0.05 and GraphicsSettings.shadows_allowed()
 
 	# 4. WorldEnvironment / ProceduralSkyMaterial 更新
 	if _world_environment != null and is_instance_valid(_world_environment):

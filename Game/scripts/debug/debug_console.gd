@@ -13,7 +13,7 @@ signal open_changed(is_open: bool)
 signal capture_changed(is_capturing: bool)
 signal log_added(text: String)
 
-const CATEGORIES: Array[String] = ["vehicle", "player", "life", "time_economy", "traffic", "visual", "facility"]
+const CATEGORIES: Array[String] = ["vehicle", "player", "life", "time_economy", "traffic", "visual", "perf", "facility"]
 const WINDOW_SIZE := Vector2i(500, 680)
 const LOG_MAX: int = 40
 

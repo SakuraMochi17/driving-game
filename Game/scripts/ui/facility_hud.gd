@@ -245,6 +245,7 @@ func _refresh_locator_text() -> void:
 
 func _build_prompt() -> void:
 	_prompt_panel = PanelContainer.new()
+	_prompt_panel.add_theme_stylebox_override("panel", ServicePanel.make_hud_style())
 	_prompt_panel.name = "InteractionPromptPanel"
 	_prompt_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 画面下部中央。下端を固定して上へ伸びる（長い英語は折り返し）
@@ -269,6 +270,7 @@ func _build_prompt() -> void:
 
 func _build_locator() -> void:
 	_locator_panel = PanelContainer.new()
+	_locator_panel.add_theme_stylebox_override("panel", ServicePanel.make_hud_style())
 	_locator_panel.name = "VehicleLocatorPanel"
 	_locator_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# 画面上部中央（乗車プロンプトの下）。内容幅に合わせて左右均等に伸びる
@@ -290,6 +292,7 @@ func _build_locator() -> void:
 
 func _build_info_panel() -> void:
 	_info_panel = PanelContainer.new()
+	_info_panel.add_theme_stylebox_override("panel", ServicePanel.make_hud_style())
 	_info_panel.name = "FacilityInfoPanel"
 	# 画面中央。内容の最小サイズ分を上下左右へ均等に広げる
 	_anchor_grow(_info_panel, 0.5, 0.5, 0.0, Control.GROW_DIRECTION_BOTH)

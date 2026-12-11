@@ -19,10 +19,22 @@ const INTERIOR_TYPES: Array[String] = [
 	FacilityDefinition.TYPE_LODGING, FacilityDefinition.TYPE_REPAIR_SHOP, FacilityDefinition.TYPE_DELIVERY_DEPOT,
 ]
 
-var current_facility_id: String = ""
+## 入っている施設。室内灯は「今いる部屋」だけ点ける（常時 6 灯が有効だと、屋外の描画でもライト処理が増えるため）
+var current_facility_id: String = "":
+	set(v):
+		current_facility_id = v
+		_update_room_lights()
 var _rooms: Dictionary = {}
 var _targets: Array[InteractableTarget] = []
 var _mat_cache: Dictionary = {}
+
+
+func _update_room_lights() -> void:
+	for fid in _rooms.keys():
+		var room: Node = get_node_or_null("Interior_%s" % fid)
+		var lamp: Node = room.get_node_or_null("RoomLight") if room != null else null
+		if lamp is Light3D:
+			(lamp as Light3D).visible = (str(fid) == current_facility_id)
 
 
 static func has_interior(def: FacilityDefinition) -> bool:
@@ -155,6 +167,7 @@ func _build_room(def: FacilityDefinition, index: int) -> void:
 	lamp.omni_range = 16.0
 	lamp.light_energy = 1.4
 	lamp.shadow_enabled = false
+	lamp.visible = (def.facility_id == current_facility_id)
 	room.add_child(lamp)
 	_label(room, def.display_name_key, Vector3(0, 2.7, -ROOM_HALF_Z + 0.25), 56)
 	# 出口ドア（南壁の東寄り）
