@@ -148,6 +148,9 @@ func run() -> void:
 	await frames(60)
 	vehicle = world.vehicle
 	hud = world.hud
+	# 9-F で入口は室内へ入る挙動になった。9-D の施設情報パネル（モーダル・入力・レイアウト）の検証は情報パネル専用モードで行う
+	# （室内への入退館は phase9f_life_economy_test.gd で検証）
+	world.get_life().info_only_entrance = true
 	player = world.get_player()
 
 	await test_registry()

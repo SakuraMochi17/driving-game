@@ -35,6 +35,8 @@ var registry: FacilityRegistry
 var home: HomeService
 var world_builder: Node
 
+## true なら施設入口は 9-D 方式の情報パネルだけを開く（室内へ入らない）。9-D の情報パネル検証・開発用
+var info_only_entrance: bool = false
 var heading_up: bool = false
 var minimap_zoom_index: int = 1
 var cart: Dictionary = {}
@@ -442,7 +444,7 @@ func open_cargo() -> void:
 ## 室内のない施設（ガソリンスタンド）は false（従来の情報パネル）。
 func handle_facility_entrance(facility_id: String) -> bool:
 	var def: FacilityDefinition = registry.get_by_id(facility_id)
-	if not InteriorManager.has_interior(def):
+	if info_only_entrance or not InteriorManager.has_interior(def):
 		return false
 	if clock != null and not def.is_open_at_hour(clock.get_hour()):
 		notify(tr("FACILITY_CLOSED_NOW") % tr(def.display_name_key), true)
