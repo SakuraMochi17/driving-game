@@ -89,6 +89,15 @@ func reset_world_state() -> void:
 
 # ---------------------------------------------------------------------------
 func test_data_and_translations() -> void:
+	# 新しい操作はキーボードとゲームパッドの両方に割り当てる（9-E のデバイス別案内に対応）
+	for a in ["map_toggle", "inventory_toggle", "roadside_menu", "map_orient_toggle", "minimap_zoom_cycle"]:
+		var has_key: bool = false
+		var has_pad: bool = false
+		for ev in InputMap.action_get_events(a):
+			has_key = has_key or ev is InputEventKey
+			has_pad = has_pad or ev is InputEventJoypadButton
+		check(has_key and has_pad, "Action has keyboard and gamepad bindings: " + a)
+		check(not InputPromptDb.glyph_for(a, InputDeviceTracker.DEVICE_GAMEPAD).is_empty() and not InputPromptDb.glyph_for(a, InputDeviceTracker.DEVICE_KEYBOARD).is_empty(), "Prompt glyphs exist for both devices: " + a)
 	check(LifeData.item_ids().size() >= 6, "Item data loaded (data-driven)")
 	check(LifeData.job_ids().size() >= 3, "Delivery job templates loaded")
 	TranslationServer.set_locale("ja")
