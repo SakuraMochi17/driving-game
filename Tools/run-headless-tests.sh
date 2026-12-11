@@ -6,8 +6,8 @@ project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../Game" && pwd)"
 godot_bin="${GODOT_BIN:-${HOME}/.local/opt/godot/godot}"
 suite="${1:-all}"
 case "$suite" in
-  all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d|p9e|p9eui|p9efix) ;;
-  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d|p9e|p9eui|p9efix]" >&2; exit 2 ;;
+  all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d|p9e|p9eui|p9efix|p9f) ;;
+  *) echo "Usage: $0 [all|syntax|boot|smoke|b|c|d|e1|e2|p9b|p9c|pb|p9d|p9e|p9eui|p9efix|p9f]" >&2; exit 2 ;;
 esac
 if [[ ! -x "$godot_bin" ]]; then
   echo "Set GODOT_BIN to the Godot executable" >&2
@@ -117,6 +117,11 @@ fi
 if selected p9eui; then
   run integrated-9E-UI "$limit" 'Phase 9-E UI feedback (integrated): PASS=193 FAIL=0' --fixed-fps 60 --script res://tests/phase9e_ui_feedback_test.gd
   run legacy-9E-UI "$limit" 'Phase 9-E UI feedback (legacy): PASS=193 FAIL=0' --fixed-fps 60 --script res://tests/phase9e_ui_feedback_test.gd -- --legacy-physics
+fi
+
+if selected p9f; then
+  run integrated-9F "$limit" 'Phase 9-F life/economy: PASS=' --fixed-fps 60 --script res://tests/phase9f_life_economy_test.gd
+  run legacy-9F "$limit" 'Phase 9-F life/economy: PASS=' --fixed-fps 60 --script res://tests/phase9f_life_economy_test.gd -- --legacy-physics
 fi
 
 if selected p9efix; then

@@ -43,6 +43,8 @@ var _interact_requires_release: bool = false
 ## Phase 9-E: 事故・損傷・交通 AI の統合ノード
 var _damage_traffic: DamageTrafficCoordinator
 var _debug_console: DebugConsole
+## Phase 9-F: 生活・経済・施設室内・配送・地図の統合ノード
+var _life: LifeCoordinator
 
 var _dev_multiplier_index: int = 0
 var _dev_time_scale_index: int = 0
@@ -166,7 +168,55 @@ func _setup_damage_and_traffic() -> void:
 	_damage_traffic = DamageTrafficCoordinator.new()
 	add_child(_damage_traffic)
 	_damage_traffic.setup(self, vehicle, player, _game_clock, _day_night_controller, world_builder, _facility_registry, hud)
+	_setup_life()
 	_setup_debug_console()
+
+
+## Phase 9-F
+func _setup_life() -> void:
+	_life = LifeCoordinator.new()
+	add_child(_life)
+	_life.setup(self, hud, vehicle, player, _game_clock, _economy_system, _damage_traffic, _facility_registry, _home_service, world_builder, $VehicleSpawn.global_transform)
+	_life.modal_changed.connect(func(_o: bool) -> void:
+		_interact_requires_release = true
+		_sync_vehicle_input_block())
+	for t in _life.interiors.get_targets():
+		t.availability_checker = _facility_availability.bind(t.payload.get("facility_id", ""))
+	for t in _facility_builder.get_targets():
+		var fdef: FacilityDefinition = _facility_registry.get_by_id(t.target_id)
+		if InteriorManager.has_interior(fdef):
+			t.action_key = "INTERACT_ACTION_ENTER"
+
+
+func get_life() -> LifeCoordinator:
+	return _life
+
+
+## 徒歩の状態でプレイヤーを指定位置へ置く（室内の出入り・救急搬送・退院）。搭乗中なら降車状態へ移す。
+func place_player_on_foot(xform: Transform3D) -> void:
+	if player == null:
+		return
+	var was_seated: bool = not is_on_foot()
+	player.global_transform = xform
+	player.velocity = Vector3.ZERO
+	player.clear_external_input()
+	player.visible = true
+	player.process_mode = Node.PROCESS_MODE_PAUSABLE
+	player.collision_layer = 4
+	player.collision_mask = 3
+	player.set_input_blocked(false)
+	player.set_safe_spawn_transform(xform)
+	if was_seated and vehicle != null:
+		vehicle.set_input_blocked(true)
+		vehicle.set_parking_brake_engaged(true)
+		_mounted_vehicle_id = ""
+	if follow_camera != null:
+		follow_camera.set_camera_enabled(false)
+	player.set_cameras_active(true)
+	if _input_mode_manager != null:
+		_input_mode_manager.set_mode(InputModeManager.PlayMode.ON_FOOT, 0.15)
+		_input_mode_manager.trigger_boarding_guard(0.18, true)
+	_sync_vehicle_input_block()
 
 
 ## 統一デバッグコンソール（F5）。正式配布ビルドでは DebugConsole.is_enabled() が false になり生成しない。
@@ -178,6 +228,8 @@ func _setup_debug_console() -> void:
 	_debug_console.setup(self, _damage_traffic.hud_overlay)
 	_damage_traffic.hud_overlay.console = _debug_console
 	DebugConsoleItems.register_core(_debug_console, self)
+	if _life != null:
+		_life.register_debug(_debug_console)
 	_debug_console.open_changed.connect(_on_debug_panel_toggled)
 	_debug_console.capture_changed.connect(func(_c: bool) -> void: _sync_vehicle_input_block())
 
@@ -435,6 +487,8 @@ func try_exit_vehicle() -> Dictionary:
 func try_board_vehicle() -> Dictionary:
 	if _boarding_service == null:
 		return {"ok": false, "reason_key": "FEEDBACK_BOARD_BLOCKED"}
+	if _life != null and _life.is_inside_interior():
+		return {"ok": false, "reason_key": "FEEDBACK_BOARD_BLOCKED_INTERIOR"}
 	# Phase 9-E: 重傷以上では新たに運転を始めない
 	if _damage_traffic != null and not _damage_traffic.can_start_driving():
 		if hud != null:
@@ -452,6 +506,8 @@ func try_board_vehicle() -> Dictionary:
 	)
 	if bool(res.get("ok", false)):
 		_mounted_vehicle_id = str(res.get("mounted_vehicle_id", _owned_vehicle_id))
+		if _life != null:
+			_life.on_player_boarded()
 		_sync_vehicle_input_block()
 		if hud != null:
 			hud.show_notice(tr("FEEDBACK_BOARD_OK"), false)
@@ -659,7 +715,10 @@ func _build_save_payload(is_autosave: bool = false) -> Dictionary:
 	var clk_state: Dictionary = _game_clock.export_save_state() if _game_clock != null else {}
 	var veh_state: Dictionary = vehicle.export_save_state() if vehicle != null else {}
 	if _save_manager != null:
-		return _save_manager.build_save_payload(eco_state, clk_state, veh_state, {}, is_autosave)
+		var ext: Dictionary = {}
+		if _life != null:
+			ext[LifeCoordinator.SAVE_KEY] = _life.export_save_ext()
+		return _save_manager.build_save_payload(eco_state, clk_state, veh_state, ext, is_autosave)
 	return {
 		"economy": eco_state,
 		"clock": clk_state,
@@ -673,6 +732,10 @@ func perform_manual_save() -> Dictionary:
 		return {"ok": false, "reason_key": "SAVE_ERR_WRITE_FAILED"}
 
 	var check: Dictionary = _save_manager.can_manual_save(vehicle, get_fuel_station())
+	if bool(check.get("allowed", false)) and _life != null:
+		var lc: Dictionary = _life.can_save()
+		if not bool(lc["ok"]):
+			check = {"allowed": false, "reason_key": str(lc["reason_key"])}
 	if not bool(check.get("allowed", false)):
 		var rk: String = str(check.get("reason_key", "SAVE_ERR_MOVING"))
 		if hud != null:
@@ -724,6 +787,10 @@ func perform_load_game() -> Dictionary:
 		_game_clock.apply_save_state(data["clock"])
 	if _damage_traffic != null:
 		_damage_traffic.on_game_loaded()
+	if _life != null:
+		var ext_all: Variant = data.get("extensions", {})
+		var life_ext: Variant = (ext_all as Dictionary).get(LifeCoordinator.SAVE_KEY, {}) if ext_all is Dictionary else {}
+		_life.restore_save_ext(life_ext as Dictionary if life_ext is Dictionary else {})
 	if vehicle != null and data.has("vehicle"):
 		vehicle.apply_save_state(data["vehicle"])
 	_set_player_seated_inactive()
@@ -912,7 +979,7 @@ func _facility_availability(_actor: Node, facility_id: String) -> Dictionary:
 
 
 func _is_modal_ui_open() -> bool:
-	return (hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible() or hud.is_facility_panel_visible())) or is_debug_panel_open()
+	return (hud != null and (hud.is_settings_open() or hud.is_refuel_menu_visible() or hud.is_facility_panel_visible())) or is_debug_panel_open() or (_life != null and _life.is_modal_open())
 
 
 func _input(event: InputEvent) -> void:
@@ -1002,8 +1069,13 @@ func try_interact_focused() -> Dictionary:
 		return {"ok": false, "reason": "unavailable", "target_id": target.target_id}
 	var payload: Dictionary = res.get("payload", {})
 	var fid: String = str(payload.get("facility_id", ""))
-	if fid != "":
-		open_facility_info(fid)
+	if _life != null and payload.has("interior_action"):
+		_life.handle_interior_action(payload)
+	elif _life != null and bool(payload.get("cargo_trunk", false)):
+		_life.open_cargo()
+	elif fid != "":
+		if _life == null or not _life.handle_facility_entrance(fid):
+			open_facility_info(fid)
 	return {"ok": true, "target_id": target.target_id, "facility_id": fid}
 
 

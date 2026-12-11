@@ -380,3 +380,254 @@ DBG_VIS_ROAD,道路判定範囲,Road surface overlay
 DBG_VIS_LANES,AI 走行レーン・NPC 歩行経路,AI lanes / NPC paths
 DBG_SEC_TELEPORT,施設へ移動（開発用）,Teleport to facility
 DBG_GOTO,→ %s,→ %s
+BED_FATIGUE,疲労,Fatigue
+BED_FREE,無料,Free
+BED_HOURS,%d時間,%d h
+BED_HP_NOTE,睡眠による回復は HP %d までです（それ以上は病院で治療）。,Sleep restores HP only up to %d (see a hospital for more).
+BED_NOTE_HOME,自宅のベッド。何時間眠るか選んでください。,Your bed at home. Choose how long to sleep.
+BED_NOTE_LODGING,宿泊は有料です。支払いと就寝は同時に行われます。,Lodging is paid. Payment and sleeping happen together.
+BED_NOW,現在時刻,Current time
+BED_PRICE,料金,Price
+BED_RESULT_TITLE,睡眠しました,You slept
+BED_SLEEP,睡眠する,Sleep
+BED_SLEEP_HOURS,睡眠時間,Sleep duration
+BED_TITLE_HOME,自宅のベッド,Home bed
+BED_TITLE_LODGING,宿泊（客室）,Lodging room
+BED_UNTIL_MORNING,朝 %d 時まで,Until %d:00
+BED_WAKE,起床時刻,Wake time
+CARGO_EMPTY,積んでいる荷物はありません。,No parcels loaded.
+CARGO_ERR_DUPLICATE,その荷物はすでに積まれています。,That parcel is already loaded.
+CARGO_ERR_TOO_BULKY,体積が積載容量を超えます。,Exceeds the vehicle's volume capacity.
+CARGO_ERR_TOO_HEAVY,重量が積載容量を超えます。,Exceeds the vehicle's weight capacity.
+CARGO_NOTE,車両の荷台（個人の持ち物とは別枠です）。,Vehicle cargo (separate from your personal items).
+CARGO_STOW,手持ちの荷物を荷台へ戻す,Put carried parcel back
+CARGO_TAKE_OUT,取り出す,Take out
+CARGO_TITLE,荷台,Cargo
+CARGO_VOLUME,容積,Volume
+CARGO_WEIGHT,積載重量,Load weight
+COMMON_OK,OK,OK
+DBG_ENTER_NEAREST,最寄り施設の室内へ入る,Enter nearest interior
+DBG_EXIT_INTERIOR,室内から出る,Leave interior
+DBG_INV_CLEAR,持ち物を空にする,Clear inventory
+DBG_INV_GIVE_FOOD,食料と水を付与,Give food and water
+DBG_INV_WEIGHT,持ち物重量,Inventory weight
+DBG_JOB_ACCEPT_LOAD,配送案件を受注して積む,Accept job and load
+DBG_JOB_CANCEL,配送案件を中止,Cancel job
+DBG_JOB_STATE,配送案件,Delivery job
+DBG_LIFE_FATIGUE,疲労,Fatigue
+DBG_LIFE_HYDRATION,水分,Hydration
+DBG_LIFE_RESET,生活状態を初期化,Reset life stats
+DBG_LIFE_SATIETY,満腹度,Satiety
+DBG_LIFE_STARVE,満腹・水分を 0 にする,Set hunger/thirst to 0
+DBG_RESCUE_NOW,HP 0（救急搬送を発生）,HP 0 (trigger rescue)
+DBG_SEC_DELIVERY,配送・室内,Delivery / interiors
+DBG_SEC_LIFE,生活ステータス・持ち物,Life stats / inventory
+ECON_DEBT_NOTE,負債 %s,Debt %s
+EFFECT_FATIGUE,疲労 %+d,Fatigue %+d
+EFFECT_HYDRATION,水分 %+d,Hydration %+d
+EFFECT_SATIETY,満腹 %+d,Satiety %+d
+FACILITY_CLOSED_NOW,%s は営業時間外です。,%s is closed now.
+FEEDBACK_BOARD_BLOCKED_INTERIOR,建物の中からは乗車できません。,You can't board from inside a building.
+HOME_ATE_RATION,今日の非常食を食べた。,You ate today's emergency ration.
+HOME_DAILY_RATION,非常食（1日1回・無料）,"Emergency ration (once a day, free)"
+HOME_DRANK,水を飲んだ。,You drank some water.
+HOME_DRINK_WATER,水を飲む（無料）,Drink water (free)
+HOME_ERR_RATION_USED,今日の非常食はもう食べました。,You already had today's ration.
+HOME_TABLE_NOTE,最低限の水と非常食は無料で利用できます。,Basic water and a daily ration are free.
+HOME_TITLE,自宅,Home
+HOSP_COST,治療費,Treatment fee
+HOSP_CURRENT_HP,現在の HP,Current HP
+HOSP_DEBT_OK,所持金が足りなくても治療は受けられます（負債になります）。,You can be treated even without enough money (it becomes debt).
+HOSP_ERR_HEALTHY,治療の必要はありません。,No treatment needed.
+HOSP_HEALTHY,治療の必要はありません。,You don't need treatment.
+HOSP_HOURS,%.1f 時間,%.1f h
+HOSP_RESULT_TITLE,治療を受けました,Treated
+HOSP_STAGE,負傷段階,Injury stage
+HOSP_TIME,所要時間,Time required
+HOSP_TITLE,病院,Hospital
+HOSP_TREAT,治療を受ける,Get treated
+HUD_CARRYING,荷物を持っている: %s → %s,Carrying: %s → %s
+HUD_LIFE_FATIGUE,疲労,Fatigue
+HUD_LIFE_HYDRATION,水分,Hydration
+HUD_LIFE_SATIETY,満腹,Satiety
+INTERACT_ACTION_ENTER,入る,Enter
+INTERACT_ACTION_EXIT,出る,Exit
+INTERACT_ACTION_REGISTER,会計する,Pay
+INTERACT_ACTION_SHELF,商品を選ぶ,Browse
+INTERACT_ACTION_SLEEP,休む,Rest
+INTERACT_ACTION_TRUNK,荷台を開く,Open cargo
+INTERACT_ACTION_USE,利用する,Use
+INTERACT_TITLE_TRUNK,荷台,Cargo
+INTERIOR_BED_HOME,ベッド,Bed
+INTERIOR_BED_LODGING,客室のベッド,Room bed
+INTERIOR_DEPOT_COUNTER,配送受付カウンター,Delivery counter
+INTERIOR_ENTERED,%s に入りました。,Entered %s.
+INTERIOR_EXIT,出口,Exit
+INTERIOR_HOME_TABLE,テーブル,Table
+INTERIOR_RECEPTION,フロント,Reception
+INTERIOR_REGISTER,レジ,Register
+INTERIOR_SERVICE_DESK,受付カウンター,Service desk
+INTERIOR_SHELF,商品棚,Shelf
+INV_DISCARD,捨てる,Discard
+INV_DISCARDED,捨てました。,Discarded.
+INV_ERR_ALREADY_FULL,これ以上食べられません。,Already full.
+INV_ERR_BAD_AMOUNT,数量が正しくありません。,Invalid amount.
+INV_ERR_CANNOT_USE,使えないアイテムです。,Can't be used.
+INV_ERR_DRIVING,運転中は飲食できません。,You can't eat or drink while driving.
+INV_ERR_NOT_ENOUGH,数が足りません。,Not enough.
+INV_ERR_NO_SLOT,持ち物の空きがありません。,No free slot.
+INV_ERR_STACK_FULL,これ以上まとめて持てません。,Stack is full.
+INV_ERR_TOO_HEAVY,重すぎて持てません。,Too heavy to carry.
+INV_ERR_UNKNOWN_ITEM,不明なアイテムです。,Unknown item.
+INV_NO_USE_DRIVING,運転中は飲食できません（降車してください）。,Can't eat/drink while driving — get out first.
+INV_SELECT_HINT,アイテムを選んでください。,Select an item.
+INV_SEPARATE_NOTE,個人の持ち物（車両の荷台とは別枠）,Personal items (separate from vehicle cargo)
+INV_TITLE,持ち物,Inventory
+INV_USE,食べる/飲む,Eat / Drink
+INV_USED,%s を使いました。,Used %s.
+INV_WEIGHT,重量,Weight
+JOB_ACCEPT,受ける,Accept
+JOB_ACCEPTED,配送案件を受けました。荷物を車両に積んでください。,Job accepted. Load the parcels into your vehicle.
+JOB_CANCEL,案件を中止,Cancel job
+JOB_CANCELLED,案件を中止しました（未配達 %d 個を返却）。,Job cancelled (%d undelivered parcels returned).
+JOB_CARGO_WEIGHT,積載重量,Cargo load
+JOB_CARRYING_HERE,この荷物の届け先です: %s（報酬 %s）,Deliver here: %s (reward %s)
+JOB_CARRYING_NOW,手持ち: %s,Carrying: %s
+JOB_COMPLETED,すべての配達が完了しました。,All deliveries complete.
+JOB_DELIVER,荷物を渡す,Hand over parcel
+JOB_DELIVERED,配達完了 報酬 %s,Delivered! Reward %s
+JOB_EARNED,獲得報酬,Earned
+JOB_ERR_ALREADY_ACTIVE,すでに配送案件を受けています。,You already have an active job.
+JOB_ERR_ALREADY_CARRYING,すでに荷物を持っています。,Already carrying a parcel.
+JOB_ERR_ALREADY_PAID,この荷物は配達済みです。,Already delivered.
+JOB_ERR_NONE,配送案件がありません。,No active job.
+JOB_ERR_NOTHING_TO_LOAD,積む荷物がありません。,Nothing to load.
+JOB_ERR_NOT_CARRYING,荷物を持っていません。,Not carrying a parcel.
+JOB_ERR_NOT_IN_CARGO,その荷物は荷台にありません。,Parcel is not in the cargo.
+JOB_ERR_NO_DESTINATION,配送先の施設が見つかりません。,Destination not found.
+JOB_ERR_PAYMENT_FAILED,報酬を受け取れませんでした。,Payment failed.
+JOB_ERR_UNKNOWN,不明な案件です。,Unknown job.
+JOB_ERR_VEHICLE_FAR,車両が遠すぎます。車の近くで積んでください。,Vehicle is too far.
+JOB_ERR_WRONG_DESTINATION,ここは配送先ではありません。,Wrong destination.
+JOB_LOAD,荷物を車両へ積む,Load into vehicle
+JOB_LOADED,荷物 %d 個を積みました。,Loaded %d parcels.
+JOB_NO_FEE_NOTE,受注料なし・期限なし。受けられる案件は 1 つだけです。,"No fee, no deadline. One job at a time."
+JOB_PROGRESS,進捗,Progress
+JOB_RETURNED_TO_CARGO,荷物を荷台へ戻しました。,Parcel returned to the cargo.
+JOB_SHOW_MAP,配送先を地図で確認,Show destinations on map
+JOB_STATUS_CARGO,積載済み,Loaded
+JOB_STATUS_CARRIED,手持ち,Carrying
+JOB_STATUS_DELIVERED,配達済み,Delivered
+JOB_STATUS_STAGED,受付で待機,At depot
+JOB_SUMMARY,荷物 %d 個・計 %s kg,%d parcels · %s kg total
+JOB_TITLE,配送アルバイト,Delivery Job
+JOB_TOOK_OUT,荷物を取り出しました。,Parcel taken out.
+JOB_TOTAL_REWARD,総報酬,Total reward
+LODGE_ERR_FUNDS,所持金が足りません。,Not enough money.
+LODGE_GUIDE,客室のベッドで眠ると宿泊になります。,Sleep in the room's bed to stay the night.
+LODGE_MIN_HOURS,最低宿泊,Minimum stay
+LODGE_PRICE_HOUR,1時間あたり,Per hour
+LODGE_TITLE,宿泊施設,Lodging
+MAP_BTN_CLEAR_DEST,目的地解除,Clear
+MAP_BTN_NEXT_POI,次の施設,Next POI
+MAP_BTN_ORIENT,向き切替,Orientation
+MAP_BTN_RECENTER,現在地,Recenter
+MAP_BTN_SET_DEST,目的地設定,Set dest.
+MAP_BTN_ZOOM_IN,拡大,Zoom in
+MAP_BTN_ZOOM_OUT,縮小,Zoom out
+MAP_DEST_FORMAT,目的地: %s　%d m　%s,Destination: %s  %d m  %s
+MAP_DEST_POINT,指定地点,Selected point
+MAP_LEGEND,H 自宅 S 店 + 病院 I 宿 R 整備 D 配送 G 給油 ／ ドラッグ・スティックで移動、ホイール・LB/RB で拡大縮小,"H home S store + hospital I lodging R repair D depot G fuel / drag or stick to scroll, wheel or LB/RB to zoom"
+MAP_MODE_HEADING_UP,ヘディングアップ,Heading-up
+MAP_MODE_NORTH_UP,ノースアップ,North-up
+MAP_NO_DEST,目的地は設定されていません。,No destination set.
+MAP_TITLE,地図,Map
+REPAIR_ALL,全修理,Repair all
+REPAIR_DONE,修理しました（%s）,Repaired (%s)
+REPAIR_ERR_NOTHING,修理が必要な箇所はありません。,Nothing to repair.
+REPAIR_ERR_VEHICLE_FAR,車両が整備工場から遠すぎます。,Vehicle is too far from the shop.
+REPAIR_MINUTES,%d 分,%d min
+REPAIR_NO_DAMAGE,修理が必要な箇所はありません。,No damage to repair.
+REPAIR_ONE,修理,Repair
+REPAIR_PART_BODY,ボディ,Body
+REPAIR_PART_BRAKES,ブレーキ,Brakes
+REPAIR_PART_DRIVETRAIN,駆動系,Drivetrain
+REPAIR_PART_ENGINE,エンジン,Engine
+REPAIR_PART_LAMPS,灯火類,Lamps
+REPAIR_PART_STEERING,ステアリング,Steering
+REPAIR_PART_SUSPENSION,サスペンション,Suspension
+REPAIR_PART_TIRE_FL,タイヤ（左前）,Tire (FL)
+REPAIR_PART_TIRE_FR,タイヤ（右前）,Tire (FR)
+REPAIR_PART_TIRE_RL,タイヤ（左後）,Tire (RL)
+REPAIR_PART_TIRE_RR,タイヤ（右後）,Tire (RR)
+REPAIR_TITLE,整備工場,Repair Shop
+REPAIR_TOTAL,合計費用,Total cost
+REPAIR_TOTAL_TIME,合計時間,Total time
+REPAIR_VEHICLE_FAR,車両を整備工場の近くへ停めてください。,Park your vehicle near the shop.
+RESCUE_BALANCE,所持金,Balance
+RESCUE_DAMAGE_NOTE,車両の損傷は搬送では直りません。整備工場で修理してください。,Transport does not repair the vehicle. Visit a repair shop.
+RESCUE_NO_TOW,なし,None
+RESCUE_SUB,意識を失い、救急搬送されました。,You collapsed and were taken by ambulance.
+RESCUE_TIME,経過時間,Time elapsed
+RESCUE_TITLE,救急搬送・退院,Ambulance & Discharge
+RESCUE_TRANSPORT,搬送費,Transport fee
+RESCUE_TREATMENT,治療費,Treatment fee
+RESCUE_VEHICLE_AT_HOME,車両は自宅へ移動されました。,Your vehicle was moved home.
+RESCUE_VEHICLE_AT_SHOP,車両は整備工場へ移動されました。,Your vehicle was moved to the repair shop.
+RESCUE_VEHICLE_TOW,車両移動費,Vehicle transfer
+RESULT_TITLE,結果,Result
+RS_CALL,呼ぶ,Call
+RS_DRIVABLE,走行可否,Drivable
+RS_EMERGENCY_FUEL,緊急給油（5 L）,Emergency fuel
+RS_EMERGENCY_FUEL_SUB,ガス欠時のみ・%.0f L,Out of fuel only · %.0f L
+RS_ENGINE_OFF_NOTE,時間のかかるサービスはエンジン停止中に利用できます。,Time-consuming services need the engine off.
+RS_ERR_ALREADY_THERE,すでにその場所にあります。,Already there.
+RS_ERR_CAN_BUY_NORMALLY,ガソリンスタンドで通常購入できます。,Buy normally at a fuel station.
+RS_ERR_FUEL_ENOUGH,燃料は足りています。,You still have fuel.
+RS_ERR_MOVING,停車してから利用してください。,Stop the vehicle first.
+RS_ERR_TANK_FULL,タンクが満タンです。,Tank is full.
+RS_FUEL,燃料,Fuel
+RS_FUEL_ADDED,緊急給油 %.1f L（%s）,Emergency fuel %.1f L (%s)
+RS_NO,不可,No
+RS_NOTE,ロードサービス（レッカー・緊急給油）。無料の R 復帰も使えます。,Roadside help. Free R recovery still works.
+RS_TITLE,ロードサービス,Roadside Service
+RS_TOWED,レッカー移動しました（%s）,Towed (%s)
+RS_TOW_SUB,%d m・約 %.1f 時間,%d m · ~%.1f h
+RS_TOW_TO_HOME,自宅へレッカー,Tow home
+RS_TOW_TO_SHOP,整備工場へレッカー,Tow to repair shop
+RS_YES,可,Yes
+SAVE_ERR_IN_INTERIOR,建物の中ではセーブできません。,Can't save inside a building.
+SAVE_ERR_SERVICE_BUSY,処理中のためセーブできません。,Can't save right now.
+SHOP_BOUGHT,購入しました（%s）,Purchased (%s)
+SHOP_CART,カート合計,Cart total
+SHOP_CART_CLEAR,カートを空にする,Clear cart
+SHOP_CART_EMPTY,カートは空です。,Cart is empty.
+SHOP_CHECKOUT,レジで購入する,Buy at register
+SHOP_ERR_EMPTY_CART,カートが空です。,Cart is empty.
+SHOP_ERR_FUNDS,所持金が足りません。,Not enough money.
+SHOP_ERR_NOT_IN_STOCK,この店には置いていません。,Not sold here.
+SHOP_GO_REGISTER,レジで会計してください。,Pay at the register.
+SHOP_HINT_REGISTER,レジです。カートの内容を購入できます。,At the register: buy your cart.
+SHOP_HINT_SHELF,商品棚です。カートへ入れ、レジで購入します。,"Add items to the cart, then pay at the register."
+SHOP_TITLE,コンビニ,Convenience Store
+SLEEP_ERR_BAD_HOURS,睡眠時間が正しくありません。,Invalid sleep duration.
+SVC_ERR_DUPLICATE,すでに処理済みです。,Already processed.
+SVC_ERR_ENGINE_ON,エンジンを止めてから利用してください。,Turn the engine off first.
+SVC_ERR_NO_FACILITY,施設が見つかりません。,Facility not found.
+SVC_ERR_NO_SAFE_SPOT,安全な移動先が見つかりません。,No safe destination.
+SVC_ERR_NO_VEHICLE,車両がありません。,No vehicle.
+SVC_ERR_PAYMENT,支払いできませんでした。,Payment failed.
+SVC_ERR_WRONG_FACILITY,この施設では利用できません。,Not available here.
+ITEM_BENTO,弁当,Bento
+ITEM_COFFEE,缶コーヒー,Canned coffee
+ITEM_ONIGIRI,おにぎり,Rice ball
+ITEM_PASTRY,菓子パン,Pastry
+ITEM_TEA,お茶,Tea
+ITEM_WATER,水,Water
+JOB_CITY_LOOP,市内ぐるり便,City loop
+JOB_HEAVY_HAUL,重量物便,Heavy haul
+JOB_SHORT_HOP,ご近所便,Short hop
+PARCEL_AUTO_PARTS,自動車部品,Auto parts
+PARCEL_FOOD_DRINK,飲食品,Food & drink
+PARCEL_LINEN,リネン類,Linen
+PARCEL_MEDICAL,医療品,Medical supplies

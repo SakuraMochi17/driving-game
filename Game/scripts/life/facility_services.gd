@@ -208,7 +208,11 @@ func _horizontal_distance(a: Vector3, b: Vector3) -> float:
 ## 車両の搬送先候補（優先順）: [{facility_id, xform}]。最後は初期スポーン
 func vehicle_destinations(prefer_repair_shop: bool) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var types: Array[String] = [FacilityDefinition.TYPE_REPAIR_SHOP, FacilityDefinition.TYPE_HOME] if prefer_repair_shop else [FacilityDefinition.TYPE_HOME, FacilityDefinition.TYPE_REPAIR_SHOP]
+	var types: Array[String] = []
+	if prefer_repair_shop:
+		types.append_array([FacilityDefinition.TYPE_REPAIR_SHOP, FacilityDefinition.TYPE_HOME])
+	else:
+		types.append_array([FacilityDefinition.TYPE_HOME, FacilityDefinition.TYPE_REPAIR_SHOP])
 	for t in types:
 		if t == FacilityDefinition.TYPE_HOME:
 			if home != null and home.has_valid_home():
@@ -260,9 +264,12 @@ func move_vehicle_to_destination(prefer_repair_shop: bool) -> Dictionary:
 ## info: PlayerHealthSystem.get_incapacitation_info()。HP0 の 1 回につき 1 回だけ実行する。
 func perform_rescue(info: Dictionary) -> Dictionary:
 	var event_id: String = str(info.get("event_id", ""))
-	if event_id != "" and event_id == _last_rescue_event and health.get_hp() > 0:
+	# 搬送は HP 0 のときだけ。退院後の再実行・同一イベントの二重請求を防ぐ
+	if health.get_hp() > 0 or (event_id != "" and event_id == _last_rescue_event and health.is_incapacitated() == false):
 		return _fail("SVC_ERR_DUPLICATE")
-	var hospitals: Array[FacilityDefinition] = registry.get_by_type(FacilityDefinition.TYPE_HOSPITAL) if registry != null else []
+	var hospitals: Array[FacilityDefinition] = []
+	if registry != null:
+		hospitals = registry.get_by_type(FacilityDefinition.TYPE_HOSPITAL)
 	if hospitals.is_empty():
 		return _fail("SVC_ERR_NO_FACILITY")
 	var hospital: FacilityDefinition = hospitals[0]
@@ -346,6 +353,8 @@ func tow_quote(to_repair_shop: bool) -> Dictionary:
 	if vehicle == null or vehicle.body == null:
 		return {"ok": false}
 	var dests: Array[Dictionary] = vehicle_destinations(to_repair_shop)
+	if dests.is_empty():
+		return {"ok": false}
 	var xf: Transform3D = dests[0]["xform"]
 	var d: float = _horizontal_distance(vehicle.body.global_position, xf.origin)
 	return {"ok": true, "distance_m": d, "cost_yen": ServiceQuotes.tow_cost_yen(d), "hours": LifeData.num("roadside.tow_hours", 1.0), "facility_id": str(dests[0]["facility_id"])}
