@@ -56,6 +56,10 @@ var _has_valid_position_sample: bool = false
 
 # Phase 9-E: 負傷による移動制限・はね飛ばし・行動不能（PlayerHealthSystem が設定）
 var _injury_run_allowed: bool = true
+## Phase 9-F: 疲労・荷物による身体能力の倍率（負傷制限とは独立に掛ける）
+var _life_walk_scale: float = 1.0
+var _life_run_scale: float = 1.0
+var _life_jump_scale: float = 1.0
 var _injury_run_speed_mps: float = -1.0
 var _injury_walk_speed_mps: float = -1.0
 var _injury_jump_allowed: bool = true
@@ -306,8 +310,8 @@ func _physics_process(delta: float) -> void:
 		wish_dir_world = Vector3.ZERO
 		input_mag = 0.0
 
-	var run_speed: float = _injury_run_speed_mps if _injury_run_speed_mps > 0.0 else specs.run_speed_mps
-	var walk_speed: float = _injury_walk_speed_mps if _injury_walk_speed_mps > 0.0 else specs.walk_speed_mps
+	var run_speed: float = (_injury_run_speed_mps if _injury_run_speed_mps > 0.0 else specs.run_speed_mps) * _life_run_scale
+	var walk_speed: float = (_injury_walk_speed_mps if _injury_walk_speed_mps > 0.0 else specs.walk_speed_mps) * _life_walk_scale
 	var max_speed: float = run_speed if sprint_held else walk_speed
 	var target_horiz_vel: Vector3 = wish_dir_world * (max_speed * input_mag)
 
@@ -329,6 +333,7 @@ func _physics_process(delta: float) -> void:
 	var jumped_this_step: bool = false
 	if is_on_floor() and jump_pressed and not _jump_require_release:
 		velocity.y = specs.get_jump_velocity_mps(delta) if _injury_jump_height_m <= 0.0 else maxf(sqrt(2.0 * maxf(specs.gravity_mps2, 0.1) * _injury_jump_height_m) - 0.5 * maxf(specs.gravity_mps2, 0.1) * delta, 0.1)
+		velocity.y *= _life_jump_scale
 		_jump_require_release = true
 		jumped_this_step = true
 	elif not is_on_floor():
@@ -650,6 +655,16 @@ func set_injury_movement_limits(limits: Dictionary) -> void:
 	_injury_walk_speed_mps = float(limits.get("walk_speed_mps", -1.0))
 	_injury_jump_allowed = bool(limits.get("jump_allowed", true))
 	_injury_jump_height_m = float(limits.get("jump_height_m", -1.0))
+
+
+func set_life_movement_scales(walk: float, run: float, jump: float) -> void:
+	_life_walk_scale = clampf(walk, 0.3, 1.0)
+	_life_run_scale = clampf(run, 0.3, 1.0)
+	_life_jump_scale = clampf(jump, 0.3, 1.0)
+
+
+func get_life_movement_scales() -> Dictionary:
+	return {"walk": _life_walk_scale, "run": _life_run_scale, "jump": _life_jump_scale}
 
 
 func get_injury_movement_limits() -> Dictionary:

@@ -230,6 +230,12 @@ func _on_accident(ev: AccidentEvent) -> void:
 			_last_vehicle_accident = {"event_id": ev.event_id, "kind": ev.get_kind_name(), "position": ev.contact_point_world, "game_time_sec": ev.game_time_sec}
 
 
+## Phase 9-F: 病院の治療による全回復（FacilityServices だけが呼ぶ。決済・時間経過とセットで使う）
+func restore_full_by_treatment() -> void:
+	health.set_hp(HumanHealth.MAX_HP, "treatment")
+	_incap_info = {}
+
+
 ## 開発用（デバッグパネル）。通常プレイの無料回復手段ではない。
 func debug_set_hp(value: int) -> void:
 	health.set_hp(value, "debug")

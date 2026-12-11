@@ -223,6 +223,13 @@ func was_last_reset_applied() -> bool:
 	return _integrated.was_last_reset_applied() if _integrated != null else _legacy.was_last_reset_applied()
 
 
+## Phase 9-F: 搬送・レッカー用の安全な再配置（ok=false の場合は何も変えない）。
+func service_relocate(target: Transform3D, stop_engine_now: bool = true) -> Dictionary:
+	if _integrated != null:
+		return _integrated.service_relocate(target, stop_engine_now)
+	return _legacy.service_relocate(target, stop_engine_now)
+
+
 func set_external_input(throttle: float, foot_brake: float, steer: float, handbrake: Variant = null) -> void:
 	if _integrated != null:
 		_integrated.set_external_input(throttle, foot_brake, steer, handbrake)

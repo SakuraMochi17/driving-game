@@ -325,6 +325,47 @@ func repair_all() -> void:
 	_mark_dirty()
 
 
+## Phase 9-F: 部位別修理。部位キー: body / engine / drivetrain / steering / suspension / brakes / tire_fl / tire_fr / tire_rl / tire_rr / lamps
+## 修理した部位だけ 100% へ戻す（パンク解除・灯火復帰・ステアリング修理でアライメント補正も解除）。戻り値は修理したかどうか。
+func repair_part(part: String) -> bool:
+	var changed: bool = false
+	match part:
+		"body":
+			changed = body_health < 100.0
+			body_health = 100.0
+		"engine":
+			changed = engine_health < 100.0
+			engine_health = 100.0
+		"drivetrain":
+			changed = drivetrain_health < 100.0
+			drivetrain_health = 100.0
+		"steering":
+			changed = steering_health < 100.0 or absf(steering_pull_bias) > 0.0001
+			steering_health = 100.0
+			steering_pull_bias = 0.0
+		"suspension":
+			changed = suspension_health < 100.0
+			suspension_health = 100.0
+		"brakes":
+			changed = brakes_health < 100.0
+			brakes_health = 100.0
+		"lamps":
+			for k in lights_health.keys():
+				if float(lights_health[k]) < 100.0:
+					changed = true
+				lights_health[k] = 100.0
+		_:
+			if part.begins_with("tire_"):
+				var idx: int = TIRE_NAMES.find(part.substr(5).to_upper())
+				if idx >= 0:
+					changed = tire_health[idx] < 100.0 or tire_punctured[idx]
+					tire_health[idx] = 100.0
+					tire_punctured[idx] = false
+	if changed:
+		_mark_dirty()
+	return changed
+
+
 func get_summary() -> Dictionary:
 	return {
 		"body": body_health,

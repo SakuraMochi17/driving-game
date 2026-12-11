@@ -1,0 +1,137 @@
+{
+  "_comment": "Phase 9-F の暫定バランス値（すべて【暫定】）。コードへ数値を直書きせず、ここを調整する。",
+  "life": {
+    "initial": {"satiety": 80.0, "hydration": 80.0, "fatigue": 10.0},
+    "per_game_hour": {
+      "satiety_decay": 4.0,
+      "hydration_decay": 5.5,
+      "fatigue_gain": 3.6
+    },
+    "activity_multiplier": {
+      "idle":  {"satiety": 1.0, "hydration": 1.0, "fatigue": 1.0},
+      "walk":  {"satiety": 1.2, "hydration": 1.2, "fatigue": 1.3},
+      "run":   {"satiety": 1.6, "hydration": 1.7, "fatigue": 2.2},
+      "drive": {"satiety": 1.0, "hydration": 1.0, "fatigue": 1.15},
+      "rest":  {"satiety": 0.8, "hydration": 0.8, "fatigue": -0.8},
+      "sleep": {"satiety": 0.4, "hydration": 0.5, "fatigue": -3.4}
+    },
+    "warn_below": 25.0,
+    "critical_below": 10.0,
+    "starvation_game_sec_per_hp": 1800.0,
+    "dehydration_game_sec_per_hp": 900.0,
+    "hp_floor_from_life": 30,
+    "fatigue_tired_at": 70.0,
+    "fatigue_exhausted_at": 90.0,
+    "tired_scale": {"walk": 0.94, "run": 0.9, "jump": 0.92},
+    "exhausted_scale": {"walk": 0.86, "run": 0.75, "jump": 0.8},
+    "discharge_min_satiety": 40.0,
+    "discharge_min_hydration": 40.0
+  },
+  "items": {
+    "onigiri":       {"name_key": "ITEM_ONIGIRI",       "icon": "sandwich", "price": 150, "weight_kg": 0.15, "max_stack": 9, "effects": {"satiety": 18}},
+    "bento":         {"name_key": "ITEM_BENTO",         "icon": "meal",     "price": 580, "weight_kg": 0.60, "max_stack": 4, "effects": {"satiety": 55}},
+    "pastry":        {"name_key": "ITEM_PASTRY",        "icon": "pastry",   "price": 180, "weight_kg": 0.12, "max_stack": 9, "effects": {"satiety": 22}},
+    "water":         {"name_key": "ITEM_WATER",         "icon": "water",    "price": 110, "weight_kg": 0.40, "max_stack": 9, "effects": {"hydration": 40}},
+    "tea":           {"name_key": "ITEM_TEA",           "icon": "tea",      "price": 140, "weight_kg": 0.45, "max_stack": 9, "effects": {"hydration": 38}},
+    "coffee":        {"name_key": "ITEM_COFFEE",        "icon": "coffee",   "price": 130, "weight_kg": 0.25, "max_stack": 9, "effects": {"hydration": 15, "fatigue": -8}}
+  },
+  "inventory": {"max_weight_kg": 10.0, "slot_count": 8},
+  "shops": {
+    "store_test_01": {"stock": ["onigiri", "bento", "pastry", "water", "tea", "coffee"]}
+  },
+  "home": {
+    "free_water_hydration": 40.0,
+    "daily_ration": {"item_satiety": 35.0}
+  },
+  "rest": {
+    "hp_per_hour": 15.0,
+    "hp_cap_by_rest": 50,
+    "sleep_hours_options": [4, 6, 8, 10],
+    "wake_hour": 7,
+    "lodging_price_per_hour_yen": 600,
+    "lodging_min_hours": 4
+  },
+  "hospital": {
+    "normal_base_yen": 500,
+    "normal_per_hp_yen": 60,
+    "normal_base_hours": 0.5,
+    "normal_per_hp_hours": 0.025,
+    "rescue_transport_yen": 3000,
+    "rescue_transport_hours": 2.0,
+    "rescue_treatment_yen": 5000,
+    "rescue_treatment_hours": 4.0,
+    "vehicle_tow_base_yen": 2500,
+    "vehicle_tow_per_m_yen": 15,
+    "vehicle_tow_max_yen": 10000,
+    "already_parked_radius_m": 6.0
+  },
+  "repair": {
+    "parts": {
+      "body":        {"base_cost": 25000, "base_minutes": 180},
+      "engine":      {"base_cost": 35000, "base_minutes": 240},
+      "drivetrain":  {"base_cost": 28000, "base_minutes": 180},
+      "steering":    {"base_cost": 15000, "base_minutes": 90},
+      "suspension":  {"base_cost": 18000, "base_minutes": 120},
+      "brakes":      {"base_cost": 12000, "base_minutes": 60},
+      "tire":        {"base_cost": 6000,  "base_minutes": 25},
+      "lamp":        {"base_cost": 4000,  "base_minutes": 20}
+    },
+    "min_cost": 100,
+    "min_minutes": 10,
+    "puncture_min_cost": 1500,
+    "puncture_min_minutes": 20,
+    "all_parallel_factor": 0.35,
+    "all_max_hours": 8.0,
+    "lamps_all_cap_yen": 8000
+  },
+  "roadside": {
+    "tow_base_yen": 2500,
+    "tow_per_m_yen": 15,
+    "tow_max_yen": 10000,
+    "tow_hours": 1.0,
+    "emergency_fuel_l": 5.0,
+    "emergency_fuel_price_per_l_yen": 200,
+    "emergency_fuel_hours": 0.25,
+    "emergency_fuel_trigger_l": 2.0,
+    "emergency_fuel_unaffordable_l": 1.0
+  },
+  "cargo": {
+    "default": {"max_weight_kg": 100.0, "max_volume_m3": 0.45},
+    "by_vehicle": {}
+  },
+  "delivery": {
+    "jobs": {
+      "city_loop": {
+        "name_key": "JOB_CITY_LOOP",
+        "parcels": [
+          {"dest_type": "convenience_store", "content_key": "PARCEL_FOOD_DRINK",  "reward_yen": 800,  "weight_kg": 8.0,  "volume_m3": 0.09},
+          {"dest_type": "hospital",          "content_key": "PARCEL_MEDICAL",     "reward_yen": 700,  "weight_kg": 6.0,  "volume_m3": 0.06},
+          {"dest_type": "lodging",           "content_key": "PARCEL_LINEN",       "reward_yen": 1000, "weight_kg": 12.0, "volume_m3": 0.14},
+          {"dest_type": "repair_shop",       "content_key": "PARCEL_AUTO_PARTS",  "reward_yen": 1200, "weight_kg": 8.0,  "volume_m3": 0.05}
+        ]
+      },
+      "short_hop": {
+        "name_key": "JOB_SHORT_HOP",
+        "parcels": [
+          {"dest_type": "convenience_store", "content_key": "PARCEL_FOOD_DRINK",  "reward_yen": 600,  "weight_kg": 5.0,  "volume_m3": 0.05},
+          {"dest_type": "hospital",          "content_key": "PARCEL_MEDICAL",     "reward_yen": 700,  "weight_kg": 4.0,  "volume_m3": 0.04}
+        ]
+      },
+      "heavy_haul": {
+        "name_key": "JOB_HEAVY_HAUL",
+        "parcels": [
+          {"dest_type": "repair_shop",       "content_key": "PARCEL_AUTO_PARTS",  "reward_yen": 1800, "weight_kg": 24.0, "volume_m3": 0.10},
+          {"dest_type": "lodging",           "content_key": "PARCEL_LINEN",       "reward_yen": 1500, "weight_kg": 22.0, "volume_m3": 0.12},
+          {"dest_type": "convenience_store", "content_key": "PARCEL_FOOD_DRINK",  "reward_yen": 1400, "weight_kg": 20.0, "volume_m3": 0.10}
+        ]
+      }
+    },
+    "carry_speed_penalty_per_kg": 0.004,
+    "carry_speed_min_scale": 0.8
+  },
+  "map": {
+    "minimap_radius_m": [60.0, 120.0, 240.0],
+    "world_min_scale_px_per_m": 0.9,
+    "world_max_scale_px_per_m": 12.0
+  }
+}

@@ -94,6 +94,11 @@ func repair_all(_reason: String) -> void:
 		state.repair_all()
 
 
+## Phase 9-F: 部位別修理（整備工場）。R（道路復帰）からは呼ばない。
+func repair_part(part: String, _reason: String = "") -> bool:
+	return state != null and state.repair_part(part)
+
+
 func _on_state_changed(summary: Dictionary) -> void:
 	_push_modifiers()
 	for i in state.get_punctured_tires():

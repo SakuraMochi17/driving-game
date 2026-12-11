@@ -1049,6 +1049,45 @@ func reset_vehicle() -> void:
 	vehicle_reset_completed.emit()
 
 
+## Phase 9-F: サービス（救急搬送・レッカー・修理後の返却）用の安全な再配置。道路復帰（R）とは別経路。
+## 燃料・損傷・走行距離・所有情報は変えない。接地補正・静的干渉・交通占有/接近の検査を通った場合だけ移動し、
+## P レンジ・PB・（指定時）エンジン停止の状態で停める。検査に失敗したら何も変えずに ok=false を返す。
+func service_relocate(target: Transform3D, stop_engine_now: bool = true) -> Dictionary:
+	var safe_xform: Transform3D = _compute_safe_recovery_transform(target)
+	if not _is_recovery_transform_clear(safe_xform):
+		return {"ok": false, "reason": "blocked"}
+	var traffic_reason: String = _recovery_traffic_reason(safe_xform)
+	if traffic_reason != "":
+		return {"ok": false, "reason": traffic_reason}
+	_current_steer_rad = 0.0
+	_is_foot_braking = false
+	_is_assist_brake_light_requested = false
+	_is_reversing = false
+	_is_stationary = true
+	if _physics != null:
+		_physics.force_park_on_reset_or_load()
+	if transmission != null:
+		transmission.shift_position = TransmissionBase.ShiftPosition.P
+		transmission.current_gear = 0
+		transmission.last_shift_feedback = ""
+		var at_srv := transmission as AutomaticTransmission
+		if at_srv != null:
+			at_srv.reset_shift_memory()
+	set_parking_brake_engaged(true)
+	if stop_engine_now:
+		_force_stop_engine_internal()
+	_teleport_body_immediate(safe_xform)
+	_sync_adapters_from_physics(0.0)
+	_updating_compat_fields = true
+	engine_force = 0.0
+	brake = 0.0
+	steering = 0.0
+	_updating_compat_fields = false
+	_update_lights(0.0)
+	_sync_visuals()
+	return {"ok": true, "xform": safe_xform}
+
+
 func _teleport_body_immediate(target_xform: Transform3D) -> void:
 	if _physics != null:
 		_physics.teleport_body(self, target_xform)
