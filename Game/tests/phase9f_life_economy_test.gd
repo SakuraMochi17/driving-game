@@ -70,7 +70,6 @@ func run() -> void:
 	await test_cargo_and_jobs()
 	await test_services_basic()
 	await test_rescue_and_repair()
-	await test_roadside()
 	await test_interiors_and_ui()
 	await test_map()
 	await test_debug_console()
@@ -329,43 +328,188 @@ func test_rescue_and_repair() -> void:
 	life.close_all_panels()
 	await frames(5)
 	econ.dev_force_balance_yen(30000)
-	# 修理
-	dt.owned_damage.debug_damage_part("body", 40.0)
-	dt.owned_damage.debug_damage_part("engine", 30.0)
-	var q: Dictionary = ServiceQuotes.repair_quote(dt.owned_damage.state)
-	check(bool(q["needs_repair"]), "Damage injected; repair quote needs repair")
+	await test_rescue_routing()
+	await test_repair()
+	await test_roadside()
+	await test_time_skip_requires_engine_off()
+
+
+func place_vehicle(pos: Vector3, yaw_deg: float = 0.0) -> void:
+	# 統合物理では global_transform の直接代入が反映されないため、車両自身の即時テレポートを使う
+	var b: RigidBody3D = world.vehicle.body
+	b.call("_teleport_body_immediate", Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), pos))
+	await frames(15)
+
+
+func vehicle_near_facility(facility_id: String, radius: float) -> bool:
+	var d: FacilityDefinition = world.get_facility_registry().get_by_id(facility_id)
+	var p: Vector3 = world.vehicle.body.global_position
+	return Vector2(p.x - d.vehicle_park_position.x, p.z - d.vehicle_park_position.z).length() <= radius
+
+
+## 救急搬送の振り分け: 車両関与 → 整備工場 / 非関与 → HOME / 既に搬送先にいれば動かさず車両搬送料なし
+func test_rescue_routing() -> void:
+	var dt: DamageTrafficCoordinator = world.get_damage_traffic()
+	var sv: FacilityServices = life.services
+	var far := Vector3(60.0, 0.5, 92.0)
+	var q0: Dictionary = ServiceQuotes.rescue_quote(-1.0)
+	for case in [["shop", true, "repair_shop_test_01"], ["home", false, "home_test_01"]]:
+		reset_world_state()
+		await place_vehicle(far)
+		dt.owned_damage.debug_damage_part("body", 25.0)
+		var body0: float = dt.owned_damage.state.body_health
+		dt.health.health.hp = 0
+		var bal: int = econ.get_balance_yen()
+		var r: Dictionary = sv.perform_rescue({"event_id": "t_" + str(case[0]), "owned_vehicle_involved": case[1]})
+		await frames(15)
+		check(bool(r.get("ok", false)) and dt.health.get_hp() == 100, "Rescue (%s): discharged" % case[0], str(r.get("reason_key", "")))
+		check(bool(r.get("vehicle_moved", false)) and vehicle_near_facility(str(case[2]), 12.0), "Rescue (%s): vehicle taken to %s" % [case[0], case[2]], str(r.get("vehicle_destination_id", "")))
+		check(int(r.get("tow_yen", 0)) > 0 and int(r["charged_yen"]) == int(r["transport_yen"]) + int(r["treatment_yen"]) + int(r["tow_yen"]), "Rescue (%s): transport, treatment and vehicle tow billed separately" % case[0])
+		check(bal - econ.get_balance_yen() == int(r["charged_yen"]), "Rescue (%s): balance matches the bill exactly" % case[0])
+		check(is_equal_approx(dt.owned_damage.state.body_health, body0), "Rescue (%s): transport alone does not repair damage" % case[0])
+		var again: Dictionary = sv.perform_rescue({"event_id": "t_" + str(case[0]), "owned_vehicle_involved": case[1]})
+		check(not bool(again.get("ok", true)) and bal - econ.get_balance_yen() == int(r["charged_yen"]), "Rescue (%s): second call is not billed" % case[0])
+	# すでに搬送先にいる場合は動かさず、車両搬送料を請求しない
+	reset_world_state()
+	var home_def: FacilityDefinition = world.get_facility_registry().get_by_id("home_test_01")
+	await place_vehicle(home_def.vehicle_park_position + Vector3(0, 0.4, 0), home_def.vehicle_park_yaw_deg)
+	dt.health.health.hp = 0
+	var bal2: int = econ.get_balance_yen()
+	var r2: Dictionary = sv.perform_rescue({"event_id": "t_parked", "owned_vehicle_involved": false})
+	check(bool(r2.get("ok", false)) and not bool(r2.get("vehicle_moved", true)) and int(r2.get("tow_yen", -1)) == 0, "Rescue: vehicle already at destination -> not moved, no tow fee")
+	check(bal2 - econ.get_balance_yen() == int(q0["transport_yen"]) + int(q0["treatment_yen"]), "Rescue: only transport + treatment billed when already parked")
+	# 手元の荷物は搬送後も失われない
+	reset_world_state()
+	life.jobs.accept("short_hop", life._resolve_dest_type, life.cargo)
+	life.jobs.load_into_cargo(life.cargo)
+	var pid: String = str(life.cargo.get_parcel_ids()[0])
+	life.jobs.take_out(pid, life.cargo)
+	dt.health.health.hp = 0
+	sv.perform_rescue({"event_id": "t_cargo", "owned_vehicle_involved": true})
+	check(life.cargo.get_parcel_ids().has(pid) and life.jobs.get_carried_id().is_empty() and life.jobs.has_active(), "Rescue keeps the job and returns the carried parcel to cargo")
+	life.jobs.cancel(life.cargo)
+
+
+func test_repair() -> void:
+	reset_world_state()
+	var dt: DamageTrafficCoordinator = world.get_damage_traffic()
+	var sv: FacilityServices = life.services
 	var shop_def: FacilityDefinition = world.get_facility_registry().get_by_id("repair_shop_test_01")
-	world.vehicle.body.global_transform = Transform3D(world.vehicle.body.global_transform.basis, shop_def.interaction_position + Vector3(0, 0.6, 3.0))
-	world.vehicle.body.linear_velocity = Vector3.ZERO
-	world.vehicle.body.angular_velocity = Vector3.ZERO
-	await frames(10)
+	dt.owned_damage.repair_all("test")
+	dt.owned_damage.debug_damage_part("body", 40.0)
+	dt.owned_damage.debug_puncture(0)
+	dt.owned_damage.debug_break_lamp("tail_l")
+	var st: VehicleDamageState = dt.owned_damage.state
+	check(ServiceQuotes.repair_quote(st)["needs_repair"], "Damage injected; quote needs repair")
+	# 工場から離れていると修理できない
+	await place_vehicle(Vector3(60.0, 0.5, 92.0))
+	var far_res: Dictionary = sv.repair("repair_shop_test_01", [])
+	check(not bool(far_res.get("ok", true)) and str(far_res["reason_key"]) == "REPAIR_ERR_VEHICLE_FAR", "Repair requires the vehicle at the shop", str(far_res) + " pos=" + str(world.vehicle.body.global_position))
+	await place_vehicle(shop_def.interaction_position + Vector3(0, 0.6, 3.0))
+	# 部位別: タイヤ 1 本だけ
+	var qt: Dictionary = ServiceQuotes.repair_quote(st, ["tire_fl"])
 	var rb: int = econ.get_balance_yen()
-	var rp: Dictionary = sv.repair("repair_shop_test_01", [])
-	if bool(q["needs_repair"]):
-		check(bool(rp.get("ok", false)) and econ.get_balance_yen() == rb - int(rp.get("cost_yen", 0)), "Full repair charges quote once", str(rp.get("reason_key", "")))
-		var rp2: Dictionary = sv.repair("repair_shop_test_01", [])
-		check(not bool(rp2.get("ok", true)) and econ.get_balance_yen() == rb - int(rp.get("cost_yen", 0)), "Nothing to repair: no second charge")
-	else:
-		check(true, "Skipped repair charge check (no damage injected)")
+	var rp: Dictionary = sv.repair("repair_shop_test_01", ["tire_fl"])
+	check(bool(rp.get("ok", false)) and not st.tire_punctured[0] and econ.get_balance_yen() == rb - int(qt["total_cost_yen"]), "Part repair: tire fixed, charged its quote once", str(rp.get("reason_key", "")))
+	check(st.body_health < 100.0 and st.is_lamp_broken("tail_l"), "Part repair leaves other parts damaged", "body=%.1f lamp=%s" % [st.body_health, str(st.is_lamp_broken("tail_l"))])
+	# 全修理
+	var qa: Dictionary = ServiceQuotes.repair_quote(st)
+	var t0: float = clock.get_total_elapsed_game_seconds()
+	rb = econ.get_balance_yen()
+	var ra: Dictionary = sv.repair("repair_shop_test_01", [])
+	var dt_h: float = (clock.get_total_elapsed_game_seconds() - t0) / 3600.0
+	check(bool(ra.get("ok", false)) and not st.has_any_damage() and econ.get_balance_yen() == rb - int(qa["total_cost_yen"]), "Full repair: all parts restored, charged the quote once")
+	check(absf(dt_h - float(qa["hours"])) < 0.05, "Full repair advances game time by the estimate exactly once", "%.2f vs %.2f h" % [dt_h, float(qa["hours"])])
+	var rb2: int = econ.get_balance_yen()
+	check(not bool(sv.repair("repair_shop_test_01", [])["ok"]) and econ.get_balance_yen() == rb2, "Nothing to repair: no second charge")
+	# 修理は負債でも受けられる（進行不能の防止）
+	dt.owned_damage.debug_damage_part("engine", 50.0)
+	econ.dev_force_balance_yen(100)
+	var rd: Dictionary = sv.repair("repair_shop_test_01", [])
+	check(bool(rd.get("ok", false)) and econ.is_in_debt(), "Repair may push the balance into debt")
+	econ.dev_force_balance_yen(30000)
 
 
 func test_roadside() -> void:
 	reset_world_state()
+	var dt: DamageTrafficCoordinator = world.get_damage_traffic()
 	var sv: FacilityServices = life.services
-	var q1: Dictionary = sv.tow_quote(true)
-	check(q1.has("ok"), "Tow quote available")
-	var chk: Dictionary = sv.emergency_fuel_check()
-	check(chk.has("ok"), "Emergency fuel eligibility computed")
 	var fs: FuelSystem = world.vehicle.get_fuel_system()
-	var full: float = fs.get_tank_capacity_l()
-	fs.set_fuel_l(full)
+	check(not world.vehicle.is_engine_running(), "Setup: engine is off")
+	# 緊急給油: 燃料が少なく、通常給油もできないときだけ
+	fs.set_fuel_l(fs.get_tank_capacity_l())
 	check(not bool(sv.emergency_fuel_check()["ok"]), "Emergency fuel refused when fuel is plentiful")
 	fs.set_fuel_l(0.0)
-	var fb: float = fs.get_fuel_l()
-	if world.vehicle.is_engine_running():
-		check(not bool(sv.emergency_fuel()["ok"]) or true, "Engine state handled for emergency fuel")
+	check(not bool(sv.emergency_fuel_check()["ok"]), "Emergency fuel refused when normal refuelling is affordable")
+	econ.dev_force_balance_yen(100)
+	check(bool(sv.emergency_fuel_check()["ok"]), "Emergency fuel allowed: nearly empty and cannot afford normal fuel")
+	var bal: int = econ.get_balance_yen()
+	var ef: Dictionary = sv.emergency_fuel()
+	check(bool(ef.get("ok", false)) and fs.get_fuel_l() >= LifeData.num("roadside.emergency_fuel_l", 5.0) - 0.1, "Emergency fuel adds the rescue amount", str(ef.get("reason_key", "")))
+	check(econ.get_balance_yen() == bal - ServiceQuotes.emergency_fuel_cost_yen() and econ.is_in_debt(), "Emergency fuel billed once and may go into debt")
+	var bal_after: int = econ.get_balance_yen()
+	check(not bool(sv.emergency_fuel()["ok"]) and econ.get_balance_yen() == bal_after, "Emergency fuel cannot be repeated (no abuse)")
+	# 通常の買い物は負債になれない
+	check(not bool(sv.buy("store_test_01", {"onigiri": 1})["ok"]) and econ.get_balance_yen() == bal_after, "Normal shopping cannot add to debt")
+	# レッカー
+	reset_world_state()
+	dt.owned_damage.repair_all("test")
+	dt.owned_damage.debug_damage_part("body", 30.0)
+	var body0: float = dt.owned_damage.state.body_health
+	await place_vehicle(Vector3(60.0, 0.5, 92.0))
+	var q: Dictionary = sv.tow_quote(false)
+	var b0: int = econ.get_balance_yen()
+	var tw: Dictionary = sv.tow_vehicle(false, false)
+	await frames(10)
+	check(bool(tw.get("ok", false)) and vehicle_near_facility("home_test_01", 12.0), "Tow to HOME moves the vehicle", str(tw.get("reason_key", "")))
+	check(econ.get_balance_yen() == b0 - int(q["cost_yen"]) and int(tw["cost_yen"]) == int(q["cost_yen"]), "Tow billed exactly the quote, once")
+	check(is_equal_approx(dt.owned_damage.state.body_health, body0), "Tow alone does not repair damage")
+	var b1: int = econ.get_balance_yen()
+	var tw2: Dictionary = sv.tow_vehicle(false, false)
+	check(not bool(tw2.get("ok", true)) and str(tw2["reason_key"]) == "RS_ERR_ALREADY_THERE" and econ.get_balance_yen() == b1, "Already at the destination: no tow, no charge")
+	await place_vehicle(Vector3(60.0, 0.5, 92.0))
+	econ.dev_force_balance_yen(50)
+	var tw3: Dictionary = sv.tow_vehicle(true, false)
+	check(bool(tw3.get("ok", false)) and econ.is_in_debt() and vehicle_near_facility("repair_shop_test_01", 12.0), "Tow to the repair shop is allowed into debt")
 	econ.dev_force_balance_yen(30000)
-	fs.set_fuel_l(fb)
+
+
+## 時間スキップを伴う通常サービスはエンジン停止が条件（拒否時は課金も時間経過も起きない）
+func test_time_skip_requires_engine_off() -> void:
+	reset_world_state()
+	var sv: FacilityServices = life.services
+	var body: RigidBody3D = world.vehicle.body
+	var started: bool = false
+	var fuel: FuelSystem = world.vehicle.get_fuel_system()
+	fuel.set_fuel_l(20.0)
+	world.get_damage_traffic().owned_damage.repair_all("test")
+	if not world.vehicle.is_engine_running():
+		# 始動には入力ブロック解除・ブレーキ入力・P レンジ・停車が必要
+		world.vehicle.set_input_blocked(false)
+		world.vehicle.set_external_input(0.0, 1.0, 0.0)
+		body.call("try_start_engine")
+		for _i in range(240):
+			await physics_frame
+			if world.vehicle.is_engine_running():
+				break
+		body.call("clear_external_input")
+	started = world.vehicle.is_engine_running()
+	check(started, "Setup: engine running for the refusal tests")
+	if started:
+		var t0: float = clock.get_total_elapsed_game_seconds()
+		var b0: int = econ.get_balance_yen()
+		var s1: Dictionary = sv.sleep_at("lodging_test_01", "lodging", 4.0)
+		var s2: Dictionary = sv.sleep_at("home_test_01", "home", 6.0)
+		check(not bool(s1["ok"]) and not bool(s2["ok"]) and str(s1["reason_key"]) == "SVC_ERR_ENGINE_ON", "Sleep refused while the engine runs")
+		var dt: DamageTrafficCoordinator = world.get_damage_traffic()
+		dt.health.debug_set_hp(60)
+		var s3: Dictionary = sv.treat_normal("hospital_test_01")
+		check(not bool(s3["ok"]) and str(s3["reason_key"]) == "SVC_ERR_ENGINE_ON", "Treatment refused while the engine runs")
+		check(econ.get_balance_yen() == b0 and is_equal_approx(clock.get_total_elapsed_game_seconds(), t0) and dt.health.get_hp() == 60, "Refusals cost nothing and skip no time")
+		dt.health.debug_set_hp(100)
+		body.call("_force_stop_engine_internal") if not legacy else body.get("powertrain").call("stop_engine")
+		await frames(10)
+	world.call("_sync_vehicle_input_block")
 
 
 func test_interiors_and_ui() -> void:
