@@ -408,10 +408,10 @@ anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
-offset_left = -180.0
-offset_top = -218.0
-offset_right = 180.0
-offset_bottom = 218.0
+offset_left = -190.0
+offset_top = -262.0
+offset_right = 190.0
+offset_bottom = 262.0
 grow_horizontal = 2
 grow_vertical = 2
 
@@ -445,6 +445,36 @@ autowrap_mode = 2
 custom_minimum_size = Vector2(0, 36)
 layout_mode = 2
 text = "ゲームに戻る"
+
+[node name="LifeMenuGrid" type="GridContainer" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/h_separation = 8
+theme_override_constants/v_separation = 8
+columns = 2
+
+[node name="BtnMap" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/LifeMenuGrid"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "地図"
+
+[node name="BtnInventory" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/LifeMenuGrid"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "持ち物"
+
+[node name="BtnRoadside" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/LifeMenuGrid"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "ロードサービス"
+
+[node name="BtnJob" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/LifeMenuGrid"]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+size_flags_horizontal = 3
+text = "配送状況"
 
 [node name="BtnSave" type="Button" parent="RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox"]
 custom_minimum_size = Vector2(0, 36)

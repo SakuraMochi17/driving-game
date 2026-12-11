@@ -179,6 +179,7 @@ func _build_ui() -> void:
 	map_panel.build(map_service)
 	map_panel.closed.connect(_on_map_closed)
 	map_panel.state_changed.connect(_on_map_state_changed)
+	map_panel.minimap_zoom_requested.connect(_on_minimap_zoom_requested)
 	holder.add_child(map_panel)
 	_apply_minimap_settings()
 	_update_guidance()
@@ -362,19 +363,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if mgr.is_transition_guard_active():
 		return
-	var foot: bool = is_on_foot()
 	if event.is_action_pressed("map_toggle", false):
 		open_map()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("inventory_toggle", false):
-		# パッド Y / X は運転中のエンジン・ライトと共用なので、徒歩のときだけ受ける（キーボードは常時）
-		if event is InputEventKey or foot:
-			open_inventory()
-			get_viewport().set_input_as_handled()
+		# 持ち物・ロードサービス・地図の向き・ミニマップ倍率はキーボード専用のショートカット。
+		# パッドでは十字キーが灯火類操作なので、ポーズメニュー（持ち物 / ロードサービス / 配送状況 / 地図）と地図画面のボタンから使う
+		open_inventory()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("roadside_menu", false):
-		if event is InputEventKey or foot:
-			open_roadside()
-			get_viewport().set_input_as_handled()
+		open_roadside()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("map_orient_toggle", false):
 		toggle_heading_up()
 		get_viewport().set_input_as_handled()
@@ -416,6 +415,30 @@ func _on_map_closed() -> void:
 func _on_map_state_changed() -> void:
 	heading_up = map_panel.view.heading_up
 	_apply_minimap_settings()
+
+
+## ポーズメニューのボタンから呼ばれる。ポーズ解除後に呼ぶこと（モーダルは通常のゲーム進行中に開く）。
+func open_from_pause(kind: String) -> bool:
+	if world == null or is_modal_open():
+		return false
+	match kind:
+		"map":
+			open_map()
+		"inventory":
+			open_inventory()
+		"roadside":
+			open_roadside()
+		"cargo":
+			open_cargo()
+		_:
+			return false
+	return true
+
+
+func _on_minimap_zoom_requested() -> void:
+	cycle_minimap_zoom()
+	var radii: Array = LifeData.get_path_value("map.minimap_radius_m", [60.0, 120.0, 240.0]) as Array
+	notify(tr("MAP_MINIMAP_RADIUS") % int(round(float(radii[minimap_zoom_index]))), false)
 
 
 func open_inventory() -> void:

@@ -72,6 +72,7 @@ func run() -> void:
 	await test_rescue_and_repair()
 	await test_interiors_and_ui()
 	await test_map()
+	await test_input_contexts_and_pause_menu()
 	await test_debug_console()
 	await test_save_roundtrip()
 	print("Phase 9-F life/economy: PASS=%d FAIL=%d" % [passed, failed])
@@ -89,15 +90,26 @@ func reset_world_state() -> void:
 
 # ---------------------------------------------------------------------------
 func test_data_and_translations() -> void:
-	# 新しい操作はキーボードとゲームパッドの両方に割り当てる（9-E のデバイス別案内に対応）
+	# 全体地図（View / Back）はパッドにも割り当てる。持ち物・ロードサービス・地図の向き・ミニマップ倍率はキーボードのショートカットで、
+	# パッドではポーズメニュー / 地図画面のボタンから使う（十字キーは灯火類操作のまま）
 	for a in ["map_toggle", "inventory_toggle", "roadside_menu", "map_orient_toggle", "minimap_zoom_cycle"]:
 		var has_key: bool = false
 		var has_pad: bool = false
 		for ev in InputMap.action_get_events(a):
 			has_key = has_key or ev is InputEventKey
 			has_pad = has_pad or ev is InputEventJoypadButton
-		check(has_key and has_pad, "Action has keyboard and gamepad bindings: " + a)
-		check(not InputPromptDb.glyph_for(a, InputDeviceTracker.DEVICE_GAMEPAD).is_empty() and not InputPromptDb.glyph_for(a, InputDeviceTracker.DEVICE_KEYBOARD).is_empty(), "Prompt glyphs exist for both devices: " + a)
+		check(has_key, "Action has keyboard binding: " + a)
+		check(has_pad == (a == "map_toggle"), "Only map_toggle has a gamepad binding (others via menus): " + a)
+		check(not InputPromptDb.glyph_for(a, InputDeviceTracker.DEVICE_KEYBOARD).is_empty(), "Keyboard prompt glyph exists: " + a)
+	check(not InputPromptDb.glyph_for("map_toggle", InputDeviceTracker.DEVICE_GAMEPAD).is_empty(), "Gamepad prompt glyph exists: map_toggle")
+	# 灯火類は十字キーのまま（9-F で奪っていない）
+	var lamp_pad: Dictionary = {"headlight_toggle": JOY_BUTTON_DPAD_UP, "hazard_toggle": JOY_BUTTON_DPAD_DOWN, "blinker_left": JOY_BUTTON_DPAD_LEFT, "blinker_right": JOY_BUTTON_DPAD_RIGHT}
+	for a in lamp_pad.keys():
+		var found: bool = false
+		for ev in InputMap.action_get_events(a):
+			if ev is InputEventJoypadButton and (ev as InputEventJoypadButton).button_index == int(lamp_pad[a]):
+				found = true
+		check(found, "Lamp action keeps its D-pad binding: " + a)
 	check(LifeData.item_ids().size() >= 6, "Item data loaded (data-driven)")
 	check(LifeData.job_ids().size() >= 3, "Delivery job templates loaded")
 	TranslationServer.set_locale("ja")
@@ -605,6 +617,105 @@ func test_map() -> void:
 	mv.heading_up = false
 	ms.restore_state({"kind": "facility", "id": "ghost"})
 	check(not ms.has_destination(), "Broken destination data is discarded")
+
+## 同一の操作コンテキスト内でキー / パッドボタン / 軸が重複しないこと（コンテキストが違えば同じボタンの共用は許容）
+func input_signatures(action: String) -> Array[String]:
+	var sigs: Array[String] = []
+	for ev in InputMap.action_get_events(action):
+		if ev is InputEventKey:
+			var k := ev as InputEventKey
+			sigs.append("K:%d" % (k.physical_keycode if k.physical_keycode != 0 else k.keycode))
+		elif ev is InputEventJoypadButton:
+			sigs.append("B:%d" % (ev as InputEventJoypadButton).button_index)
+		elif ev is InputEventJoypadMotion:
+			var m := ev as InputEventJoypadMotion
+			sigs.append("A:%d:%s" % [m.axis, "+" if m.axis_value > 0.0 else "-"])
+		elif ev is InputEventMouseButton:
+			sigs.append("M:%d" % (ev as InputEventMouseButton).button_index)
+	return sigs
+
+
+func context_conflicts(actions: Array, aliases: Array) -> Array[String]:
+	var seen: Dictionary = {}
+	var out: Array[String] = []
+	for a in actions:
+		if not InputMap.has_action(a):
+			out.append("missing action " + str(a))
+			continue
+		for sig in input_signatures(a):
+			if seen.has(sig):
+				var other: String = str(seen[sig])
+				var is_alias: bool = false
+				for pr in aliases:
+					if (pr[0] == a and pr[1] == other) or (pr[1] == a and pr[0] == other):
+						is_alias = true
+				if not is_alias:
+					out.append("%s: %s vs %s" % [sig, other, a])
+			else:
+				seen[sig] = a
+	return out
+
+
+func test_input_contexts_and_pause_menu() -> void:
+	var shared: Array = ["game_pause", "map_toggle", "inventory_toggle", "roadside_menu", "map_orient_toggle", "minimap_zoom_cycle", "vehicle_enter_exit", "camera_toggle", "camera_recenter"]
+	var driving: Array = ["drive_throttle", "drive_brake", "drive_steer_left", "drive_steer_right", "drive_handbrake", "shift_towards_p", "shift_towards_d", "engine_toggle", "vehicle_reset", "refuel_menu", "headlight_toggle", "blinker_left", "blinker_right", "hazard_toggle"] + shared
+	var on_foot: Array = ["walk_forward", "walk_back", "walk_left", "walk_right", "walk_sprint", "walk_jump", "interact"] + shared
+	# モーダル UI（施設パネル・地図・ポーズ）。ui_cancel / ui_cancel_action / game_pause / map_toggle の「閉じる」系は同じ動作の別名
+	var modal: Array = ["ui_accept", "ui_cancel", "ui_cancel_action", "map_toggle", "game_pause", "walk_forward", "walk_back", "walk_left", "walk_right"]
+	var aliases: Array = [["ui_cancel", "ui_cancel_action"], ["ui_cancel", "game_pause"], ["ui_cancel_action", "game_pause"], ["ui_cancel", "map_toggle"], ["ui_cancel_action", "map_toggle"], ["game_pause", "map_toggle"]]
+	var c1: Array[String] = context_conflicts(driving, [])
+	check(c1.is_empty(), "No input conflicts while driving", str(c1))
+	var c2: Array[String] = context_conflicts(on_foot, [])
+	check(c2.is_empty(), "No input conflicts on foot", str(c2))
+	var c3: Array[String] = context_conflicts(modal, aliases)
+	check(c3.is_empty(), "No input conflicts in modal UI", str(c3))
+	# 検出器自体が衝突を拾えること（偽陰性でないことの確認）
+	check(not context_conflicts(["headlight_toggle", "map_orient_toggle_fake"], []).is_empty(), "Conflict checker flags missing actions")
+	var probe_ok: bool = false
+	InputMap.add_action("__probe_dup")
+	InputMap.action_add_event("__probe_dup", InputMap.action_get_events("headlight_toggle")[0])
+	probe_ok = not context_conflicts(["headlight_toggle", "__probe_dup"], []).is_empty()
+	InputMap.erase_action("__probe_dup")
+	check(probe_ok, "Conflict checker detects a duplicated binding")
+	# ポーズメニューから持ち物・ロードサービス・配送状況・地図を開ける（パッドのみで到達できる）
+	var hud: DrivingHud = world.hud
+	for pair in [["BtnMap", "map"], ["BtnInventory", "inventory"], ["BtnRoadside", "roadside"], ["BtnJob", "cargo"]]:
+		var btn: Button = hud.get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/LifeMenuGrid/" + str(pair[0])) as Button
+		check(btn != null and btn.focus_mode != Control.FOCUS_NONE and btn.text != "", "Pause menu has button: " + str(pair[0]))
+		if btn == null:
+			continue
+		life.close_all_panels()
+		world.toggle_pause()
+		await process_frame
+		check(paused and hud.is_pause_visible(), "Paused with menu visible for " + str(pair[0]))
+		btn.pressed.emit()
+		await process_frame
+		var opened: bool = life.map_panel.is_open() if str(pair[1]) == "map" else (life.panel.is_open() and life.panel_kind == str(pair[1]))
+		check(not paused and opened, "Pause menu button opens its screen and resumes: " + str(pair[1]))
+		life.close_all_panels()
+		await process_frame
+	# 地図画面のボタンから向き切替・ミニマップ倍率を変更できる
+	life.open_map()
+	var bo: Button = life.map_panel.find_child("BtnOrient", true, false) as Button
+	var bz: Button = life.map_panel.find_child("BtnMinimapZoom", true, false) as Button
+	check(bo != null and bz != null, "Map screen has orientation and minimap-zoom buttons")
+	if bo != null and bz != null:
+		var h0: bool = life.heading_up
+		bo.pressed.emit()
+		check(life.heading_up != h0, "Map orientation changes from the map screen")
+		var z0: int = life.minimap_zoom_index
+		bz.pressed.emit()
+		check(life.minimap_zoom_index != z0, "Minimap zoom changes from the map screen")
+		bo.pressed.emit()
+	life.close_all_panels()
+	await process_frame
+	# キーボードのショートカットは維持
+	for pair2 in [["inventory_toggle", "inventory"], ["roadside_menu", "roadside"]]:
+		var ev: InputEvent = null
+		for e in InputMap.action_get_events(str(pair2[0])):
+			if e is InputEventKey:
+				ev = e
+		check(ev != null, "Keyboard shortcut kept: " + str(pair2[0]))
 
 
 func test_debug_console() -> void:

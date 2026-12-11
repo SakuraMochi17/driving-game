@@ -6,6 +6,8 @@ extends PanelContainer
 
 signal closed
 signal state_changed
+## ミニマップ倍率の切替要求（パッドでは十字キーが灯火操作と競合するため、地図画面のボタンから変更する）
+signal minimap_zoom_requested
 
 const PAN_SPEED_PX_PER_SEC: float = 420.0
 const ZOOM_STEP: float = 1.25
@@ -69,13 +71,17 @@ func build(p_service: MapService) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	root.add_child(row)
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 6)
+	root.add_child(row2)
 	_add_button(row, "MAP_BTN_ZOOM_IN", func() -> void: zoom_by(ZOOM_STEP), "BtnZoomIn")
 	_add_button(row, "MAP_BTN_ZOOM_OUT", func() -> void: zoom_by(1.0 / ZOOM_STEP), "BtnZoomOut")
 	_btn_orient = _add_button(row, "MAP_BTN_ORIENT", func() -> void: toggle_heading_up(), "BtnOrient")
+	_add_button(row2, "MAP_BTN_MINIMAP_ZOOM", func() -> void: minimap_zoom_requested.emit(), "BtnMinimapZoom")
 	_add_button(row, "MAP_BTN_SET_DEST", func() -> void: set_destination_at_center(), "BtnSetDest")
-	_add_button(row, "MAP_BTN_CLEAR_DEST", func() -> void: clear_destination(), "BtnClearDest")
-	_add_button(row, "MAP_BTN_RECENTER", func() -> void: recenter(), "BtnRecenter")
-	_add_button(row, "MAP_BTN_NEXT_POI", func() -> void: jump_to_next_facility(), "BtnNextPoi")
+	_add_button(row2, "MAP_BTN_CLEAR_DEST", func() -> void: clear_destination(), "BtnClearDest")
+	_add_button(row2, "MAP_BTN_RECENTER", func() -> void: recenter(), "BtnRecenter")
+	_add_button(row2, "MAP_BTN_NEXT_POI", func() -> void: jump_to_next_facility(), "BtnNextPoi")
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(foot)

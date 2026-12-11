@@ -304,6 +304,8 @@ func _connect_hud_signals() -> void:
 		hud.pause_load_requested.connect(_on_pause_load_requested)
 	if not hud.pause_title_requested.is_connected(_on_pause_title_requested):
 		hud.pause_title_requested.connect(_on_pause_title_requested)
+	if not hud.pause_life_requested.is_connected(_on_pause_life_requested):
+		hud.pause_life_requested.connect(_on_pause_life_requested)
 	if not hud.pause_quit_requested.is_connected(_on_pause_quit_requested):
 		hud.pause_quit_requested.connect(_on_pause_quit_requested)
 	if not hud.settings_updated.is_connected(_on_settings_updated):
@@ -826,6 +828,14 @@ func _on_refuel_settled(_station_id: String, _fuel_type: String, added_l: float,
 func _on_pause_resume_requested() -> void:
 	if get_tree().paused:
 		toggle_pause()
+
+
+func _on_pause_life_requested(kind: String) -> void:
+	# ポーズを解除してから該当画面を開く（モーダルの入力制御は通常どおり）
+	if get_tree().paused:
+		toggle_pause()
+	if _life != null:
+		_life.open_from_pause(kind)
 
 
 func _on_pause_save_requested() -> void:

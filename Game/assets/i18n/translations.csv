@@ -37,6 +37,10 @@ SETTINGS_RESET_DONE,設定を初期値に戻しました,Settings reset to defau
 PAUSE_TITLE,一時停止,PAUSED
 PAUSE_RESUME,ゲームに戻る,Resume
 PAUSE_SAVE,セーブ,Save Game
+PAUSE_MAP,地図,Map
+PAUSE_INVENTORY,持ち物,Inventory
+PAUSE_ROADSIDE,ロードサービス,Roadside Help
+PAUSE_JOB,配送状況,Delivery Status
 PAUSE_LOAD,ロード,Load Game
 PAUSE_SETTINGS,設定,Settings
 PAUSE_TITLE_SCREEN,タイトルに戻る,Return to Title
@@ -531,6 +535,8 @@ LODGE_TITLE,宿泊施設,Lodging
 MAP_BTN_CLEAR_DEST,目的地解除,Clear
 MAP_BTN_NEXT_POI,次の施設,Next POI
 MAP_BTN_ORIENT,向き切替,Orientation
+MAP_MINIMAP_RADIUS,ミニマップ表示範囲: 半径 %d m,Minimap range: %d m radius
+MAP_BTN_MINIMAP_ZOOM,ミニマップ倍率,Minimap zoom
 MAP_BTN_RECENTER,現在地,Recenter
 MAP_BTN_SET_DEST,目的地設定,Set dest.
 MAP_BTN_ZOOM_IN,拡大,Zoom in

@@ -8,6 +8,8 @@ signal pause_save_requested
 signal pause_load_requested
 signal pause_title_requested
 signal pause_quit_requested
+## ポーズメニューから生活系の画面（map / inventory / roadside / cargo）を開く要求（パッドのボタン割り当て競合を避けるための入口）
+signal pause_life_requested(kind: String)
 signal settings_updated(settings: Dictionary)
 signal menu_state_changed
 
@@ -72,6 +74,10 @@ signal menu_state_changed
 @onready var _pause_status_label: Label = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/PauseStatusLabel") as Label
 @onready var _btn_pause_resume: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnResume") as Button
 @onready var _btn_pause_save: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnSave") as Button
+@onready var _btn_pause_map: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/LifeMenuGrid/BtnMap") as Button
+@onready var _btn_pause_inventory: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/LifeMenuGrid/BtnInventory") as Button
+@onready var _btn_pause_roadside: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/LifeMenuGrid/BtnRoadside") as Button
+@onready var _btn_pause_job: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/LifeMenuGrid/BtnJob") as Button
 @onready var _btn_pause_load: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnLoad") as Button
 @onready var _btn_pause_settings: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnSettings") as Button
 @onready var _btn_pause_title: Button = get_node_or_null("RootControl/PauseOverlay/PauseMenuPanel/Margin/VBox/BtnTitle") as Button
@@ -355,6 +361,10 @@ func _connect_refuel_buttons() -> void:
 
 
 func _connect_pause_buttons() -> void:
+	for pair in [[_btn_pause_map, "map"], [_btn_pause_inventory, "inventory"], [_btn_pause_roadside, "roadside"], [_btn_pause_job, "cargo"]]:
+		var b: Button = pair[0] as Button
+		if b != null and not b.pressed.is_connected(_on_pause_life_pressed.bind(str(pair[1]))):
+			b.pressed.connect(_on_pause_life_pressed.bind(str(pair[1])))
 	if _btn_pause_resume != null and not _btn_pause_resume.pressed.is_connected(_on_pause_resume_pressed):
 		_btn_pause_resume.pressed.connect(_on_pause_resume_pressed)
 	if _btn_pause_save != null and not _btn_pause_save.pressed.is_connected(_on_pause_save_pressed):
@@ -568,6 +578,14 @@ func refresh_localized_texts() -> void:
 		_pause_title_label.text = tr("PAUSE_TITLE")
 	if _btn_pause_resume != null:
 		_btn_pause_resume.text = tr("PAUSE_RESUME")
+	if _btn_pause_map != null:
+		_btn_pause_map.text = tr("PAUSE_MAP")
+	if _btn_pause_inventory != null:
+		_btn_pause_inventory.text = tr("PAUSE_INVENTORY")
+	if _btn_pause_roadside != null:
+		_btn_pause_roadside.text = tr("PAUSE_ROADSIDE")
+	if _btn_pause_job != null:
+		_btn_pause_job.text = tr("PAUSE_JOB")
 	if _btn_pause_save != null:
 		_btn_pause_save.text = tr("PAUSE_SAVE")
 	if _btn_pause_load != null:
@@ -720,6 +738,10 @@ func _on_refuel_cancelled(_station_id: String, _fuel_type: String, added_l: floa
 	var paid: int = int(roundf(total_cost_yen))
 	var bal: int = _economy_system.get_balance_yen() if _economy_system != null else 0
 	_refuel_status_note = tr("REFUEL_CANCELLED_MSG") % [added_l, _format_yen(paid), _format_yen(bal)]
+
+
+func _on_pause_life_pressed(kind: String) -> void:
+	pause_life_requested.emit(kind)
 
 
 func _on_pause_resume_pressed() -> void:
