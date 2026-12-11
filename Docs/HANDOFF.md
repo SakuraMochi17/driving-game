@@ -7,7 +7,7 @@
 - B. 描画レイヤーの整理（`scripts/render/render_layers.gd`）: 「自分を隠す」部品に印を付け、所有者だけが専用レイヤーへ移す方式。これで NPC の頭部と他車のガラスが運転席から見えるようになった。用途の表は TECHNICAL_DESIGN.md 末尾。
 - テスト: `./Tools/run-headless-tests.sh p9efix`（新旧各 52/52）。詳細・Windows 再確認 6 項目は PROTOTYPE_TEST.md 冒頭。
 - 残課題
-  - `AccidentDetector._emit_window()` には既存の問題がある。衝突判定の途中で相手の AI 車両を消すと、「freed object」のスクリプトエラーがログに出る（動作は継続）。今回の範囲外なので未修正。
+  - `AccidentDetector._emit_window()` には既存の問題がある。衝突判定の途中で相手の AI 車両を消すと、「freed object」のスクリプトエラーがログに出る（動作は継続）。今回の範囲外なので未修正。**Phase 9-G の修正対象**（DEVELOPMENT_ROADMAP.md の 9-G 行）。
   - 復帰の安全検査は等速予測のため、急加速する車両は考慮しない。
 
 ---
