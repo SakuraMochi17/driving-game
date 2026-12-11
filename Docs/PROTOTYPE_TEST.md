@@ -1,10 +1,20 @@
 # PROTOTYPE_TEST.md — プロトタイプ検証・自動テスト記録（v0.0.1〜v0.0.9）
 
-最終更新日: 2026-12-10
-検証ブランチ: `fix/phase9-e-playtest-feedback`（Phase 9-E 実機フィードバック補修。`f747f97` ベース）。UI 補修 `6605779` までは origin へ push 済み・Windows 実機 14/14 OK。その後の最終補修（道路復帰の安全性・NPC 頭部描画）は**ローカルコミットのみ・Windows 再確認待ち**。`feature/phase9-e-damage-and-traffic` は `f747f97` で origin へ push 済み・Windows 実機 12/12 OK。Phase 9-D 完了版は `fix/phase9-d-playtest-feedback` @ `f4c0193`
+最終更新日: 2026-12-11
+検証ブランチ: `fix/phase9-e-playtest-feedback`（`f747f97` ベース、origin へ push 済み）。**Phase 9-E 正式完了（2026-12-11）**: 本体 `f747f97` 実機 12/12 OK、UI 補修 `6605779` 実機 14/14 OK、最終補修 `67a8fcc` 実機 6/6 OK。Phase 9-D 完了版は `fix/phase9-d-playtest-feedback` @ `f4c0193`
 採用エンジン: Godot `4.7.2.stable.official.ed1daf0bf`（Standard 版 / GDScript / Compatibility Renderer — **正式採用済み**）
 
 ---
+
+## Phase 9-E 正式完了（2026-12-11）
+| 段階 | 対象コミット | Windows 実機 | 自動テスト |
+| :--- | :--- | :--- | :--- |
+| 9-E 本体 | `f747f97` | 12/12 OK（FPS 標準 60 / 高交通量 59） | `p9e` 新旧 104/104 |
+| UI 補修 | `6605779` | 14/14 OK（昼夜 60 FPS） | `p9eui` 新旧 193/193 |
+| 最終補修 | `67a8fcc` | **6/6 OK**（NG 0・未確認 0・追加不具合 / 改善要望なし） | `p9efix` 新旧 52/52 |
+
+- 全回帰（`./Tools/run-headless-tests.sh all`、最終コード `cf731a1` 時点のコード。`67a8fcc` は文書のみ）: すべて PASS（内訳は下記「最終補修」§5）。
+- 9-G へ引き継ぐ既知事項: `AccidentDetector._emit_window()` の freed object エラー、HP・車両損傷のセーブ（永続化）、高速操舵の改善。
 
 ## Phase 9-E 最終補修: 道路復帰の安全性・NPC 頭部描画（`fix/phase9-e-playtest-feedback` / 2026-12-10）
 
@@ -64,6 +74,8 @@
 - 全回帰（`./Tools/run-headless-tests.sh all`）: 結果は §5 に記載。
 
 ### 4. Windows 再確認項目（最小限）
+**結果（ユーザー報告・対象 `67a8fcc`、2026-12-11）: 6 項目すべて OK（NG 0・未確認 0）。追加の不具合・改善要望なし。**
+
 | # | 確認内容 | 合格基準 |
 | :--- | :--- | :--- |
 | 1 | 運転席視点（C で切替）で歩行者の近くを走る（昼・夜） | 歩行者の頭部が見える。前方視界に自車のガラスや枠以外の遮りがない |
@@ -416,7 +428,7 @@
   - `./Tools/run-headless-tests.sh smoke`: **125 / 125 PASS（`failures=0`、i18n 209 キー監査含む）**
   - `./Tools/run-headless-tests.sh e1`: **integrated-E1 19/19 PASS・legacy-E1 17/17 PASS**
   - ※ `b` (100)・`c` (76)・`d` (40)・`e2` (114/56/391) は `d8d79f2` 時点の無変更モジュールであり、`d8d79f2` 時点で全 938 件 PASS 済み。
-- **Windows 再確認待ち項目（最小限）**:
+- **当時の Windows 再確認項目（最小限。後続フェーズの実機テストで継続して確認。項目別の合否記録はなし）**:
   - 車両降車直後およびカメラ回転後（1P/3P）の `W/S/A/D`・左スティック移動方向と人型モデルの向きの一致。
   - タイトル画面・ポーズメニュー・詳細 HUD（`F3`）の **`v0.0.9-dev`** 表示と、既存の Windows セーブデータ（`つづきから`）・設定ファイルの維持。
 
@@ -443,7 +455,7 @@
   - **乗車中自由見回し・競合防止**: `CHASE` マウス見回し（操舵非干渉）・壁貫通短縮（`horiz_dist = 2.16–2.18 m`）・`V` 正面復帰、`DRIVER` 右スティック首振り（`±105°` 以内、人型モデル遮蔽なし・自動復帰なし）、徒歩中のマウス見回し/`C` 切替/`V` 正面復帰、`R` 徒歩中無効、`Pad B` によるポーズ/給油解除と降車の非競合、長押し連続切替ガード、分離ディレクトリでの徒歩時セーブ→ロード時安全着座復帰をすべて確認。
   - **副次改善（旧物理互換）**: `LegacyVehicleControllerV007` の P レンジおよびフットブレーキ停車時にも `_apply_parking_brake_hold_in_integrator` 静止保持を適用し、両物理エンジンで同一の停止・乗降判定契約を保証（`E1`/`E2`/`smoke` 非劣化確認済み）。
   - **既知警告**: Linux ヘッドレス終了時の `AudioStreamGeneratorPlayback` 1 件リーク警告は従来と同水準（増加なし）。
-- **Windows 実機確認待ち項目（Phase 9-C 追加分）**:
+- **当時の Windows 実機確認項目（Phase 9-C 追加分。後続フェーズの実機テストで継続して確認。項目別の合否記録はなし）**:
   - 乗車中のマウス（`MOUSE_MODE_CAPTURED` ↔ ポーズ/給油 `VISIBLE`）および実 Xbox ゲームパッド右スティックでの運転席首振り / 後方オービットの操作感と視認性。
   - `G / Pad B` による乗降遷移（右ハンドル側降車・壁際フォールバック・自動 PB・`Pad B` UI 解除優先）と `V / マウス中ボタン` 正面リセットの実機体感。
   - `1280×720` 等実画面での `BoardingPromptPanel`・`StationPromptPanel`・`HelpPanel`（乗車/徒歩切替）の非重複・可読性・昼夜 60 FPS 維持。
@@ -467,7 +479,7 @@
   - ジャンプ到達高: **`0.4028 m`**（許容 `0.35〜0.45 m`）、着地直前垂直速度 `2.998 m/s`、天井 `0.20 m` 隙間時 `0.1999 m`、二段ジャンプ・長押し連続ジャンプ抑止 PASS
   - 坂道・段差・壁・車両接触: 坂道登坂 `y = 3.17 m`（接地維持）、`0.16 m` 段差乗り越え＋`1.40 m` 壁停止、940 kg 車両衝突時 `car_shift = 0.000000 m`（車両押し出しなし＋接触記録あり）
   - 既知警告: `player_walk_test_world` には駐車車両（`CompactCar`）を含むため、Linux ヘッドレス終了時に既存の `AudioStreamGeneratorPlayback` 1 件リーク警告（[技術設計 §4.5](TECHNICAL_DESIGN.md)）が出力される。
-- **Windows 実機確認待ち項目（Phase 9-B 時点）**:
+- **当時の Windows 実機確認項目（Phase 9-B 時点。後続フェーズの実機テストで継続して確認。項目別の合否記録はなし）**:
   - 簡易人型モデル・1人称頭部非表示・3人称カメラ追従/壁回避の実機視覚品質
   - 実マウス（`MOUSE_MODE_CAPTURED` ↔ ポーズ `VISIBLE`）および実 Xbox ゲームパッド（LS 移動 / L3 走行 / X ジャンプ / RS 見回し / R3 視点切替）の操作感
   - 徒歩テスト環境（`Game/scenes/world/player_walk_test_world.tscn`）での実機 60 FPS
