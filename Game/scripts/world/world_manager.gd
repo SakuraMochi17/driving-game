@@ -231,7 +231,15 @@ func _setup_debug_console() -> void:
 	if _life != null:
 		_life.register_debug(_debug_console)
 	_debug_console.open_changed.connect(_on_debug_panel_toggled)
-	_debug_console.capture_changed.connect(func(_c: bool) -> void: _sync_vehicle_input_block())
+	_debug_console.capture_changed.connect(_on_debug_capture_changed)
+
+
+## 独立ウィンドウのフォーカス切替。ゲーム側へ戻る（capture 解除）ときは F5 パネルを閉じたときと同じ入力ガードを掛ける
+func _on_debug_capture_changed(capturing: bool) -> void:
+	if capturing:
+		_sync_vehicle_input_block()
+	else:
+		_on_debug_panel_toggled(false)
 
 
 func get_debug_console() -> DebugConsole:

@@ -119,10 +119,19 @@ func is_window_mode() -> bool:
 	return _open and host_mode == "window"
 
 
-func _choose_host_mode() -> String:
+## main_window_mode / screen_count は判定ロジックのテスト用（-1 なら実環境の値を使う）
+func _choose_host_mode(main_window_mode: int = -1, screen_count: int = -1) -> String:
 	if force_in_game or DisplayServer.get_name() == "headless":
 		return "ingame"
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_SUBWINDOWS):
+		return "ingame"
+	var wm: int = main_window_mode if main_window_mode >= 0 else int(DisplayServer.window_get_mode())
+	var screens: int = screen_count if screen_count >= 0 else DisplayServer.get_screen_count()
+	# 排他的フルスクリーンでは別ウィンドウが隠れる・フォーカスできないため、ゲーム内パネルを使う。
+	# フルスクリーン（非排他）でも画面が 1 枚だけなら同様（別モニターがあれば独立ウィンドウを使える）
+	if wm == int(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN):
+		return "ingame"
+	if wm == int(DisplayServer.WINDOW_MODE_FULLSCREEN) and screens < 2:
 		return "ingame"
 	return "window"
 
@@ -149,6 +158,9 @@ func set_open(value: bool) -> void:
 	else:
 		_open = false
 		_close_hosts()
+		# コンソールを閉じたあとにゲームが止まったままにならないよう、デバッグ一時停止は必ず解除する
+		if _debug_paused:
+			set_debug_paused(false)
 		_set_capturing(false)
 	open_changed.emit(_open)
 
@@ -161,7 +173,17 @@ func _set_capturing(v: bool) -> void:
 	if _capturing == v:
 		return
 	_capturing = v
+	if v:
+		_release_game_actions()
 	capture_changed.emit(_capturing)
+
+
+## ゲーム側で押されたままの操作（アクセル・ブレーキ・歩行・ボタン）を離す。別ウィンドウへフォーカスが移ると
+## 離したイベントがゲーム側へ届かず、戻ったときに押しっぱなしとして残る恐れがあるため
+func _release_game_actions() -> void:
+	for a in InputMap.get_actions():
+		if Input.is_action_pressed(a):
+			Input.action_release(a)
 
 
 func _open_ingame() -> void:

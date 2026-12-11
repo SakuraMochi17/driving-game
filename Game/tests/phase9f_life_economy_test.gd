@@ -462,6 +462,66 @@ func test_debug_console() -> void:
 	check(not InputMap.has_action("hud_debug_toggle"), "No separate F3 action")
 	for cat in ["vehicle", "player", "life", "time_economy", "traffic", "visual", "facility"]:
 		check(dc.get_items(cat).size() > 0, "Debug console category has items: " + cat)
+	await test_debug_console_windowing(dc)
+
+
+## 独立ウィンドウのフォーカス切替・入力漏れ・閉鎖・フルスクリーン時のホスト選択（ヘッドレスはゲーム内パネルで動作を検証）
+func test_debug_console_windowing(dc: DebugConsole) -> void:
+	var imm: InputModeManager = world.get_input_mode_manager()
+	# ホスト選択ロジック
+	dc.force_in_game = false
+	check(dc._choose_host_mode(int(DisplayServer.WINDOW_MODE_WINDOWED), 1) == ("ingame" if DisplayServer.get_name() == "headless" else "window"), "Host: windowed -> window (headless -> in-game)")
+	if DisplayServer.get_name() != "headless":
+		check(dc._choose_host_mode(int(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN), 2) == "ingame", "Host: exclusive fullscreen -> in-game panel")
+		check(dc._choose_host_mode(int(DisplayServer.WINDOW_MODE_FULLSCREEN), 1) == "ingame", "Host: fullscreen on one monitor -> in-game panel")
+		check(dc._choose_host_mode(int(DisplayServer.WINDOW_MODE_FULLSCREEN), 2) == "window", "Host: fullscreen with a second monitor -> window")
+	dc.force_in_game = true
+	check(dc._choose_host_mode(int(DisplayServer.WINDOW_MODE_WINDOWED), 2) == "ingame", "Host: force_in_game -> in-game panel")
+	# 押しっぱなしの操作は、コンソールを開いた時点でゲーム側から離される
+	Input.action_press("drive_throttle")
+	dc.set_open(true)
+	await frames(3)
+	check(dc.is_open() and dc.is_input_capturing(), "Console open: input captured")
+	check(not Input.is_action_pressed("drive_throttle"), "Open: held game actions are released (no stale input)")
+	check(game_input_blocked() and not imm.should_capture_mouse(), "Open: driving blocked, cursor shown")
+	# 独立ウィンドウのフォーカス切替を模擬（ゲームへ戻る → 通常操作、デバッグへ戻る → 再び遮断）
+	dc.host_mode = "window"
+	dc._on_main_focus_in()
+	await frames(2)
+	check(dc.is_open() and not dc.is_input_capturing(), "Window mode: focus back to game -> capture released, console stays open")
+	check(imm.is_boarding_guard_active() or game_input_blocked(), "Window mode: short input guard right after returning (no stray boarding / driving key)")
+	await frames(25)
+	check(not game_input_blocked(), "Window mode: normal driving input after the guard", "mode=%s modal=%s paused=%s" % [imm.get_mode_name(), str(world._is_modal_ui_open()), str(paused)])
+	Input.action_press("drive_throttle")
+	dc._on_window_focus_in()
+	await frames(3)
+	check(dc.is_input_capturing() and game_input_blocked() and not Input.is_action_pressed("drive_throttle"), "Window mode: focus to debug window -> game input blocked, held keys released")
+	dc.host_mode = "ingame"
+	# 一時停止中に閉じても、ゲームが止まったままにならない
+	dc.set_debug_paused(true)
+	check(get_root_paused() and dc.is_debug_paused(), "Console pause freezes the game")
+	check(dc.is_open(), "Console stays open while paused")
+	dc.set_open(false)
+	await frames(3)
+	check(not get_root_paused() and not dc.is_debug_paused() and not dc.is_open(), "Closing the console always resumes the game")
+	check(not game_input_blocked(), "After close: input restored")
+	# ウィンドウの × 閉鎖（close_requested 相当）も同じ経路で閉じる
+	dc.set_open(true)
+	await frames(2)
+	dc.set_debug_paused(true)
+	dc.set_open(false)
+	await frames(2)
+	check(not get_root_paused(), "Close while paused (window close path) resumes the game")
+	dc.force_in_game = false
+
+
+## 現在の操作対象（徒歩ならプレイヤー、運転中なら車）の入力が止められているか
+func game_input_blocked() -> bool:
+	return world.player.is_input_blocked() if world.is_on_foot() else world.vehicle.is_input_blocked()
+
+
+func get_root_paused() -> bool:
+	return paused
 
 
 func test_save_roundtrip() -> void:
